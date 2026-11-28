@@ -61,7 +61,7 @@ fun SftpSheet(viewModel: AppViewModel, session: SessionTab, onDismiss: () -> Uni
     var reloadJob by remember(sid) { mutableStateOf<Job?>(null) }
     var reloadGen by remember(sid) { mutableIntStateOf(0) }
 
-    fun reload(path: String = requestedPath) {
+    val reload: (String) -> Unit = { path ->
         requestedPath = path
         reloadJob?.cancel()
         val gen = ++reloadGen
@@ -123,17 +123,17 @@ fun SftpSheet(viewModel: AppViewModel, session: SessionTab, onDismiss: () -> Uni
     val hasLoadedOnce = lastLoadedPath.isNotBlank()
     val canNavigateUp = currentPath != "/" && parentPath.isNotBlank() && parentPath != currentPath
 
-    fun handleBack(): Boolean {
+    val handleBack: () -> Boolean = handleBack@{
         if (errorMsg != null && hasLoadedOnce) {
             errorMsg = null
             failedPath = null
-            return true
+            return@handleBack true
         }
         if (canNavigateUp) {
             reload(parentPath)
-            return true
+            return@handleBack true
         }
-        return false
+        false
     }
 
     Dialog(

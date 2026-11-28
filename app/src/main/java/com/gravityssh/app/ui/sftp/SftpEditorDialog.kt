@@ -76,13 +76,14 @@ fun SftpEditorDialog(
     }
     val scope = rememberCoroutineScope()
 
-    fun requestClose() {
-        if (saving) return
-        if (hasChanges) confirmDiscard = true else onDismiss()
+    val requestClose: () -> Unit = {
+        if (!saving) {
+            if (hasChanges) confirmDiscard = true else onDismiss()
+        }
     }
 
     Dialog(
-        onDismissRequest = ::requestClose,
+        onDismissRequest = requestClose,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(modifier = Modifier.fillMaxSize().imePadding(), color = AgBg) {
@@ -113,7 +114,7 @@ fun SftpEditorDialog(
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = ::requestClose, enabled = !saving) {
+                        TextButton(onClick = requestClose, enabled = !saving) {
                             Text("关闭", color = AgMuted)
                         }
                         Button(
