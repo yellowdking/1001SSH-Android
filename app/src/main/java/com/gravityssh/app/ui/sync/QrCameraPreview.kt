@@ -65,10 +65,12 @@ internal fun isValidGravitySshQrPayload(
 @Composable
 fun QrCameraPreview(
     qrKind: SyncQrKind = SyncQrKind.ANY,
+    onInvalidQr: () -> Unit = {},
     onScanned: (String) -> Unit
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnScanned by rememberUpdatedState(onScanned)
+    val currentOnInvalidQr by rememberUpdatedState(onInvalidQr)
     val currentQrKind by rememberUpdatedState(qrKind)
     val executor = remember { Executors.newSingleThreadExecutor() }
     val delivered = remember { AtomicBoolean(false) }
@@ -126,6 +128,7 @@ fun QrCameraPreview(
                             .build()
                         val reader = QRCodeReader()
                         var yuvBuf = ByteArray(0)
+                        var lastInvalidNotifyMs = 0L
                         analysis.setAnalyzer(executor) { proxy ->
                             try {
                                 if (!disposed.get() && !delivered.get()) {
@@ -145,11 +148,19 @@ fun QrCameraPreview(
                                         )
                                         decodeQr(width, height, yuvBuf, reader)?.let { text ->
                                             val candidate = text.trim()
-                                            if (isValidGravitySshQrPayload(candidate, currentQrKind) &&
-                                                delivered.compareAndSet(false, true)
-                                            ) {
-                                                mainExecutor.execute {
-                                                    if (!disposed.get()) currentOnScanned(candidate)
+                                            if (isValidGravitySshQrPayload(candidate, currentQrKind)) {
+                                                if (delivered.compareAndSet(false, true)) {
+                                                    mainExecutor.execute {
+                                                        if (!disposed.get()) currentOnScanned(candidate)
+                                                    }
+                                                }
+                                            } else if (candidate.isNotEmpty()) {
+                                                val nowMs = System.currentTimeMillis()
+                                                if (nowMs - lastInvalidNotifyMs >= 1200L) {
+                                                    lastInvalidNotifyMs = nowMs
+                                                    mainExecutor.execute {
+                                                        if (!disposed.get() && !delivered.get()) currentOnInvalidQr()
+                                                    }
                                                 }
                                             }
                                         }

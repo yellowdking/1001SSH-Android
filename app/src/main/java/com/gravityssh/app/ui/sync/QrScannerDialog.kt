@@ -31,6 +31,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gravityssh.app.ui.theme.*
+import kotlinx.coroutines.delay
 
 @Composable
 fun QrScannerDialog(
@@ -52,6 +53,14 @@ fun QrScannerDialog(
         )
     }
     var permanentlyDenied by remember { mutableStateOf(false) }
+    var invalidQr by remember { mutableStateOf(false) }
+
+    LaunchedEffect(invalidQr) {
+        if (invalidQr) {
+            delay(2200L)
+            invalidQr = false
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -109,18 +118,22 @@ fun QrScannerDialog(
                         .background(AgBg),
                     contentAlignment = Alignment.Center
                 ) {
-                    QrCameraPreview(qrKind = qrKind, onScanned = onResult)
+                    QrCameraPreview(
+                        qrKind = qrKind,
+                        onInvalidQr = { invalidQr = true },
+                        onScanned = onResult
+                    )
                     Box(modifier = Modifier.size(216.dp).border(2.dp, AgCyan, RoundedCornerShape(14.dp)))
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = AgMuted)
+                Text(
+                    text = if (invalidQr) "无效二维码" else hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (invalidQr) AgDanger else AgMuted
+                )
             } else {
                 Text(
-                    if (permanentlyDenied) {
-                        "相机权限已被拒绝，请前往系统设置开启相机权限后再扫码，或直接手动输入。"
-                    } else {
-                        "需要相机权限才能扫描二维码，您也可以直接手动输入房间码或 URI。"
-                    },
+                    if (permanentlyDenied) "请在系统设置中开启相机权限" else "需要相机权限",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AgMuted,
                     modifier = Modifier.padding(vertical = 20.dp)
