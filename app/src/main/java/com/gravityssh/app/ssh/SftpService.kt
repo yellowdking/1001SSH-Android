@@ -168,7 +168,7 @@ class SftpService(
     }
 
     companion object {
-        const val MAX_EDITOR_BYTES = 1024 * 1024
+        const val MAX_EDITOR_BYTES: Long = 256 * 1024L
         internal const val PARALLEL_SYMLINK_STAT_THRESHOLD = 8
         private const val MAX_SYMLINK_STATS = 32
         private const val MAX_SYMLINK_STAT_WORKERS = 4
