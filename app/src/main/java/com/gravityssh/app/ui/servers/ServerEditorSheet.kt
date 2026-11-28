@@ -141,7 +141,7 @@ fun ServerEditorSheet(
         timeoutText != initTimeout ||
         keepAliveText != initKeepAlive
 
-    fun requestDismiss() {
+    val requestDismiss: () -> Unit = {
         if (hasChanges) confirmDiscard = true else onDismiss()
     }
 
@@ -149,7 +149,7 @@ fun ServerEditorSheet(
         scrollState.scrollTo(0)
     }
 
-    fun updateDraft(next: ServerConfig) {
+    val updateDraft: (ServerConfig) -> Unit = { next ->
         name = next.name
         group = next.group
         color = next.color
@@ -182,34 +182,34 @@ fun ServerEditorSheet(
         validationError = null
     }
 
-    fun buildValidatedServer(): ServerConfig? {
+    val buildValidatedServer: () -> ServerConfig? = buildValidatedServer@{
         val trimmedHost = draft.host.trim()
         if (trimmedHost.isEmpty()) {
             validationError = "请输入主机地址"
-            return null
+            return@buildValidatedServer null
         }
-        val port = portText.trim().toIntOrNull()
-        if (port == null || port !in 1..65535) {
+        val validatedPort = portText.trim().toIntOrNull()
+        if (validatedPort == null || validatedPort !in 1..65535) {
             validationError = "主机端口必须在 1–65535 之间"
-            return null
+            return@buildValidatedServer null
         }
         val trimmedKeyId = draft.sshKeyId.trim()
         if (draft.authType == AuthType.KEY || draft.authType == AuthType.BOTH) {
             if (trimmedKeyId.isEmpty() || allKeys.none { it.id == trimmedKeyId }) {
                 validationError = "请选择有效的 SSH 密钥"
-                return null
+                return@buildValidatedServer null
             }
         }
         val trimmedProxyHost = draft.proxy.host.trim()
-        val proxyPort = if (draft.proxy.type != ProxyType.NONE) {
+        val validatedProxyPort = if (draft.proxy.type != ProxyType.NONE) {
             if (trimmedProxyHost.isEmpty()) {
                 validationError = "请输入代理地址"
-                return null
+                return@buildValidatedServer null
             }
             val pp = proxyPortText.trim().toIntOrNull()
             if (pp == null || pp !in 1..65535) {
                 validationError = "代理端口必须在 1–65535 之间"
-                return null
+                return@buildValidatedServer null
             }
             pp
         } else {
@@ -218,32 +218,32 @@ fun ServerEditorSheet(
         val trimmedJumpServerId = draft.jumpHost.serverId.trim()
         val trimmedJumpHost = draft.jumpHost.host.trim()
         val trimmedJumpKeyId = draft.jumpHost.sshKeyId.trim()
-        val jumpPort = when (draft.jumpHost.mode) {
+        val validatedJumpPort = when (draft.jumpHost.mode) {
             JumpMode.SERVER -> {
                 if (trimmedJumpServerId.isEmpty() || allServers.none { it.id == trimmedJumpServerId }) {
                     validationError = "请选择有效的跳板主机"
-                    return null
+                    return@buildValidatedServer null
                 }
                 if (VaultCrudOps.wouldCreateJumpCycle(draft.id, trimmedJumpServerId, allServers)) {
                     validationError = "跳板机链路存在循环引用，请重新选择"
-                    return null
+                    return@buildValidatedServer null
                 }
                 jumpPortText.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: 22
             }
             JumpMode.CUSTOM -> {
                 if (trimmedJumpHost.isEmpty()) {
                     validationError = "请输入跳板机地址"
-                    return null
+                    return@buildValidatedServer null
                 }
                 val jp = jumpPortText.trim().toIntOrNull()
                 if (jp == null || jp !in 1..65535) {
                     validationError = "跳板机端口必须在 1–65535 之间"
-                    return null
+                    return@buildValidatedServer null
                 }
                 if (draft.jumpHost.authType == AuthType.KEY || draft.jumpHost.authType == AuthType.BOTH) {
                     if (trimmedJumpKeyId.isEmpty() || allKeys.none { it.id == trimmedJumpKeyId }) {
                         validationError = "请选择有效的跳板机 SSH 密钥"
-                        return null
+                        return@buildValidatedServer null
                     }
                 }
                 jp
@@ -257,7 +257,7 @@ fun ServerEditorSheet(
             val t = timeoutRaw.toIntOrNull()
             if (t == null || t !in VaultCrudOps.MIN_TIMEOUT_SECONDS..VaultCrudOps.MAX_TIMEOUT_SECONDS) {
                 validationError = "连接超时必须在 ${VaultCrudOps.MIN_TIMEOUT_SECONDS}–${VaultCrudOps.MAX_TIMEOUT_SECONDS} 秒之间"
-                return null
+                return@buildValidatedServer null
             }
             t
         }
@@ -268,25 +268,25 @@ fun ServerEditorSheet(
             val k = keepAliveRaw.toIntOrNull()
             if (k == null || k !in VaultCrudOps.MIN_KEEPALIVE_SECONDS..VaultCrudOps.MAX_KEEPALIVE_SECONDS) {
                 validationError = "心跳间隔必须在 ${VaultCrudOps.MIN_KEEPALIVE_SECONDS}–${VaultCrudOps.MAX_KEEPALIVE_SECONDS} 秒之间"
-                return null
+                return@buildValidatedServer null
             }
             k
         }
         validationError = null
-        return draft.copy(
+        draft.copy(
             host = trimmedHost,
-            port = port,
+            port = validatedPort,
             username = draft.username.trim().ifBlank { "root" },
             sshKeyId = trimmedKeyId,
             proxy = draft.proxy.copy(
                 host = trimmedProxyHost,
-                port = proxyPort,
+                port = validatedProxyPort,
                 username = draft.proxy.username.trim()
             ),
             jumpHost = draft.jumpHost.copy(
                 serverId = trimmedJumpServerId,
                 host = trimmedJumpHost,
-                port = jumpPort,
+                port = validatedJumpPort,
                 username = draft.jumpHost.username.trim(),
                 sshKeyId = trimmedJumpKeyId
             ),
@@ -295,7 +295,7 @@ fun ServerEditorSheet(
         )
     }
 
-    Dialog(onDismissRequest = ::requestDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = requestDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize().imePadding(), color = AgBg) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(
@@ -305,7 +305,7 @@ fun ServerEditorSheet(
                 ) {
                     Text(if (initial.id.isBlank()) "新建主机" else "编辑主机", style = MaterialTheme.typography.titleLarge, color = AgText)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = ::requestDismiss) { Text("取消", color = AgMuted) }
+                        TextButton(onClick = requestDismiss) { Text("取消", color = AgMuted) }
                         Button(
                             onClick = { buildValidatedServer()?.let(onSave) },
                             enabled = draft.host.isNotBlank(),
@@ -340,7 +340,7 @@ fun ServerEditorSheet(
                                 validationError = null
                                 digits.toIntOrNull()?.takeIf { it in 1..65535 }?.let { port = it }
                             },
-                            onChange = ::updateDraft
+                            onChange = updateDraft
                         )
                         1 -> ServerProxyTab(
                             draft = draft,
@@ -352,7 +352,7 @@ fun ServerEditorSheet(
                                 validationError = null
                                 proxyPort = digits.toIntOrNull() ?: 0
                             },
-                            onChange = ::updateDraft
+                            onChange = updateDraft
                         )
                         2 -> ServerJumpTab(
                             draft = draft,
@@ -368,7 +368,7 @@ fun ServerEditorSheet(
                                     jumpPort = it
                                 }
                             },
-                            onChange = ::updateDraft
+                            onChange = updateDraft
                         )
                         3 -> ServerAdvancedTab(
                             draft = draft,
@@ -388,7 +388,7 @@ fun ServerEditorSheet(
                                 validationError = null
                                 digits.toIntOrNull()?.let { keepAliveSeconds = it }
                             },
-                            onChange = ::updateDraft,
+                            onChange = updateDraft,
                             onClearHostCache = {
                                 if (draft.host.isNotBlank()) {
                                     val p = portText.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: draft.port

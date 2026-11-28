@@ -32,19 +32,19 @@ internal fun MasterPasswordDialog(
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
 
-    fun submit() {
-        if (busy) return
+    val submit: () -> Unit = submit@{
+        if (busy) return@submit
         if (!hasExisting && next.isBlank()) {
             err = if (next.isEmpty()) "请输入新主密码" else "主密码不能仅包含空白字符"
-            return
+            return@submit
         }
         if (hasExisting && next.isNotEmpty() && next.isBlank()) {
             err = "主密码不能仅包含空白字符"
-            return
+            return@submit
         }
         if (next != confirm) {
             err = "两次输入的新密码不一致"
-            return
+            return@submit
         }
         busy = true
         err = null
@@ -75,14 +75,14 @@ internal fun MasterPasswordDialog(
                     "确认新主密码",
                     enabled = !busy,
                     imeAction = ImeAction.Done,
-                    onDone = ::submit
+                    onDone = submit
                 )
                 err?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AgDanger) }
             }
         },
         confirmButton = {
             Button(
-                onClick = ::submit,
+                onClick = submit,
                 enabled = !busy,
                 colors = ButtonDefaults.buttonColors(containerColor = AgAccent)
             ) {
