@@ -246,14 +246,14 @@ class SshKeepAliveService : Service() {
             )
 
             val contentText = if (activeCount > 0) {
-                "当前有 $activeCount 个活跃 SSH 会话保持后台连接"
+                "$activeCount 个活跃连接"
             } else {
-                "正在断开 SSH 会话..."
+                "正在断开..."
             }
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_ssh)
-                .setContentTitle("GravitySSH 运行中")
+                .setContentTitle("GravitySSH")
                 .setContentText(contentText)
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
