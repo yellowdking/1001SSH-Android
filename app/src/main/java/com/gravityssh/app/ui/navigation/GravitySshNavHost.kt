@@ -1,5 +1,7 @@
 package com.gravityssh.app.ui.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -62,6 +65,59 @@ object Routes {
     const val TOOLS = "tools"
     const val SETTINGS = "settings"
     const val SYNC = "sync"
+}
+
+internal fun isSettingsSubRoute(route: String?): Boolean =
+    route == Routes.SYNC || route == Routes.KEYS || route == Routes.TOOLS
+
+internal fun shouldHideBottomBar(currentRoute: String, imeCoversBottomBar: Boolean): Boolean =
+    isSettingsSubRoute(currentRoute) || (currentRoute == Routes.TERMINAL && imeCoversBottomBar)
+
+internal fun resolveCurrentRoute(
+    backStackRoute: String?,
+    liveDestinationRoute: String?
+): String = backStackRoute ?: liveDestinationRoute ?: Routes.SERVERS
+
+internal inline fun executeTopLevelTabNavigation(
+    targetRoute: String,
+    hasStartDestination: () -> Boolean,
+    currentRoute: () -> String?,
+    popSubRouteDiscardState: (subRoute: String) -> Boolean,
+    popToServersSaveState: () -> Boolean,
+    navigateSaveAndRestoreState: (route: String) -> Unit
+) {
+    if (!hasStartDestination()) return
+    val curRoute = currentRoute()
+    if (curRoute != null && isSettingsSubRoute(curRoute)) {
+        popSubRouteDiscardState(curRoute)
+    }
+    if (currentRoute() == targetRoute) return
+    if (targetRoute == Routes.SERVERS && popToServersSaveState()) {
+        return
+    }
+    navigateSaveAndRestoreState(targetRoute)
+}
+
+internal fun NavHostController.navigateTopLevelTab(route: String) {
+    val startDest = runCatching { graph.findStartDestination() }.getOrNull() ?: return
+    executeTopLevelTabNavigation(
+        targetRoute = route,
+        hasStartDestination = { true },
+        currentRoute = { currentDestination?.route },
+        popSubRouteDiscardState = { subRoute ->
+            popBackStack(subRoute, inclusive = true, saveState = false)
+        },
+        popToServersSaveState = {
+            popBackStack(Routes.SERVERS, inclusive = false, saveState = true)
+        },
+        navigateSaveAndRestoreState = { target ->
+            navigate(target) {
+                popUpTo(startDest.id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    )
 }
 
 @Composable
@@ -162,7 +218,10 @@ private fun GravityUnlockedContent(
 ) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
-    val currentRoute = backStack?.destination?.route ?: Routes.SERVERS
+    val currentRoute = resolveCurrentRoute(
+        backStackRoute = backStack?.destination?.route,
+        liveDestinationRoute = navController.currentDestination?.route
+    )
     val activeSessionId by viewModel.activeSessionId.collectAsStateWithLifecycle()
     val visibleTerminalSessionId = if (currentRoute == Routes.TERMINAL) activeSessionId else null
 
@@ -186,22 +245,14 @@ private fun GravityUnlockedContent(
             imeBottom >= threshold
         }
     }
-    val hideBottomBar = currentRoute == Routes.SYNC ||
-        currentRoute == Routes.KEYS ||
-        currentRoute == Routes.TOOLS ||
-        (currentRoute == Routes.TERMINAL && imeCoversBottomBar)
+    val hideBottomBar = shouldHideBottomBar(currentRoute, imeCoversBottomBar)
 
     LaunchedEffect(hideBottomBar) {
         if (hideBottomBar) onBottomBarHeightChange(0.dp)
     }
 
-    fun navigateTab(route: String) {
-        if (currentRoute == route || navController.currentDestination?.route == route) return
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
+    val onSelectTab: (String) -> Unit = remember(navController) {
+        { route -> navController.navigateTopLevelTab(route) }
     }
 
     Scaffold(
@@ -216,7 +267,7 @@ private fun GravityUnlockedContent(
                     GravityBottomBar(
                         currentRoute = currentRoute,
                         activeSessionCount = activeCount,
-                        onSelect = ::navigateTab
+                        onSelect = onSelectTab
                     )
                 }
             }
@@ -229,29 +280,39 @@ private fun GravityUnlockedContent(
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
         ) {
-            NavHost(navController = navController, startDestination = Routes.SERVERS) {
+            NavHost(
+                navController = navController,
+                startDestination = Routes.SERVERS,
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { EnterTransition.None }
+            ) {
                 composable(Routes.SERVERS) {
                     ServersScreen(
                         viewModel = viewModel,
                         onConnectAndOpenTerminal = { server ->
                             viewModel.openServerSession(server)
-                            navigateTab(Routes.TERMINAL)
+                            onSelectTab(Routes.TERMINAL)
                         }
                     )
                 }
                 composable(Routes.TERMINAL) {
-                    TerminalWorkspaceScreen(viewModel = viewModel, onJumpToServers = { navigateTab(Routes.SERVERS) })
+                    TerminalWorkspaceScreen(
+                        viewModel = viewModel,
+                        onJumpToServers = { onSelectTab(Routes.SERVERS) }
+                    )
                 }
                 composable(Routes.KEYS) {
-                    KeyVaultScreen(viewModel = viewModel, onBack = { navController.popBackStack(Routes.KEYS, inclusive = true) })
+                    KeyVaultScreen(
+                        viewModel = viewModel,
+                        onBack = { navController.popBackStack(Routes.KEYS, inclusive = true) }
+                    )
                 }
                 composable(Routes.TOOLS) {
                     ToolsScreen(
                         viewModel = viewModel,
-                        onJumpToTerminal = {
-                            navController.popBackStack(Routes.TOOLS, inclusive = true)
-                            navigateTab(Routes.TERMINAL)
-                        },
+                        onJumpToTerminal = { onSelectTab(Routes.TERMINAL) },
                         onBack = { navController.popBackStack(Routes.TOOLS, inclusive = true) }
                     )
                 }
@@ -264,7 +325,10 @@ private fun GravityUnlockedContent(
                     )
                 }
                 composable(Routes.SYNC) {
-                    SyncScreen(viewModel = viewModel, onBack = { navController.popBackStack(Routes.SYNC, inclusive = true) })
+                    SyncScreen(
+                        viewModel = viewModel,
+                        onBack = { navController.popBackStack(Routes.SYNC, inclusive = true) }
+                    )
                 }
             }
         }
