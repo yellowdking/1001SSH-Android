@@ -60,11 +60,11 @@ fun VaultLockScreen(
     val showPrimaryReset = hasStartupOrKeyError || biometricUnavailable
     val biometricUnavailableHint = if (biometricUnavailable) "未开启生物识别或锁屏密码" else null
 
-    fun submitPassword() {
-        if (busy) return
+    val submitPassword: () -> Unit = submitPassword@{
+        if (busy) return@submitPassword
         if (password.isEmpty()) {
             errorMsg = "请输入主密码"
-            return
+            return@submitPassword
         }
         busy = true
         errorMsg = null
@@ -74,8 +74,8 @@ fun VaultLockScreen(
         }
     }
 
-    fun triggerBiometric() {
-        if (busy) return
+    val triggerBiometric: () -> Unit = triggerBiometric@{
+        if (busy) return@triggerBiometric
         BiometricHelper.authenticate(
             context = context,
             negativeButtonText = if (lockState.hasPassword) "使用密码" else "取消",
@@ -138,10 +138,10 @@ fun VaultLockScreen(
                         label = "主密码",
                         enabled = !busy,
                         imeAction = ImeAction.Done,
-                        onDone = ::submitPassword
+                        onDone = submitPassword
                     )
                     Button(
-                        onClick = ::submitPassword,
+                        onClick = submitPassword,
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth().height(46.dp),
                         shape = RoundedCornerShape(10.dp),
@@ -157,7 +157,7 @@ fun VaultLockScreen(
 
                 if (lockState.biometricEnabled && !lockState.hasPassword && canBiometric) {
                     OutlinedButton(
-                        onClick = { triggerBiometric() },
+                        onClick = triggerBiometric,
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth().height(46.dp),
                         shape = RoundedCornerShape(10.dp),
