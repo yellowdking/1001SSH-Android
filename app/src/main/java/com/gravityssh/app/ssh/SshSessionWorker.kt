@@ -273,7 +273,7 @@ internal class SshSessionWorker(
             client.connection.keepAlive.setKeepAliveInterval(interval)
             (client.connection.keepAlive as? KeepAliveRunner)?.setMaxAliveCount(3)
         }
-        conn.jumpClient?.let { jump ->
+        for (jump in conn.jumpClients) {
             runCatching {
                 jump.connection.keepAlive.setKeepAliveInterval(interval)
                 (jump.connection.keepAlive as? KeepAliveRunner)?.setMaxAliveCount(3)
