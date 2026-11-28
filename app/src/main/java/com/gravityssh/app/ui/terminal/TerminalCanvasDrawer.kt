@@ -144,7 +144,9 @@ internal fun DrawScope.drawTerminalSnapshot(
     searchMatches: List<SearchMatch>,
     drawState: TerminalCanvasDrawState,
     tapIndicatorCell: Pair<Int, Int>? = null,
-    selection: TextSelection? = null
+    selection: TextSelection? = null,
+    cursorBlinkVisible: Boolean = true,
+    selectionHandlePath: Path = drawState.teardropPath
 ) {
     val px = TERM_PAD_X
     val py = TERM_PAD_Y
@@ -323,7 +325,7 @@ internal fun DrawScope.drawTerminalSnapshot(
                 drawRoundRect(AgCyan.copy(alpha = 0.9f), tl, sz, cr, style = Stroke(2f))
             }
         }
-        if (snapshot.cursorVisible && scrollOffset == 0 &&
+        if (snapshot.cursorVisible && cursorBlinkVisible && scrollOffset == 0 &&
             snapshot.cursorRow in 0 until snapshot.rows && snapshot.cursorCol in 0 until snapshot.cols
         ) {
             val cTop = py + snapshot.cursorRow * cellH + 1f
@@ -331,12 +333,12 @@ internal fun DrawScope.drawTerminalSnapshot(
                 drawRect(AgAccentLight.copy(alpha = 0.85f), Offset(px + snapshot.cursorCol * cellW, cTop), Size(2.5f.coerceAtLeast(cellW * 0.22f), cellH - 2f))
             }
         }
-        if (selection != null) drawSelectionOverlay(snapshot, selection, cellW, cellH, px, py, drawState.teardropPath)
+        if (selection != null) drawSelectionOverlay(snapshot, selection, cellW, cellH, px, py, selectionHandlePath)
     }
 }
 
 private fun DrawScope.drawSelectionOverlay(
-    snap: TerminalSnapshot, sel: TextSelection, cellW: Float, cellH: Float, px: Float, py: Float, teardropPath: Path
+    snap: TerminalSnapshot, sel: TextSelection, cellW: Float, cellH: Float, px: Float, py: Float, handlePath: Path
 ) {
     if (snap.lines.isEmpty() || snap.cols <= 0) return
     val s = sel.start
@@ -359,14 +361,14 @@ private fun DrawScope.drawSelectionOverlay(
     }
     val rad = 11f * (cellH / 34f).coerceIn(0.8f, 1.35f)
     if (s.row in snap.lines.indices) {
-        drawTeardrop(px + s.col.coerceIn(0, snap.cols - 1) * cellW, py + s.row * cellH, py + (s.row + 1) * cellH, rad, true, teardropPath)
+        drawSelectionHandle(px + s.col.coerceIn(0, snap.cols - 1) * cellW, py + s.row * cellH, py + (s.row + 1) * cellH, rad, true, handlePath)
     }
     if (e.row in snap.lines.indices) {
-        drawTeardrop(px + (e.col.coerceIn(0, snap.cols - 1) + 1) * cellW, py + e.row * cellH, py + (e.row + 1) * cellH, rad, false, teardropPath)
+        drawSelectionHandle(px + (e.col.coerceIn(0, snap.cols - 1) + 1) * cellW, py + e.row * cellH, py + (e.row + 1) * cellH, rad, false, handlePath)
     }
 }
 
-private fun DrawScope.drawTeardrop(ax: Float, top: Float, ay: Float, r: Float, isStart: Boolean, path: Path) {
+private fun DrawScope.drawSelectionHandle(ax: Float, top: Float, ay: Float, r: Float, isStart: Boolean, path: Path) {
     if (top >= size.height) return
     drawLine(AgCyan, Offset(ax, top), Offset(ax, ay), strokeWidth = 2.5f)
     val bx = if (isStart) (ax - r * 0.55f).coerceAtLeast(r + 2f)

@@ -32,6 +32,16 @@ import kotlinx.coroutines.launch
 
 private const val IME_SENTINEL = "\u200B"
 private val SENTINEL_VALUE = TextFieldValue(IME_SENTINEL, TextRange(IME_SENTINEL.length))
+private val IME_HIDDEN_OR_CTRL_RE = Regex("[\\u0000-\\u001F\\u007F\\u009B\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]")
+
+internal fun normalizeImeNewlinesToCr(text: String): String =
+    text.replace("\r\n", "\n").replace('\n', '\r')
+
+internal fun shouldRouteImeDeltaAsPaste(delta: String, wasComposing: Boolean): Boolean {
+    if (wasComposing || delta.length <= 1) return false
+    if (IME_HIDDEN_OR_CTRL_RE.containsMatchIn(delta)) return true
+    return delta.codePointCount(0, delta.length) > 1
+}
 
 internal class TerminalTouchState(
     private val scope: CoroutineScope,
@@ -126,16 +136,18 @@ internal class TerminalTouchState(
 
 @Composable
 internal fun TerminalImeSink(
+    sessionId: String,
     focusRequester: FocusRequester,
     onImeInput: (String) -> Unit,
+    onImePaste: (String) -> Unit = onImeInput,
     onHardwareArrow: (CursorDir, Boolean, Boolean) -> Unit
 ) {
-    var imeValue by remember { mutableStateOf(SENTINEL_VALUE) }
+    var imeValue by remember(sessionId) { mutableStateOf(SENTINEL_VALUE) }
 
     fun flushPendingComposition() {
         val pending = imeValue.text.replace(IME_SENTINEL, "")
         if (pending.isNotEmpty()) {
-            onImeInput(pending.replace("\n", "\r"))
+            onImeInput(normalizeImeNewlinesToCr(pending))
         }
         imeValue = SENTINEL_VALUE
     }
@@ -145,16 +157,27 @@ internal fun TerminalImeSink(
         onValueChange = { next ->
             if (next == imeValue) return@BasicTextField
             val composing = next.composition != null && !next.composition!!.collapsed
-            if (composing && !next.text.contains('\n')) {
+            if (composing && !next.text.contains('\n') && !next.text.contains('\r')) {
                 imeValue = next
                 return@BasicTextField
             }
             val wasComposing = imeValue.composition?.let { !it.collapsed } == true
             val raw = next.text
-            when {
-                raw.isEmpty() -> if (!wasComposing) onImeInput("\u007F")
-                raw.startsWith(IME_SENTINEL) -> raw.removePrefix(IME_SENTINEL).takeIf { it.isNotEmpty() }?.let { onImeInput(it.replace("\n", "\r")) }
-                else -> raw.replace(IME_SENTINEL, "").takeIf { it.isNotEmpty() }?.let { onImeInput(it.replace("\n", "\r")) }
+            if (raw.isEmpty()) {
+                if (!wasComposing) onImeInput("\u007F")
+            } else {
+                val delta = if (raw.startsWith(IME_SENTINEL)) {
+                    raw.removePrefix(IME_SENTINEL)
+                } else {
+                    raw.replace(IME_SENTINEL, "")
+                }
+                if (delta.isNotEmpty()) {
+                    if (shouldRouteImeDeltaAsPaste(delta, wasComposing)) {
+                        onImePaste(delta)
+                    } else {
+                        onImeInput(normalizeImeNewlinesToCr(delta))
+                    }
+                }
             }
             imeValue = SENTINEL_VALUE
         },
