@@ -56,6 +56,20 @@ internal fun SessionTabsStrip(tabs: List<SessionTabHeader>, activeId: String, on
     }
 }
 
+private fun compactViaBadge(viaSummary: String): String {
+    if (viaSummary.isBlank()) return ""
+    val hasJump = viaSummary.contains("跳板")
+    val hasProxy = viaSummary.contains("代理") ||
+        viaSummary.contains("SOCKS", ignoreCase = true) ||
+        viaSummary.contains("HTTP", ignoreCase = true)
+    return when {
+        hasJump && hasProxy -> "代理 · 跳板"
+        hasJump -> "跳板"
+        hasProxy -> "代理"
+        else -> ""
+    }
+}
+
 @Composable
 internal fun TerminalToolbarRow(
     viaSummary: String, showSearch: Boolean, touchMode: TouchCursorMode, touchSensitivity: TouchSensitivity, isAltScreen: Boolean,
@@ -65,18 +79,19 @@ internal fun TerminalToolbarRow(
     showMoreKeys: Boolean, ctrlActive: Boolean, altActive: Boolean,
     onToggleMoreKeys: () -> Unit, onToggleCtrl: () -> Unit, onToggleAlt: () -> Unit, onSendSequence: (String) -> Unit
 ) {
+    val viaLabel = compactViaBadge(viaSummary)
     Column(Modifier.fillMaxWidth().background(AgSurface)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BarIcon(AgIcons.FolderOpen, "SFTP", AgCyan, onOpenSftp)
-                BarIcon(AgIcons.Bolt, "快捷命令与模板", AgAccent, onOpenShortcuts)
-                BarIcon(AgIcons.History, "命令历史", AgMuted, onOpenHistory)
+                BarIcon(AgIcons.FolderOpen, "文件", AgCyan, onOpenSftp)
+                BarIcon(AgIcons.Bolt, "快捷", AgAccent, onOpenShortcuts)
+                BarIcon(AgIcons.History, "历史", AgMuted, onOpenHistory)
                 BarIcon(AgIcons.ContentPaste, "粘贴", AgText, onPaste, 18)
                 BarIcon(Icons.Rounded.Search, "搜索", if (showSearch) AgCyan else AgMuted, onToggleSearch)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (viaSummary.isNotBlank()) {
-                    Text(viaSummary, style = MaterialTheme.typography.labelSmall, color = AgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (viaLabel.isNotEmpty()) {
+                    Text(viaLabel, style = MaterialTheme.typography.labelSmall, color = AgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.width(4.dp))
                 }
                 BarIcon(Icons.Rounded.Refresh, "重连", AgMuted, onReconnect)

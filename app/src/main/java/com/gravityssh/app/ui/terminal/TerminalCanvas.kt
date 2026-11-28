@@ -7,12 +7,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.gravityssh.app.terminal.*
 import com.gravityssh.app.ui.theme.AgBg
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +64,8 @@ fun TerminalCanvas(
     onFontSizeCommit: (Int) -> Unit = {},
     onResize: (cols: Int, rows: Int) -> Unit,
     onImeInput: (String) -> Unit,
+    onImePaste: (String) -> Unit = onImeInput,
+    isConnected: Boolean = true,
     onHardwareArrow: (CursorDir, Boolean, Boolean) -> Unit = { dir, ctrl, alt ->
         if (ctrl || alt) onImeInput(applyArrowModifiers(dir, ctrl, alt)) else controller.sendArrow(dir, 1)
     },
@@ -71,6 +77,7 @@ fun TerminalCanvas(
     // Hold State<Long> without reading .value in composition so 60fps frames only invalidate the Canvas draw phase.
     val frameVersionState = controller.frameVersion.collectAsStateWithLifecycle()
     val snapshotCache = remember(controller.sessionId) { TerminalFrameSnapshotCache() }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val density = LocalDensity.current
     val d = density.density
     val haptic = LocalHapticFeedback.current
@@ -79,6 +86,22 @@ fun TerminalCanvas(
     val focusReq = imeFocusRequester
     val ts = remember { TerminalTouchState(scope, haptic, TouchCursorEngine(touchSensitivity)) }
     val drawState = remember { TerminalCanvasDrawState() }
+    val selectionHandlePath = remember { Path() }
+    val cursorBlinkVisibleState = remember { mutableStateOf(true) }
+
+    LaunchedEffect(controller.sessionId, isConnected, scrollOffset, lifecycleOwner) {
+        if (!isConnected || scrollOffset != 0) {
+            cursorBlinkVisibleState.value = true
+            return@LaunchedEffect
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            cursorBlinkVisibleState.value = true
+            while (true) {
+                delay(530L)
+                cursorBlinkVisibleState.value = !cursorBlinkVisibleState.value
+            }
+        }
+    }
 
     LaunchedEffect(touchSensitivity) { ts.engine.sensitivity = touchSensitivity }
     LaunchedEffect(touchMode, controller.sessionId) { ts.cancelFling() }
@@ -139,7 +162,7 @@ fun TerminalCanvas(
     }
 
     Box(modifier.fillMaxSize().background(AgBg).onSizeChanged { canvasSize = it }) {
-        TerminalImeSink(focusReq, onImeInput, onHardwareArrow)
+        TerminalImeSink(controller.sessionId, focusReq, onImeInput, onImePaste, onHardwareArrow)
         Canvas(
             Modifier.fillMaxSize().pointerInput(Unit) {
                 detectTerminalTouchGestures(
@@ -171,9 +194,24 @@ fun TerminalCanvas(
             }
         ) {
             val version = frameVersionState.value
+            val cursorBlinkVisible = !isConnected || scrollOffset != 0 || cursorBlinkVisibleState.value
             val snap = snapshotCache.getOrUpdate(controller, version, scrollOffset)
             val matches = searchMatchesState.value
-            drawTerminalSnapshot(snap, paint, boldPaint, cellW, cellH, baseline, scrollOffset, matches, drawState, ts.tapCell, selection)
+            drawTerminalSnapshot(
+                snapshot = snap,
+                paint = paint,
+                boldPaint = boldPaint,
+                cellW = cellW,
+                cellH = cellH,
+                baselineOffset = baseline,
+                scrollOffset = scrollOffset,
+                searchMatches = matches,
+                drawState = drawState,
+                tapIndicatorCell = ts.tapCell,
+                selection = selection,
+                cursorBlinkVisible = cursorBlinkVisible,
+                selectionHandlePath = selectionHandlePath
+            )
         }
         if (scrollOffset == 0 && selection == null && autocomplete.visible && autocomplete.suggestions.isNotEmpty()) {
             FloatingAutocompleteHost(
