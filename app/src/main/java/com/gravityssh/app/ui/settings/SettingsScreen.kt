@@ -100,7 +100,7 @@ fun SettingsScreen(
         containerColor = AgBg,
         topBar = {
             TopAppBar(
-                title = { Text("设置与安全", style = MaterialTheme.typography.titleLarge, color = AgText) },
+                title = { Text("设置", style = MaterialTheme.typography.titleLarge, color = AgText) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AgSurface)
             )
         }
@@ -140,14 +140,14 @@ fun SettingsScreen(
             )
 
             AgCard {
-                Text("终端体验与智能辅助", style = MaterialTheme.typography.titleMedium, color = AgText)
+                Text("终端", style = MaterialTheme.typography.titleMedium, color = AgText)
                 Spacer(Modifier.height(6.dp))
-                AgSwitchRow("实时命令自动补全", settings.autocompleteEnabled) { v -> vm.updateSettings { it.copy(autocompleteEnabled = v) } }
-                AgSwitchRow("终端顶部主机监控条 (CPU/RAM/RTT)", settings.monitorBarEnabled) { v -> vm.updateSettings { it.copy(monitorBarEnabled = v) } }
-                AgSwitchRow("安全粘贴拦截 (高危命令/隐藏字符)", settings.pasteGuardEnabled) { v -> vm.updateSettings { it.copy(pasteGuardEnabled = v) } }
-                AgSwitchRow("终端关键字语义高亮 (Error/Warn/IP)", settings.keywordHighlightEnabled) { v -> vm.updateSettings { it.copy(keywordHighlightEnabled = v) } }
-                AgSwitchRow("记录命令执行历史", settings.recordCommands) { v -> vm.updateSettings { it.copy(recordCommands = v) } }
-                AgSwitchRow("启动时自动检查更新", settings.checkUpdatesOnStartup) { v -> vm.updateSettings { it.copy(checkUpdatesOnStartup = v) } }
+                AgSwitchRow("自动补全", settings.autocompleteEnabled) { v -> vm.updateSettings { it.copy(autocompleteEnabled = v) } }
+                AgSwitchRow("主机监控", settings.monitorBarEnabled) { v -> vm.updateSettings { it.copy(monitorBarEnabled = v) } }
+                AgSwitchRow("粘贴拦截", settings.pasteGuardEnabled) { v -> vm.updateSettings { it.copy(pasteGuardEnabled = v) } }
+                AgSwitchRow("关键字高亮", settings.keywordHighlightEnabled) { v -> vm.updateSettings { it.copy(keywordHighlightEnabled = v) } }
+                AgSwitchRow("记录命令历史", settings.recordCommands) { v -> vm.updateSettings { it.copy(recordCommands = v) } }
+                AgSwitchRow("自动检查更新", settings.checkUpdatesOnStartup) { v -> vm.updateSettings { it.copy(checkUpdatesOnStartup = v) } }
                 Spacer(Modifier.height(8.dp))
                 Text("终端字号：${fontSizeSlider.roundToInt()} sp", style = MaterialTheme.typography.bodyMedium, color = AgText)
                 Slider(

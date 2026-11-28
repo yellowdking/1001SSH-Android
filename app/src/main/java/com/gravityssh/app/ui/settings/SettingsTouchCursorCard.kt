@@ -46,7 +46,7 @@ internal fun SettingsTouchCursorCard(viewModel: AppViewModel) {
     val curSens = TouchSensitivity.fromId(slice.sensitivity)
 
     AgCard {
-        Text("触控光标与 Nano 编辑器手势", style = MaterialTheme.typography.titleMedium, color = AgText)
+        Text("触控光标", style = MaterialTheme.typography.titleMedium, color = AgText)
         Spacer(Modifier.height(8.dp))
 
         Text("触控模式", style = MaterialTheme.typography.labelMedium, color = AgMuted)
@@ -62,7 +62,7 @@ internal fun SettingsTouchCursorCard(viewModel: AppViewModel) {
         }
 
         Spacer(Modifier.height(8.dp))
-        Text("滑动加速灵敏度", style = MaterialTheme.typography.labelMedium, color = AgMuted)
+        Text("灵敏度", style = MaterialTheme.typography.labelMedium, color = AgMuted)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             TouchSensitivity.entries.forEach { s ->
                 AgFilterChip(
@@ -75,7 +75,7 @@ internal fun SettingsTouchCursorCard(viewModel: AppViewModel) {
         }
 
         Spacer(Modifier.height(6.dp))
-        AgSwitchRow("快速滑动惯性滑行减速", slice.fling) { v ->
+        AgSwitchRow("惯性滑行", slice.fling) { v ->
             viewModel.updateSettings { it.copy(touchCursorFling = v) }
         }
     }

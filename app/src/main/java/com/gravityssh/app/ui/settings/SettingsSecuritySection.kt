@@ -93,23 +93,23 @@ fun SettingsSecuritySection(viewModel: AppViewModel) {
     var confirmClearKnown by remember { mutableStateOf(false) }
 
     AgCard {
-        Text("保险库安全与锁屏", style = MaterialTheme.typography.titleMedium, color = AgText)
+        Text("安全锁定", style = MaterialTheme.typography.titleMedium, color = AgText)
         Spacer(Modifier.height(8.dp))
         AgSwitchRow(
-            label = "生物识别指纹解锁",
+            label = "生物识别",
             checked = !lockState.hasPassword && biometricLockEnabled,
             enabled = !biometricBusy && !lockState.hasPassword && (canBiometric || biometricLockEnabled)
         ) { enabled ->
             if (biometricBusy) return@AgSwitchRow
             if (enabled) {
                 if (!canBiometric) {
-                    viewModel.showToast("设备未开启强生物识别或锁屏密码")
+                    viewModel.showToast("未开启生物识别或锁屏密码")
                     return@AgSwitchRow
                 }
                 BiometricHelper.authenticate(
                     context = context,
-                    title = "验证身份以开启解锁保护",
-                    subtitle = "请验证强生物识别或设备锁屏凭据",
+                    title = "身份验证",
+                    subtitle = "",
                     negativeButtonText = "取消",
                     cryptoProvider = viewModel.container.vaultRepository.masterKeyProvider,
                     allowDeviceCredentialFallback = true,
@@ -117,33 +117,26 @@ fun SettingsSecuritySection(viewModel: AppViewModel) {
                         biometricBusy = true
                         viewModel.setBiometricLockEnabled(true) { res ->
                             biometricBusy = false
-                            res.onSuccess { viewModel.showToast("已开启生物识别锁") }
-                                .onFailure { viewModel.showToast(it.message ?: "开启生物识别锁失败") }
+                            res.onSuccess { viewModel.showToast("已开启生物识别") }
+                                .onFailure { viewModel.showToast(it.message ?: "开启失败") }
                         }
                     },
-                    onError = { err -> viewModel.showToast("身份验证失败: $err") }
+                    onError = { err -> viewModel.showToast("验证失败: $err") }
                 )
             } else {
                 biometricBusy = true
                 viewModel.setBiometricLockEnabled(false) { res ->
                     biometricBusy = false
-                    res.onSuccess { viewModel.showToast("已关闭生物识别锁") }
-                        .onFailure { viewModel.showToast(it.message ?: "关闭生物识别锁失败") }
+                    res.onSuccess { viewModel.showToast("已关闭生物识别") }
+                        .onFailure { viewModel.showToast(it.message ?: "关闭失败") }
                 }
             }
-        }
-        if (lockState.hasPassword) {
-            Text(
-                "已设置主密码时需使用主密码解锁",
-                style = MaterialTheme.typography.bodySmall,
-                color = AgMuted
-            )
         }
         Spacer(Modifier.height(10.dp))
         val autoLockLabel = AUTO_LOCK_OPTIONS.firstOrNull { it.first == autoLockMinutes }?.second
             ?: "${autoLockMinutes}分钟"
         Text(
-            "后台自动锁定：$autoLockLabel",
+            "自动锁定：$autoLockLabel",
             style = MaterialTheme.typography.labelMedium,
             color = if (lockActive) AgText else AgMuted
         )
@@ -168,13 +161,6 @@ fun SettingsSecuritySection(viewModel: AppViewModel) {
                 )
             }
         }
-        if (!lockActive) {
-            Text(
-                "开启主密码或生物识别锁后可配置后台自动锁定",
-                style = MaterialTheme.typography.bodySmall,
-                color = AgMuted
-            )
-        }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
@@ -182,7 +168,7 @@ fun SettingsSecuritySection(viewModel: AppViewModel) {
                 border = BorderStroke(1.dp, AgCyan),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1f)
-            ) { Text(if (lockState.hasPassword) "修改/移除主密码" else "设置主密码", color = AgCyan) }
+            ) { Text(if (lockState.hasPassword) "修改主密码" else "设置主密码", color = AgCyan) }
             if (lockActive) {
                 OutlinedButton(
                     onClick = { viewModel.lockVault() },
@@ -201,8 +187,8 @@ fun SettingsSecuritySection(viewModel: AppViewModel) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("SSH 主机指纹缓存 (known_hosts)", style = MaterialTheme.typography.titleMedium, color = AgText)
-                Text("已信任 ${knownHosts.size} 台主机指纹", style = MaterialTheme.typography.bodySmall, color = AgMuted)
+                Text("主机指纹", style = MaterialTheme.typography.titleMedium, color = AgText)
+                Text("${knownHosts.size} 台主机", style = MaterialTheme.typography.bodySmall, color = AgMuted)
             }
             if (knownHosts.isNotEmpty()) {
                 TextButton(onClick = { confirmClearKnown = true }) { Text("全部清除", color = AgDanger) }
@@ -225,7 +211,7 @@ fun SettingsSecuritySection(viewModel: AppViewModel) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(entry.hostPort, fontFamily = MonoFontFamily, fontSize = 12.sp, color = AgText)
-                    Text("${entry.algorithm} · ${entry.fingerprint}", fontFamily = MonoFontFamily, fontSize = 10.sp, color = AgMuted, maxLines = 1)
+                    Text(entry.fingerprint, fontFamily = MonoFontFamily, fontSize = 10.sp, color = AgMuted, maxLines = 1)
                 }
                 IconButton(onClick = { viewModel.clearKnownHostByKey(entry.hostPort) }, modifier = Modifier.size(30.dp)) {
                     Icon(Icons.Rounded.Delete, "清除", tint = AgDanger, modifier = Modifier.size(16.dp))
@@ -249,8 +235,8 @@ fun SettingsSecuritySection(viewModel: AppViewModel) {
 
     if (confirmClearKnown) {
         AgConfirmDialog(
-            title = "清除全部 SSH 缓存",
-            message = "清除后下次连接各主机将重新记录其公钥指纹。确定继续？",
+            title = "清除主机指纹",
+            message = "确定清除全部主机指纹？",
             confirmLabel = "全部清除",
             dangerous = true,
             onConfirm = { viewModel.clearAllKnownHosts(); confirmClearKnown = false },

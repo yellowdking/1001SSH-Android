@@ -33,8 +33,8 @@ internal fun SettingsUpdateCard(viewModel: AppViewModel) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("版本与更新", style = MaterialTheme.typography.titleMedium, color = AgText)
-                Text("GravitySSH-Android v${BuildConfig.APP_VERSION}", style = MaterialTheme.typography.bodySmall, color = AgMuted)
+                Text("版本", style = MaterialTheme.typography.titleMedium, color = AgText)
+                Text("v${BuildConfig.APP_VERSION}", style = MaterialTheme.typography.bodySmall, color = AgMuted)
             }
             Button(
                 onClick = { viewModel.checkUpdates(silent = false) },
@@ -55,7 +55,7 @@ internal fun SettingsUpdateCard(viewModel: AppViewModel) {
         updateResult?.let { u ->
             Spacer(Modifier.height(8.dp))
             Text(
-                if (u.hasUpdate) "发现新版本 v${u.latestVersion}！" else "当前已是最新版本",
+                if (u.hasUpdate) "发现新版本 v${u.latestVersion}" else "已是最新版本",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (u.hasUpdate) AgSuccess else AgMuted
             )
@@ -64,7 +64,7 @@ internal fun SettingsUpdateCard(viewModel: AppViewModel) {
                 OutlinedButton(
                     onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.downloadUrl))) } },
                     border = BorderStroke(1.dp, AgSuccess)
-                ) { Text("下载 v${u.latestVersion} APK", color = AgSuccess) }
+                ) { Text("下载更新", color = AgSuccess) }
             }
         }
     }
