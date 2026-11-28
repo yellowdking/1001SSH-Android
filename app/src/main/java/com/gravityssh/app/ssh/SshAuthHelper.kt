@@ -11,19 +11,37 @@ import net.schmizz.sshj.connection.channel.direct.DirectConnection
 import net.schmizz.sshj.userauth.password.PasswordUtils
 import java.io.Closeable
 import java.io.IOException
+import java.security.PublicKey
 
 data class ConnectedSsh(
     val client: SSHClient,
     val jumpClient: SSHClient? = null,
     val directConnection: DirectConnection? = null,
-    val viaSummary: String = ""
+    val viaSummary: String = "",
+    val peerHostKey: PublicKey? = null,
+    val jumpClients: List<SSHClient> = if (jumpClient != null) listOf(jumpClient) else emptyList(),
+    val directConnections: List<DirectConnection> = if (directConnection != null) listOf(directConnection) else emptyList()
 ) : Closeable {
     override fun close() {
         runCatching { client.disconnect() }
         runCatching { client.close() }
-        runCatching { directConnection?.close() }
-        runCatching { jumpClient?.disconnect() }
-        runCatching { jumpClient?.close() }
+        val maxIdx = maxOf(directConnections.size, jumpClients.size) - 1
+        for (i in maxIdx downTo 0) {
+            directConnections.getOrNull(i)?.let { dc ->
+                runCatching { dc.close() }
+            }
+            jumpClients.getOrNull(i)?.let { jc ->
+                runCatching { jc.disconnect() }
+                runCatching { jc.close() }
+            }
+        }
+        if (directConnection != null && directConnection !in directConnections) {
+            runCatching { directConnection.close() }
+        }
+        if (jumpClient != null && jumpClient !in jumpClients) {
+            runCatching { jumpClient.disconnect() }
+            runCatching { jumpClient.close() }
+        }
     }
 }
 
