@@ -58,10 +58,12 @@ fun TerminalQuickDrawer(
     templates: List<BuiltinTemplate>,
     history: List<CommandRecord>,
     onRunCommand: (command: String, autoExecute: Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRunShortcut: (CommandShortcut) -> Unit = { sc -> onRunCommand(sc.command, sc.autoExecute) }
 ) {
     var tabIndex by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var pendingCommand by remember { mutableStateOf<PendingDrawerCommand?>(null) }
+    val sortedShortcuts = remember(shortcuts) { shortcuts.sortedByDescending { it.pinned } }
     val titles = listOf("快捷命令", "运维模板", "命令历史")
 
     ModalBottomSheet(
@@ -83,12 +85,12 @@ fun TerminalQuickDrawer(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 when (tabIndex) {
-                    0 -> items(shortcuts, key = { it.id }) { sc ->
+                    0 -> items(sortedShortcuts, key = { it.id }) { sc ->
                         QuickCmdRow(
                             title = sc.name,
                             subtitle = sc.command,
                             badge = if (sc.autoExecute) "自动执行" else "填充",
-                            onClick = { onRunCommand(sc.command, sc.autoExecute) }
+                            onClick = { onRunShortcut(sc) }
                         )
                     }
                     1 -> items(templates, key = { it.id }) { tpl ->

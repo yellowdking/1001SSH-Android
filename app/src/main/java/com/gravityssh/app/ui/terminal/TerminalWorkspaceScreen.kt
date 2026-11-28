@@ -73,7 +73,7 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
     val tab by remember(vm) {
         combine(vm.sessionTabs, vm.activeSessionId, ::resolveActiveTabMeta)
             .distinctUntilChanged()
-    }.collectAsState(initial = initialTabMeta)
+    }.collectState(initialValue = initialTabMeta)
 
     val clip = LocalClipboardManager.current
     val density = LocalDensity.current
@@ -187,7 +187,12 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
         }
     }
 
-    fun deliverPaste(t: String) = send(formatPastePayload(t, bk))
+    fun deliverPaste(t: String) {
+        cOn = false
+        aOn = false
+        off = 0
+        send(formatPastePayload(t, bk))
+    }
     val onPickSuggestion = remember(activeSid, ln, mgr) {
         { item: CompletionItem ->
             val e = Ac.computeCompletionInsert(ln, item.insertText)
@@ -258,6 +263,12 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
             },
             onResize = { c, r -> mgr.resizeSession(activeSid, c, r) },
             onImeInput = { raw -> sendWithModifiers(raw) },
+            onImePaste = { pasted ->
+                requestClipboardPaste(pasted, cfg.pasteGuardEnabled, bk, vm::showToast, ::deliverPaste) { r, i ->
+                    ps = r to i
+                }
+            },
+            isConnected = activeTab.status == SessionStatus.CONNECTED,
             onHardwareArrow = { d, hwCtrl, hwAlt -> sendArrowWithModifiers(d, hwCtrl, hwAlt) },
             imeFocusRequester = imeFocusRequester,
             onSelectionChange = { sel = it },
@@ -282,6 +293,11 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
         pendingPaste = ps,
         onDismissSftp = { sf = false },
         onRunScript = { cmd, ex -> mgr.runScript(activeSid, cmd, ex); dt = null },
+        onRunShortcut = { sc ->
+            vm.incrementShortcutUse(sc.id)
+            mgr.runScript(activeSid, sc.command, sc.autoExecute)
+            dt = null
+        },
         onDismissDrawer = { dt = null },
         onConfirmPaste = { deliverPaste(it); ps = null },
         onDismissPaste = { ps = null }

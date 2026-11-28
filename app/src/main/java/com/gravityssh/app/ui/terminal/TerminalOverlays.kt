@@ -61,7 +61,7 @@ internal fun requestClipboardPaste(
 @Composable
 internal fun EmptyTerminalPlaceholder(onJumpToServers: () -> Unit) {
     Box(Modifier.fillMaxSize().background(AgBg), contentAlignment = Alignment.Center) {
-        AgEmptyState(AgIcons.Terminal, "暂无活动 SSH 终端", "前往主机列表一键连接服务器", "选择主机连接", onJumpToServers)
+        AgEmptyState(AgIcons.Terminal, "暂无终端会话", "", "选择主机", onJumpToServers)
     }
 }
 
@@ -95,6 +95,7 @@ internal fun TerminalOverlays(
     pendingPaste: Pair<String, PasteInspection>?,
     onDismissSftp: () -> Unit,
     onRunScript: (String, Boolean) -> Unit,
+    onRunShortcut: (CommandShortcut) -> Unit,
     onDismissDrawer: () -> Unit,
     onConfirmPaste: (String) -> Unit,
     onDismissPaste: () -> Unit
@@ -121,7 +122,15 @@ internal fun TerminalOverlays(
                 QuickDrawerVaultSlice(it.shortcuts, it.templates, it.history)
             }
         )
-        TerminalQuickDrawer(startTab, drawerSlice.shortcuts, drawerSlice.templates, drawerSlice.history, onRunScript, onDismissDrawer)
+        TerminalQuickDrawer(
+            initialTab = startTab,
+            shortcuts = drawerSlice.shortcuts,
+            templates = drawerSlice.templates,
+            history = drawerSlice.history,
+            onRunCommand = onRunScript,
+            onDismiss = onDismissDrawer,
+            onRunShortcut = onRunShortcut
+        )
     }
     pendingPaste?.let { (raw, insp) ->
         PasteGuardDialog(
