@@ -159,7 +159,7 @@ fun SyncRelayCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "已连通${ping.rttMs}ms",
+                    text = "已连通 ${ping.rttMs}ms",
                     style = MaterialTheme.typography.bodySmall,
                     color = AgSuccess,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)

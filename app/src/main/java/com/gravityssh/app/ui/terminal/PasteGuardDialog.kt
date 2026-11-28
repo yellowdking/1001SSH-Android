@@ -77,7 +77,7 @@ fun PasteGuardDialog(
         onDismissRequest = onDismiss,
         containerColor = AgPanel,
         icon = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = AgWarning) },
-        title = { Text("安全粘贴拦截提醒", color = AgText) },
+        title = { Text("粘贴确认", color = AgText) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -102,12 +102,12 @@ fun PasteGuardDialog(
                 }
                 if (currentInspection.hasHiddenChars && purifiedStillRisky) {
                     AgStatusBanner(
-                        message = "移除隐藏字符后仍包含风险命令，请先点击「仅净化预览」核对真实内容后再确认粘贴。",
+                        message = "净化后仍含高危命令，请核对预览",
                         color = AgDanger
                     )
                 }
                 Spacer(Modifier.height(2.dp))
-                Text("待粘贴内容预览：", style = MaterialTheme.typography.labelSmall, color = AgMuted)
+                Text("预览", style = MaterialTheme.typography.labelSmall, color = AgMuted)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
