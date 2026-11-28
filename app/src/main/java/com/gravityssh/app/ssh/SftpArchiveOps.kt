@@ -16,19 +16,7 @@ internal class SftpArchiveOps(
 
     suspend fun extract(sessionId: String, archivePath: String, destDir: String) =
         withContext(Dispatchers.IO) {
-            val cleanArchive = SshPathUtils.normalizePosixPath(archivePath)
-            val cleanDest = SshPathUtils.normalizePosixPath(destDir)
-            val qArc = SshPathUtils.shellQuote(cleanArchive)
-            val qDest = SshPathUtils.shellQuote(cleanDest)
-            val lower = cleanArchive.lowercase()
-            val cmd = when {
-                lower.endsWith(".zip") -> "mkdir -p $qDest && unzip -oq $qArc -d $qDest"
-                lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> "mkdir -p $qDest && tar -xzf $qArc -C $qDest"
-                lower.endsWith(".tar.bz2") -> "mkdir -p $qDest && tar -xjf $qArc -C $qDest"
-                lower.endsWith(".tar.xz") -> "mkdir -p $qDest && tar -xJf $qArc -C $qDest"
-                lower.endsWith(".tar") -> "mkdir -p $qDest && tar -xf $qArc -C $qDest"
-                else -> throw IOException("不支持的压缩包格式: ${cleanArchive.substringAfterLast('/')}")
-            }
+            val cmd = buildExtractCommand(archivePath, destDir)
             runRemoteCommand(sessionId, cmd, 120L)
         }
 
@@ -60,6 +48,9 @@ internal class SftpArchiveOps(
         }
 
     private suspend fun runRemoteCommand(sessionId: String, cmd: String, timeoutSec: Long) {
+        if (!sessionManager.sshMatchesSftpRoot(sessionId)) {
+            throw IOException("当前 SFTP 为受限根目录环境，无法执行远端归档命令")
+        }
         val client = sessionManager.requireClient(sessionId)
         val res = SshExecHelper.execCommand(client, cmd, timeoutSec = timeoutSec)
         if (res.exitCode != 0) {
@@ -74,6 +65,22 @@ internal class SftpArchiveOps(
         fun isSupportedArchiveName(name: String): Boolean {
             val lower = name.lowercase()
             return SUPPORTED_ARCHIVE_SUFFIXES.any { lower.endsWith(it) }
+        }
+
+        internal fun buildExtractCommand(archivePath: String, destDir: String): String {
+            val cleanArchive = SshPathUtils.normalizePosixPath(archivePath)
+            val cleanDest = SshPathUtils.normalizePosixPath(destDir)
+            val qArc = SshPathUtils.shellQuote(cleanArchive)
+            val qDest = SshPathUtils.shellQuote(cleanDest)
+            val lower = cleanArchive.lowercase()
+            return when {
+                lower.endsWith(".zip") -> "mkdir -p -- $qDest && unzip -oq -- $qArc -d $qDest"
+                lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> "mkdir -p -- $qDest && tar -xzf $qArc -C $qDest"
+                lower.endsWith(".tar.bz2") -> "mkdir -p -- $qDest && tar -xjf $qArc -C $qDest"
+                lower.endsWith(".tar.xz") -> "mkdir -p -- $qDest && tar -xJf $qArc -C $qDest"
+                lower.endsWith(".tar") -> "mkdir -p -- $qDest && tar -xf $qArc -C $qDest"
+                else -> throw IOException("不支持的压缩包格式: ${cleanArchive.substringAfterLast('/')}")
+            }
         }
 
         internal fun buildCompressCommand(paths: List<String>, archivePath: String): String {

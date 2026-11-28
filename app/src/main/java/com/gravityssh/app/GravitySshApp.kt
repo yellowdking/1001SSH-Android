@@ -29,7 +29,7 @@ class AppContainer(context: Context) {
     val vaultRepository = VaultRepository(File(configDir, "vault.gsv"), VaultCrypto())
     val knownHostsManager = KnownHostsManager(File(configDir, "known_hosts.json"), autoLoad = false)
     val sshConnector = SshConnector(knownHostsManager)
-    val keyDeployer = KeyDeployer(sshConnector)
+    val keyDeployer = KeyDeployer(sshConnector, vaultRepository, knownHostsManager)
     val sshSessionManager = SshSessionManager(appContext, vaultRepository, sshConnector)
     val sftpService = SftpService(sshSessionManager)
     val syncService = SyncService(appContext, vaultRepository)
@@ -37,10 +37,12 @@ class AppContainer(context: Context) {
 
     init {
         initScope.launch {
+            GravitySshApp.ensureBouncyCastleRegistered()
             runCatching { vaultRepository.open() }
                 .onFailure { e -> runCatching { Log.e("AppContainer", "Unexpected vault open failure", e) } }
         }
         initScope.launch {
+            GravitySshApp.ensureBouncyCastleRegistered()
             runCatching { knownHostsManager.load() }
                 .onFailure { e -> runCatching { Log.e("AppContainer", "Unexpected known_hosts load failure", e) } }
         }
@@ -51,11 +53,8 @@ class GravitySshApp : Application() {
     lateinit var container: AppContainer
         private set
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
     override fun onCreate() {
         super.onCreate()
-        appScope.launch { ensureBouncyCastleRegistered() }
         container = AppContainer(this)
     }
 
@@ -68,8 +67,15 @@ class GravitySshApp : Application() {
             synchronized(bcLock) {
                 if (bcRegistered.get()) return
                 runCatching {
+                    val existing = Security.getProvider(BouncyCastleProvider.PROVIDER_NAME)
+                    if (existing != null && existing.javaClass == BouncyCastleProvider::class.java) {
+                        bcRegistered.set(true)
+                        return@runCatching
+                    }
                     val provider = BouncyCastleProvider()
-                    Security.removeProvider("BC")
+                    if (existing != null) {
+                        Security.removeProvider(BouncyCastleProvider.PROVIDER_NAME)
+                    }
                     Security.addProvider(provider)
                     bcRegistered.set(true)
                 }.onFailure { e ->

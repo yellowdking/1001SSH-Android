@@ -67,8 +67,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         val container = appContainer
-        container?.sshSessionManager?.setAppForeground(false)
         if (!isChangingConfigurations) {
+            container?.sshSessionManager?.setAppForeground(false)
             backgroundedAtElapsedMs = SystemClock.elapsedRealtime()
         }
         container?.vaultRepository?.flushPendingHistoryAsync()
