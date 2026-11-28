@@ -58,9 +58,7 @@ fun VaultLockScreen(
     val biometricUnavailable = lockState.biometricEnabled && !lockState.hasPassword && !canBiometric
     val hasStartupOrKeyError = !lockState.startupError.isNullOrBlank()
     val showPrimaryReset = hasStartupOrKeyError || biometricUnavailable
-    val biometricUnavailableHint = if (biometricUnavailable) {
-        "设备当前未开启生物识别或锁屏凭据，无法完成解锁验证。请在系统设置中重新启用指纹/锁屏密码，或备份并重置保险库。"
-    } else null
+    val biometricUnavailableHint = if (biometricUnavailable) "未开启生物识别或锁屏密码" else null
 
     fun submitPassword() {
         if (busy) return
@@ -131,17 +129,7 @@ fun VaultLockScreen(
                         Icon(Icons.Rounded.Lock, null, tint = AgAccent, modifier = Modifier.size(28.dp))
                     }
                 }
-                Text("GravitySSH 保险库已锁定", style = MaterialTheme.typography.titleLarge, color = AgText)
-                Text(
-                    when {
-                        lockState.hasPassword -> "请输入主密码以解密本地主机与 SSH 密钥"
-                        biometricUnavailable -> "生物识别与设备锁屏凭据不可用"
-                        lockState.biometricEnabled -> "请验证指纹、人脸或设备锁屏凭据以解锁加密保险库"
-                        else -> "本地保险库未能自动解锁，请查看下方提示"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AgMuted
-                )
+                Text("已锁定", style = MaterialTheme.typography.titleLarge, color = AgText)
 
                 if (lockState.hasPassword) {
                     AgPasswordField(
@@ -163,7 +151,7 @@ fun VaultLockScreen(
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(if (busy) "正在解密保险库..." else "解锁保险库", color = Color.White)
+                        Text(if (busy) "解锁中..." else "解锁", color = Color.White)
                     }
                 }
 
@@ -177,7 +165,7 @@ fun VaultLockScreen(
                     ) {
                         Icon(AgIcons.Fingerprint, null, tint = AgCyan)
                         Spacer(Modifier.width(8.dp))
-                        Text("使用指纹 / 锁屏凭据解锁", color = AgCyan)
+                        Text("生物识别解锁", color = AgCyan)
                     }
                 }
 
@@ -194,7 +182,7 @@ fun VaultLockScreen(
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, AgDanger)
                     ) {
-                        Text("重置保险库（备份后重建）", color = AgDanger)
+                        Text("重置", color = AgDanger)
                     }
                 } else if (lockState.hasPassword || lockState.biometricEnabled) {
                     TextButton(
@@ -202,7 +190,7 @@ fun VaultLockScreen(
                         enabled = !busy
                     ) {
                         Text(
-                            if (lockState.hasPassword) "忘记主密码或密钥失效？重置保险库" else "无法解锁？重置保险库",
+                            "重置",
                             style = MaterialTheme.typography.bodySmall,
                             color = AgMuted
                         )
@@ -215,9 +203,9 @@ fun VaultLockScreen(
 
     if (confirmReset) {
         AgConfirmDialog(
-            title = "重置保险库",
-            message = "系统将先备份当前加密保险库文件，再创建全新的空保险库。所有本地主机与密钥需重新添加或从其他设备同步，此操作不可撤销，确定继续？",
-            confirmLabel = "备份并重置",
+            title = "重置",
+            message = "将备份旧数据并清空本地主机与密钥，确定继续？",
+            confirmLabel = "重置",
             dangerous = true,
             onConfirm = {
                 confirmReset = false
@@ -225,7 +213,7 @@ fun VaultLockScreen(
                 errorMsg = null
                 onResetCorruptedVault { res ->
                     busy = false
-                    res.onFailure { errorMsg = it.message ?: "重置保险库失败" }
+                    res.onFailure { errorMsg = it.message ?: "重置失败" }
                 }
             },
             onDismiss = { confirmReset = false }
