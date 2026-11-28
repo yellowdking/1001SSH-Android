@@ -855,6 +855,89 @@ class VaultRepositoryTest {
         assertEquals(1, lockCount.get())
     }
 
+    @Test
+    fun applyHardenedKeyDeployMigratesPortWipesPasswordAndDeleteServerCleansJumpRefs() {
+        val vaultFile = File(tempFolder.root, "vault-harden.gsv")
+        val kp = InMemoryMasterKeyProvider()
+        val repo = createRepo(vaultFile, kp)
+        repo.open()
+        repo.saveSshKey(SSHKeyRecord(id = "k-ed", name = "HardenedKey", publicKey = "ssh-ed25519 AAAA"))
+
+        val jumpSrv = repo.saveServer(
+            ServerConfig(
+                id = "srv-jump",
+                name = "Bastion",
+                host = "203.0.113.10",
+                port = 22,
+                username = "root",
+                authType = AuthType.PASSWORD,
+                password = "plain-root-password"
+            )
+        )
+        val appSrv = repo.saveServer(
+            ServerConfig(
+                id = "srv-app",
+                name = "App",
+                host = "10.0.1.20",
+                port = 22,
+                username = "ubuntu",
+                authType = AuthType.BOTH,
+                password = "plain-ubuntu-password",
+                sshKeyId = "k-ed",
+                jumpHost = JumpHostConfig(mode = JumpMode.SERVER, serverId = jumpSrv.id)
+            )
+        )
+        assertEquals("plain-root-password", jumpSrv.password)
+        assertEquals(JumpMode.SERVER, appSrv.jumpHost.mode)
+
+        // Apply hardened deploy with port change -> AuthType.KEY, password wiped, port updated
+        val hardenedJump = repo.applyHardenedKeyDeploy("srv-jump", "k-ed", 22222)
+        assertNotNull(hardenedJump)
+        assertEquals(AuthType.KEY, hardenedJump!!.authType)
+        assertEquals("k-ed", hardenedJump.sshKeyId)
+        assertEquals("", hardenedJump.password)
+        assertEquals(22222, hardenedJump.port)
+
+        // Apply hardened deploy without port change (newPort = 0) -> preserves port, wipes password
+        val hardenedApp = repo.applyHardenedKeyDeploy("srv-app", "k-ed", 0)
+        assertNotNull(hardenedApp)
+        assertEquals(AuthType.KEY, hardenedApp!!.authType)
+        assertEquals("", hardenedApp.password)
+        assertEquals(22, hardenedApp.port)
+
+        // Verify persisted on disk across reopen
+        val reopened = createRepo(vaultFile, kp)
+        reopened.open()
+        val reloadedJump = reopened.state.value.data.servers.first { it.id == "srv-jump" }
+        assertEquals(AuthType.KEY, reloadedJump.authType)
+        assertEquals("", reloadedJump.password)
+        assertEquals(22222, reloadedJump.port)
+
+        // Deleting srv-jump resets dangling JumpMode.SERVER on srv-app to JumpMode.NONE
+        reopened.deleteServer("srv-jump")
+        val updatedApp = reopened.state.value.data.servers.single()
+        assertEquals("srv-app", updatedApp.id)
+        assertEquals(JumpMode.NONE, updatedApp.jumpHost.mode)
+        assertEquals("", updatedApp.jumpHost.serverId)
+
+        // Subsequent unrelated edit on srv-app saves cleanly without jump validation error
+        val savedAfterDelete = reopened.saveServer(updatedApp.copy(name = "App Renamed"))
+        assertEquals("App Renamed", savedAfterDelete.name)
+
+        // KnownHostsManager.migrateHostPort copies fingerprint to newPort and persists
+        val khFile = File(tempFolder.root, "kh-migrate.json")
+        val kh = KnownHostsManager(khFile)
+        val rsa = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        assertTrue(kh.verify("203.0.113.10", 22, rsa.public))
+        assertTrue(kh.migrateHostPort("203.0.113.10", 22, 22222))
+        assertFalse(kh.migrateHostPort("203.0.113.10", 22222, 22222))
+        assertFalse(kh.migrateHostPort("missing.host", 22, 22222))
+        assertEquals(listOf("ssh-rsa"), kh.findExistingAlgorithms("203.0.113.10", 22222))
+
+        val khReloaded = KnownHostsManager(khFile)
+        assertTrue(khReloaded.verify("203.0.113.10", 22222, rsa.public))
+    }
+
     private fun sealV1ForTest(
         keyProvider: MasterKeyProvider,
         plaintext: ByteArray,
