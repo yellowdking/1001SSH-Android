@@ -161,6 +161,48 @@ internal object VaultCrudOps {
         return data.copy(servers = data.servers.upsertById(norm) { it.id }) to norm
     }
 
+    fun deleteServer(data: VaultData, id: String): VaultData {
+        val targetId = id.trim()
+        if (targetId.isEmpty()) return data
+        val now = Instant.now().toString()
+        val remaining = data.servers
+            .filterNot { it.id == targetId }
+            .map { srv ->
+                if (srv.jumpHost.mode == JumpMode.SERVER && srv.jumpHost.serverId.trim() == targetId) {
+                    srv.copy(
+                        jumpHost = srv.jumpHost.copy(mode = JumpMode.NONE, serverId = ""),
+                        updatedAt = now
+                    )
+                } else {
+                    srv
+                }
+            }
+        return data.copy(servers = remaining)
+    }
+
+    fun applyHardenedKeyDeploy(
+        data: VaultData,
+        serverId: String,
+        keyId: String,
+        newPort: Int
+    ): Pair<VaultData, ServerConfig?> {
+        val targetId = serverId.trim()
+        val cleanKeyId = keyId.trim()
+        if (targetId.isEmpty() || cleanKeyId.isEmpty()) return data to null
+        val idx = data.servers.indexOfFirst { it.id == targetId }
+        if (idx < 0) return data to null
+        val existing = data.servers[idx]
+        val updated = existing.copy(
+            authType = AuthType.KEY,
+            sshKeyId = cleanKeyId,
+            password = "",
+            port = if (newPort in 1..65535) newPort else existing.port,
+            updatedAt = Instant.now().toString()
+        )
+        val nextServers = data.servers.toMutableList().apply { this[idx] = updated }
+        return data.copy(servers = nextServers) to updated
+    }
+
     fun upsertSshKey(data: VaultData, key: SSHKeyRecord): Pair<VaultData, SSHKeyRecord> {
         val now = Instant.now().toString()
         val id = key.id.ifBlank { UUID.randomUUID().toString() }

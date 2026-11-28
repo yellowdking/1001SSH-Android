@@ -1,6 +1,7 @@
 package com.gravityssh.app.vault
 
 import android.util.Log
+import com.gravityssh.app.GravitySshApp
 import com.gravityssh.app.model.AppJson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,12 +46,14 @@ class KnownHostsManager(
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
     init {
+        GravitySshApp.ensureBouncyCastleRegistered()
         if (autoLoad) {
             load()
         }
     }
 
     fun load() {
+        GravitySshApp.ensureBouncyCastleRegistered()
         synchronized(lock) {
             if (!loaded) {
                 loadLocked()
@@ -64,40 +67,69 @@ class KnownHostsManager(
         }
     }
 
-    override fun verify(hostname: String, port: Int, key: PublicKey): Boolean = synchronized(lock) {
-        ensureLoadedLocked()
-        if (!loaded) {
-            // Do not silently accept TOFU or overwrite disk when known_hosts could not be read
-            return false
+    override fun verify(hostname: String, port: Int, key: PublicKey): Boolean {
+        GravitySshApp.ensureBouncyCastleRegistered()
+        return synchronized(lock) {
+            ensureLoadedLocked()
+            if (!loaded) {
+                // Do not silently accept TOFU or overwrite disk when known_hosts could not be read
+                return@synchronized false
+            }
+            val hostKey = keyFor(hostname, port)
+            val fp = SecurityUtils.getFingerprint(key)
+            val existing = entries[hostKey]
+            if (existing == null) {
+                val keyType = KeyType.fromKey(key)
+                val sshAlgo = if (keyType != KeyType.UNKNOWN) keyType.toString() else key.algorithm
+                val newEntry = KnownHostEntry(
+                    hostPort = hostKey,
+                    host = hostname,
+                    port = port,
+                    algorithm = sshAlgo,
+                    fingerprint = fp,
+                    firstSeenAt = Instant.now().toString()
+                )
+                val nextEntries = LinkedHashMap(entries).apply { put(hostKey, newEntry) }
+                persistSnapshotLocked(nextEntries.values, "保存主机指纹失败")
+                entries[hostKey] = newEntry
+                emitLocked()
+                return@synchronized true
+            }
+            existing.fingerprint == fp
         }
-        val hostKey = keyFor(hostname, port)
-        val fp = SecurityUtils.getFingerprint(key)
-        val existing = entries[hostKey]
-        if (existing == null) {
-            val keyType = KeyType.fromKey(key)
-            val sshAlgo = if (keyType != KeyType.UNKNOWN) keyType.toString() else key.algorithm
-            val newEntry = KnownHostEntry(
-                hostPort = hostKey,
-                host = hostname,
-                port = port,
-                algorithm = sshAlgo,
-                fingerprint = fp,
-                firstSeenAt = Instant.now().toString()
-            )
-            val nextEntries = LinkedHashMap(entries).apply { put(hostKey, newEntry) }
-            persistSnapshotLocked(nextEntries.values, "保存主机指纹失败")
-            entries[hostKey] = newEntry
-            emitLocked()
-            return true
-        }
-        return existing.fingerprint == fp
     }
 
-    override fun findExistingAlgorithms(hostname: String, port: Int): List<String> = synchronized(lock) {
+    override fun findExistingAlgorithms(hostname: String, port: Int): List<String> {
+        GravitySshApp.ensureBouncyCastleRegistered()
+        return synchronized(lock) {
+            ensureLoadedLocked()
+            val entry = entries[keyFor(hostname, port)] ?: return@synchronized emptyList()
+            // Only advertise valid RFC 4253 SSH key type names (e.g. ssh-ed25519, ssh-rsa, ecdsa-sha2-*)
+            if (entry.algorithm.contains('-')) listOf(entry.algorithm) else emptyList()
+        }
+    }
+
+    fun migrateHostPort(host: String, oldPort: Int, newPort: Int): Boolean = synchronized(lock) {
+        val cleanHost = host.trim()
+        if (cleanHost.isEmpty() || oldPort !in 1..65535 || newPort !in 1..65535 || oldPort == newPort) {
+            return false
+        }
         ensureLoadedLocked()
-        val entry = entries[keyFor(hostname, port)] ?: return emptyList()
-        // Only advertise valid RFC 4253 SSH key type names (e.g. ssh-ed25519, ssh-rsa, ecdsa-sha2-*)
-        if (entry.algorithm.contains('-')) listOf(entry.algorithm) else emptyList()
+        requireLoadedLocked()
+        val oldKey = keyFor(cleanHost, oldPort)
+        val existing = entries[oldKey] ?: return false
+        val newKey = keyFor(cleanHost, newPort)
+        val migrated = existing.copy(
+            hostPort = newKey,
+            host = existing.host.ifBlank { cleanHost },
+            port = newPort,
+            firstSeenAt = Instant.now().toString()
+        )
+        val nextEntries = LinkedHashMap(entries).apply { put(newKey, migrated) }
+        persistSnapshotLocked(nextEntries.values, "迁移主机指纹失败")
+        entries[newKey] = migrated
+        emitLocked()
+        true
     }
 
     fun clearHost(host: String, port: Int): Boolean = synchronized(lock) {
