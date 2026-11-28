@@ -13,19 +13,135 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.security.KeyPairGenerator
+import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 
 class SshBatch2HardeningTest {
 
     @Test
-    fun keyDeployScriptEnsuresTrailingLfGrepSeparatorAndPortableBase64() {
-        val script = KeyDeployer.buildDeployScript("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey user@host")
-        assertTrue(script.contains("(base64 -d 2>/dev/null || base64 -D)"))
-        assertTrue(script.contains("grep -qxF --"))
-        assertTrue(script.contains("tail -c 1"))
-        assertTrue(script.contains("printf \"\\n\""))
-        assertTrue(script.contains("umask 077"))
-        assertTrue(script.contains("chmod 600"))
+    fun keyDeploySanitizesPublicKeyAndBuildsHardeningScripts() {
+        val edKey = SshKeyGenerator.generateEd25519("TestEd", "ops@prod")
+        val cleanEd = SshHardeningScripts.sanitizeAuthorizedPublicKey("  ${edKey.publicKey}  \n")
+        assertTrue(cleanEd.startsWith("ssh-ed25519 "))
+        assertEquals(2, cleanEd.split(' ').size)
+
+        // Reject empty, NUL, internal newlines, authorized_keys options, and mismatched wire header
+        assertTrue(runCatching { SshHardeningScripts.sanitizeAuthorizedPublicKey("   ") }.isFailure)
+        assertTrue(runCatching { SshHardeningScripts.sanitizeAuthorizedPublicKey("${edKey.publicKey}\u0000") }.isFailure)
+        assertTrue(runCatching { SshHardeningScripts.sanitizeAuthorizedPublicKey("${edKey.publicKey}\nssh-ed25519 AAAA") }.isFailure)
+        assertTrue(
+            runCatching {
+                SshHardeningScripts.sanitizeAuthorizedPublicKey("command=\"id\",no-pty ${edKey.publicKey}")
+            }.isFailure
+        )
+        val edBlobB64 = cleanEd.substringAfter(' ')
+        assertTrue(
+            runCatching {
+                SshHardeningScripts.sanitizeAuthorizedPublicKey("ssh-rsa $edBlobB64")
+            }.isFailure
+        )
+
+        val installCmd = SshHardeningScripts.buildInstallAuthorizedKeyCommand(cleanEd)
+        assertTrue(installCmd.contains("umask 077"))
+        assertTrue(installCmd.contains("chmod go-w --"))
+        assertTrue(installCmd.contains("flock -n 9"))
+        assertTrue(installCmd.contains("grep -qxF --"))
+        assertTrue(installCmd.contains("tail -c 1"))
+        assertTrue(installCmd.contains("chmod 600 --"))
+        assertTrue(installCmd.contains("mv -f --"))
+        assertTrue(installCmd.contains("restorecon -Rv --"))
+
+        val token = SshHardeningScripts.generateBackupToken()
+        assertEquals(16, token.length)
+        assertTrue(token.all { it in '0'..'9' || it in 'a'..'f' })
+
+        val wrapped = SshHardeningScripts.buildRootWrapperCommand(
+            rootScript = SshHardeningScripts.APPLY_HARDENING_SCRIPT,
+            token = token,
+            newPort = 22222,
+            targetUser = "ubuntu",
+            hasPassword = true
+        )
+        assertTrue(wrapped.contains("sudo -n true </dev/null"))
+        assertTrue(wrapped.contains("sudo -S -p \"\" -- sh -c"))
+        assertTrue(SshHardeningScripts.APPLY_HARDENING_SCRIPT.startsWith("exec </dev/null"))
+        assertTrue(SshHardeningScripts.APPLY_HARDENING_SCRIPT.contains("# BEGIN GravitySSH Hardening"))
+        assertTrue(SshHardeningScripts.APPLY_HARDENING_SCRIPT.contains("PasswordAuthentication no"))
+        assertTrue(SshHardeningScripts.APPLY_HARDENING_SCRIPT.contains("PubkeyAuthentication yes"))
+        assertTrue(SshHardeningScripts.APPLY_HARDENING_SCRIPT.contains("zz-gravityssh-port.conf"))
+        assertTrue(SshHardeningScripts.ROLLBACK_HARDENING_SCRIPT.startsWith("exec </dev/null"))
+
+        assertEquals("需要 root 或 sudo 权限", SshHardeningScripts.mapHardeningFailureMessage(ExecResult(31, "", ""), 22222))
+        assertEquals("需要 sudo 密码", SshHardeningScripts.mapHardeningFailureMessage(ExecResult(32, "", ""), 22222))
+        assertEquals("端口 22222 已被占用", SshHardeningScripts.mapHardeningFailureMessage(ExecResult(43, "", ""), 22222))
+        assertEquals("配置校验失败，已回滚", SshHardeningScripts.mapHardeningFailureMessage(ExecResult(45, "", ""), 22222))
+        assertEquals("sudo 验证失败", SshHardeningScripts.mapHardeningFailureMessage(ExecResult(1, "", "Sorry, try again."), 0))
+
+        assertTrue(KeyDeployer.isFastTransientConnectError(ConnectException("Connection refused"), 120L))
+        assertFalse(KeyDeployer.isFastTransientConnectError(SocketTimeoutException("connect timed out"), 8_000L))
+        assertEquals(
+            "端口 22222 未连通，已回滚（请先放行防火墙/安全组）",
+            KeyDeployer.formatPostProbeFailureMessage(portChanged = true, finalPort = 22222, rollbackErr = null)
+        )
+        assertEquals(
+            "密钥复核失败，已回滚",
+            KeyDeployer.formatPostProbeFailureMessage(portChanged = false, finalPort = 22, rollbackErr = null)
+        )
+    }
+
+    @Test
+    fun hostKeyPinningSftpChrootGuardExtractFlagsAndAutoExecPaste() {
+        val rsa1 = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val rsa2 = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        assertTrue(SshConnector.matchesExpectedHostKey(rsa1.public, rsa1.public))
+        assertFalse(SshConnector.matchesExpectedHostKey(rsa1.public, rsa2.public))
+        assertEquals(
+            listOf("rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"),
+            SshConnector.expectedHostKeyAlgorithms(rsa1.public)
+        )
+
+        // SFTP extract uses -- option terminators
+        val zipExtract = SftpArchiveOps.buildExtractCommand("/tmp/-odd.zip", "/tmp/-dest")
+        assertEquals("mkdir -p -- '/tmp/-dest' && unzip -oq -- '/tmp/-odd.zip' -d '/tmp/-dest'", zipExtract)
+
+        // SFTP vs SSH root verification catches chroot escape
+        assertTrue(
+            SshSessionManager.verifySshMatchesSftpProbeOutput(
+                sftpHome = "/home/ops",
+                sftpRootStat = "0:0:1700000000",
+                sftpHomeUidGid = "1000:1000",
+                rawStdout = "/home/ops\n0:0:1700000000\n1000:1000:1700000500\n"
+            )
+        )
+        assertFalse(
+            SshSessionManager.verifySshMatchesSftpProbeOutput(
+                sftpHome = "/",
+                sftpRootStat = "0:0:1700009999",
+                sftpHomeUidGid = "1000:1000",
+                rawStdout = "/home/ops\n0:0:1700000000\n1000:1000:1700000500\n"
+            )
+        )
+        assertFalse(
+            SshSessionManager.verifySshMatchesSftpProbeOutput(
+                sftpHome = "/home/ops",
+                sftpRootStat = "0:0:1700009999",
+                sftpHomeUidGid = "1000:1000",
+                rawStdout = "/home/ops\n0:0:1700000000\n1000:1000:1700000500\n"
+            )
+        )
+
+        // Auto-exec script formatting preserves blank lines and wraps with bracketed paste when active
+        val heredoc = "cat <<'EOF' > /tmp/a.txt\nline1\n\nline3\nEOF\n"
+        val bpExec = ManagedSession.formatAutoExecImmediatePayload(heredoc, bracketedPasteEnabled = true)
+        assertEquals("\u001B[200~cat <<'EOF' > /tmp/a.txt\nline1\n\nline3\nEOF\u001B[201~\r", bpExec)
+
+        val subshell = "(\n  echo 1\n\n  echo 2\n)"
+        assertEquals("$subshell\r", ManagedSession.formatAutoExecImmediatePayload(subshell, bracketedPasteEnabled = false))
+        assertNull(ManagedSession.formatAutoExecImmediatePayload("echo 1\necho 2", bracketedPasteEnabled = false))
+        assertEquals("uptime\r", ManagedSession.formatAutoExecImmediatePayload("uptime\n", bracketedPasteEnabled = false))
     }
 
     @Test
