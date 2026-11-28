@@ -286,7 +286,7 @@ private fun GravityUnlockedContent(
                 enterTransition = { EnterTransition.None },
                 exitTransition = { ExitTransition.None },
                 popEnterTransition = { EnterTransition.None },
-                popExitTransition = { EnterTransition.None }
+                popExitTransition = { ExitTransition.None }
             ) {
                 composable(Routes.SERVERS) {
                     ServersScreen(
