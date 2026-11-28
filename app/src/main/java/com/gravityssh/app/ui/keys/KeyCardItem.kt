@@ -42,7 +42,7 @@ fun KeyCardItem(
                     Icon(AgIcons.ContentCopy, "复制公钥", tint = AgCyan, modifier = Modifier.size(18.dp))
                 }
                 IconButton(onClick = onDeploy, modifier = Modifier.size(34.dp)) {
-                    Icon(AgIcons.RocketLaunch, "部署到主机", tint = AgAccent, modifier = Modifier.size(18.dp))
+                    Icon(AgIcons.RocketLaunch, "部署", tint = AgAccent, modifier = Modifier.size(18.dp))
                 }
                 IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Rounded.Delete, "删除", tint = AgDanger.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
