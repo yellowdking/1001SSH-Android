@@ -250,7 +250,15 @@ class VaultRepository(
     }
 
     fun saveServer(server: ServerConfig): ServerConfig = mutate { VaultCrudOps.upsertServer(it, server) }
-    fun deleteServer(id: String) = mutateUnit { it.copy(servers = it.servers.filterNot { s -> s.id == id }) }
+    fun deleteServer(id: String) = mutateUnit { VaultCrudOps.deleteServer(it, id) }
+    fun applyHardenedKeyDeploy(serverId: String, keyId: String, newPort: Int = 0): ServerConfig? = synchronized(lock) {
+        requireUnlocked()
+        val (next, updated) = VaultCrudOps.applyHardenedKeyDeploy(currentData, serverId, keyId, newPort)
+        if (updated != null) {
+            persistAndCommitLocked(next)
+        }
+        updated
+    }
     fun saveSshKey(key: SSHKeyRecord): SSHKeyRecord = mutate { VaultCrudOps.upsertSshKey(it, key) }
     fun deleteSshKey(id: String) = mutateUnit { it.copy(sshKeys = it.sshKeys.filterNot { k -> k.id == id }) }
     fun saveShortcut(shortcut: CommandShortcut): CommandShortcut = mutate { VaultCrudOps.upsertShortcut(it, shortcut) }
