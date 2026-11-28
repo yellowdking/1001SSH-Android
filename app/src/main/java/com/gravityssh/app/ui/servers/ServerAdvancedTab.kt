@@ -30,7 +30,7 @@ fun ServerAdvancedTab(
         AgTextField(
             timeoutText,
             onTimeoutTextChange,
-            "连接超时 (3-120秒)",
+            "连接超时 (秒)",
             placeholder = "15",
             mono = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -39,14 +39,14 @@ fun ServerAdvancedTab(
         AgTextField(
             keepAliveText,
             onKeepAliveTextChange,
-            "心跳间隔 (0-600秒)",
+            "心跳间隔 (秒)",
             placeholder = "30",
             mono = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f)
         )
     }
-    AgTextField(draft.defaultRemotePath, { onChange(draft.copy(defaultRemotePath = it)) }, "默认 SFTP 路径", placeholder = "/root 或 /var/www", mono = true)
+    AgTextField(draft.defaultRemotePath, { onChange(draft.copy(defaultRemotePath = it)) }, "默认路径", placeholder = "/root 或 /var/www", mono = true)
     AgTextField(draft.startupCommand, { onChange(draft.copy(startupCommand = it)) }, "登录后自动执行命令", mono = true, singleLine = false, maxLines = 4)
     AgTextField(draft.notes, { onChange(draft.copy(notes = it)) }, "备注", singleLine = false, maxLines = 3)
     if (draft.host.isNotBlank()) {
@@ -55,6 +55,6 @@ fun ServerAdvancedTab(
             border = BorderStroke(1.dp, AgDanger.copy(alpha = 0.6f)),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth()
-        ) { Text("清除此主机 SSH 指纹缓存 (known_hosts)", color = AgDanger) }
+        ) { Text("清除主机指纹", color = AgDanger) }
     }
 }
