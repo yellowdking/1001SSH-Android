@@ -29,6 +29,7 @@ internal class ManagedSession(
     @Volatile var sshSession: Session? = null
     @Volatile var shell: Session.Shell? = null
     @Volatile var sftpClient: SFTPClient? = null
+    @Volatile var sshMatchesSftpRootCached: Boolean? = null
     @Volatile var closed: Boolean = false
     @Volatile var lastSentCols: Int = -1
     @Volatile var lastSentRows: Int = -1
@@ -83,8 +84,6 @@ internal class ManagedSession(
 
     fun runPacedScript(scope: CoroutineScope, script: String, autoExecute: Boolean) {
         val normalized = script.replace("\r\n", "\n").replace("\r", "\n")
-        val lines = normalized.split('\n').filter { it.isNotBlank() }
-        if (lines.isEmpty()) return
         if (!autoExecute) {
             val fillPayload = formatSafeFillPayload(normalized, terminal.isBracketedPasteEnabled())
             if (fillPayload.isNotEmpty()) {
@@ -92,16 +91,20 @@ internal class ManagedSession(
             }
             return
         }
-        if (lines.size == 1) {
-            sendRaw("${lines.first()}\r")
+        val immediate = formatAutoExecImmediatePayload(normalized, terminal.isBracketedPasteEnabled())
+        if (immediate != null) {
+            if (immediate.isNotEmpty()) {
+                sendRaw(immediate)
+            }
             return
         }
+        val lines = normalized.trim('\n').split('\n')
+        if (lines.isEmpty()) return
         scriptJob?.cancel()
         scriptJob = scope.launch {
             for (line in lines) {
                 if (!isActive || closed) break
-                val ch = writeChannel ?: break
-                if (ch.trySend("$line\r".toByteArray(StandardCharsets.UTF_8)).isFailure) break
+                sendRaw("$line\r")
                 delay(35L)
             }
         }
@@ -129,6 +132,7 @@ internal class ManagedSession(
         val oldShell = shell.also { shell = null }
         val oldSshSession = sshSession.also { sshSession = null }
         val oldConn = conn.also { conn = null }
+        sshMatchesSftpRootCached = null
         lastSentCols = -1
         lastSentRows = -1
         metricsSampler.reset()
@@ -147,6 +151,21 @@ internal class ManagedSession(
     }
 
     companion object {
+        internal fun formatAutoExecImmediatePayload(script: String, bracketedPasteEnabled: Boolean): String? {
+            val trimmed = script.replace("\r\n", "\n").replace("\r", "\n").trim('\n')
+            if (trimmed.isBlank()) return ""
+            if ('\n' !in trimmed) return "$trimmed\r"
+            if (bracketedPasteEnabled) {
+                val safe = PasteGuard.sanitizePasteText(trimmed)
+                return if (safe.isBlank()) "" else "\u001B[200~$safe\u001B[201~\r"
+            }
+            val outer = trimmed.trim()
+            if (outer.startsWith("(") && outer.endsWith(")")) {
+                return "$trimmed\r"
+            }
+            return null
+        }
+
         internal fun formatSafeFillPayload(script: String, bracketedPasteEnabled: Boolean): String {
             val normalized = script.replace("\r\n", "\n").replace("\r", "\n").trimEnd('\n')
             if (normalized.isEmpty()) return ""
