@@ -17,6 +17,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.EnumSet
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 internal class SftpTransferOps(
     private val sessionManager: SshSessionManager
@@ -25,16 +26,16 @@ internal class SftpTransferOps(
         sessionManager.withSftp(sessionId) { sftp ->
             val clean = SshPathUtils.normalizePosixPath(path)
             val attrs = sftp.stat(clean)
-            if (attrs.size > SftpService.MAX_EDITOR_BYTES) throw IOException("文件超过 1 MB，无法在线编辑")
-            val initialCap = attrs.size.toInt().coerceIn(256, SftpService.MAX_EDITOR_BYTES)
+            if (attrs.size > SftpService.MAX_EDITOR_BYTES) throw IOException("文件超过 256 KB，请下载后编辑")
+            val initialCap = attrs.size.toInt().coerceIn(256, SftpService.MAX_EDITOR_BYTES.toInt())
             val baos = ByteArrayOutputStream(initialCap)
             sftp.open(clean, EnumSet.of(OpenMode.READ)).use { rf ->
                 rf.ReadAheadRemoteFileInputStream(MAX_UNCONFIRMED).use { input ->
                     copyStreamWithProgress(
                         input = input,
                         output = baos,
-                        maxBytes = SftpService.MAX_EDITOR_BYTES.toLong(),
-                        limitErrorMsg = "文件超过 1 MB，无法在线编辑"
+                        maxBytes = SftpService.MAX_EDITOR_BYTES,
+                        limitErrorMsg = "文件超过 256 KB，请下载后编辑"
                     )
                 }
             }
@@ -45,7 +46,7 @@ internal class SftpTransferOps(
 
     suspend fun writeTextFile(sessionId: String, path: String, content: String) = withContext(Dispatchers.IO) {
         val bytes = content.toByteArray(Charsets.UTF_8)
-        if (bytes.size > SftpService.MAX_EDITOR_BYTES) throw IOException("内容超过 1 MB 限制")
+        if (bytes.size > SftpService.MAX_EDITOR_BYTES) throw IOException("内容超过 256 KB 限制")
         sessionManager.withSftp(sessionId) { sftp ->
             val clean = SshPathUtils.normalizePosixPath(path)
             val targetPath = resolveWriteTarget(sftp, clean)
@@ -83,17 +84,48 @@ internal class SftpTransferOps(
                 runCatching { sftp.chmod(tmpPath, existingMode) }
             }
 
-            val renamed = runCatching {
-                sftp.rename(tmpPath, targetPath, EnumSet.of(RenameFlags.OVERWRITE))
-            }.isSuccess || (existingAttrs == null && runCatching {
-                sftp.rename(tmpPath, targetPath)
-            }.isSuccess)
+            val renamed = if (existingAttrs == null) {
+                runCatching { sftp.rename(tmpPath, targetPath) }.isSuccess ||
+                    tryOpenSshPosixRename(sftp, tmpPath, targetPath) ||
+                    tryShellMvRename(sessionId, tmpPath, targetPath)
+            } else if (sftp.version() >= 5) {
+                runCatching { sftp.rename(tmpPath, targetPath, EnumSet.of(RenameFlags.OVERWRITE)) }.isSuccess ||
+                    tryOpenSshPosixRename(sftp, tmpPath, targetPath) ||
+                    tryShellMvRename(sessionId, tmpPath, targetPath)
+            } else {
+                tryOpenSshPosixRename(sftp, tmpPath, targetPath) ||
+                    tryShellMvRename(sessionId, tmpPath, targetPath)
+            }
 
             if (!renamed) {
                 runCatching { sftp.rm(tmpPath) }
                 writeBytesDirect(sftp, targetPath, bytes)
             }
         }
+    }
+
+    private fun tryOpenSshPosixRename(sftp: SFTPClient, srcPath: String, dstPath: String): Boolean = runCatching {
+        val engine = sftp.getSFTPEngine()
+        val req = engine.newExtendedRequest("posix-rename@openssh.com")
+            .putString(srcPath)
+            .putString(dstPath)
+        val timeoutMs = engine.timeoutMs.toLong().coerceAtLeast(5_000L)
+        engine.request(req).retrieve(timeoutMs, TimeUnit.MILLISECONDS).ensureStatusPacketIsOK()
+        true
+    }.getOrDefault(false)
+
+    private suspend fun tryShellMvRename(sessionId: String, srcPath: String, dstPath: String): Boolean = try {
+        if (!sessionManager.sshMatchesSftpRoot(sessionId)) {
+            false
+        } else {
+            val client = sessionManager.requireClient(sessionId)
+            val cmd = "mv -f -- ${SshPathUtils.shellQuote(srcPath)} ${SshPathUtils.shellQuote(dstPath)}"
+            SshExecHelper.execCommand(client, cmd, timeoutSec = 10L).exitCode == 0
+        }
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Throwable) {
+        false
     }
 
     private fun resolveWriteTarget(sftp: SFTPClient, cleanPath: String): String {
