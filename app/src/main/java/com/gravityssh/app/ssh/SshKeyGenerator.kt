@@ -24,6 +24,10 @@ import java.util.UUID
 
 object SshKeyGenerator {
 
+    init {
+        GravitySshApp.ensureBouncyCastleRegistered()
+    }
+
     fun generateEd25519(name: String, comment: String = "gravityssh-android"): SSHKeyRecord {
         GravitySshApp.ensureBouncyCastleRegistered()
         val gen = Ed25519KeyPairGenerator()
