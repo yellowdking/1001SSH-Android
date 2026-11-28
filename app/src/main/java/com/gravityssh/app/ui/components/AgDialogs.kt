@@ -52,7 +52,7 @@ import com.gravityssh.app.ui.theme.MonoFontFamily
 fun AgEmptyState(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String = "",
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
@@ -73,8 +73,10 @@ fun AgEmptyState(
         }
         Spacer(Modifier.height(14.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, color = AgText)
-        Spacer(Modifier.height(4.dp))
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AgMuted)
+        if (subtitle.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AgMuted)
+        }
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(16.dp))
             Button(
@@ -155,14 +157,14 @@ fun AgCommandConfirmDialog(
                             portText = raw.filter(Char::isDigit).take(5)
                             portError = null
                         },
-                        label = "新的 SSH 端口 (1024-65535)",
-                        placeholder = "例如 2222",
+                        label = "新端口",
+                        placeholder = "1024-65535",
                         mono = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
                     portError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AgDanger) }
                 }
-                Text("待执行命令预览：", style = MaterialTheme.typography.labelSmall, color = AgMuted)
+                Text("预览", style = MaterialTheme.typography.labelSmall, color = AgMuted)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

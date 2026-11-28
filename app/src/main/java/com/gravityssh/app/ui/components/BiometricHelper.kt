@@ -39,8 +39,8 @@ object BiometricHelper {
 
     fun authenticate(
         context: Context,
-        title: String = "解锁 GravitySSH 保险库",
-        subtitle: String = "请验证强生物识别或设备锁屏凭据",
+        title: String = "身份验证",
+        subtitle: String = "",
         negativeButtonText: String = "使用密码",
         cryptoProvider: MasterKeyProvider? = null,
         allowDeviceCredentialFallback: Boolean = true,
@@ -73,7 +73,7 @@ object BiometricHelper {
                 val fallbackPrompt = BiometricPrompt(activity, executor, fallbackCallback)
                 val fbBuilder = BiometricPrompt.PromptInfo.Builder()
                     .setTitle(title)
-                    .setSubtitle(subtitle)
+                    .apply { if (subtitle.isNotBlank()) setSubtitle(subtitle) }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     fbBuilder.setAllowedAuthenticators(API30_AUTHENTICATORS)
                 } else {
@@ -94,12 +94,12 @@ object BiometricHelper {
                 if (requireCrypto) {
                     val authCipher = result.cryptoObject?.cipher
                     if (authCipher == null) {
-                        onError("硬件密钥认证对象缺失，请重试")
+                        onError("验证失败，请重试")
                         return
                     }
                     val verified = runCatching { authCipher.doFinal(CRYPTO_CHALLENGE) }.isSuccess
                     if (!verified) {
-                        onError("硬件密钥认证校验失败，请重试")
+                        onError("验证失败，请重试")
                         return
                     }
                 }
@@ -124,7 +124,7 @@ object BiometricHelper {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
                     val promptInfo = BiometricPrompt.PromptInfo.Builder()
                         .setTitle(title)
-                        .setSubtitle(subtitle)
+                        .apply { if (subtitle.isNotBlank()) setSubtitle(subtitle) }
                         .setAllowedAuthenticators(API30_AUTHENTICATORS)
                         .build()
                     val cipher = provider.createBiometricAuthCipher()
@@ -153,19 +153,17 @@ object BiometricHelper {
                             if (allowDeviceCredentialFallback) {
                                 launchPlainDeviceCredentialFallback()
                             } else {
-                                onError("硬件生物识别密钥认证不可用")
+                                onError("生物识别不可用")
                             }
                         }
                     } else if (allowDeviceCredentialFallback) {
                         launchPlainDeviceCredentialFallback()
                     } else {
-                        onError("当前设备硬件密钥认证不可用")
+                        onError("生物识别不可用")
                     }
                 }
 
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
-                    // Prior to API 30, androidx.biometric rejects CryptoObject + DEVICE_CREDENTIAL together.
-                    // Use BIOMETRIC_STRONG + CryptoObject when enrolled, with negative button / fallback to DEVICE_CREDENTIAL.
                     val strongAvailable = canStrongBiometric(context)
                     val deviceSecure = isDeviceSecure(context)
                     val cipher = if (strongAvailable) provider.createBiometricAuthCipher() else null
@@ -173,7 +171,7 @@ object BiometricHelper {
                         val offerCredFallback = allowDeviceCredentialFallback && deviceSecure
                         val strongInfo = BiometricPrompt.PromptInfo.Builder()
                             .setTitle(title)
-                            .setSubtitle(subtitle)
+                            .apply { if (subtitle.isNotBlank()) setSubtitle(subtitle) }
                             .setAllowedAuthenticators(STRONG_ONLY)
                             .setNegativeButtonText(if (offerCredFallback) "使用锁屏密码" else negativeButtonText)
                             .build()
@@ -190,20 +188,20 @@ object BiometricHelper {
                             if (offerCredFallback) {
                                 launchPlainDeviceCredentialFallback()
                             } else {
-                                onError("无法启动强生物识别验证")
+                                onError("无法启动生物识别")
                             }
                         }
                     } else if (allowDeviceCredentialFallback && deviceSecure) {
                         launchPlainDeviceCredentialFallback()
                     } else {
-                        onError("设备未开启强生物识别或锁屏凭据")
+                        onError("未开启生物识别或锁屏密码")
                     }
                 }
 
                 else -> {
                     val strongInfo = BiometricPrompt.PromptInfo.Builder()
                         .setTitle(title)
-                        .setSubtitle(subtitle)
+                        .apply { if (subtitle.isNotBlank()) setSubtitle(subtitle) }
                         .setAllowedAuthenticators(STRONG_ONLY)
                         .setNegativeButtonText(negativeButtonText)
                         .build()

@@ -3,17 +3,22 @@ package com.gravityssh.app.ui.keys
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.gravityssh.app.model.KeyDeployResult
 import com.gravityssh.app.model.SSHKeyRecord
 import com.gravityssh.app.model.ServerConfig
 import com.gravityssh.app.ui.components.AgStatusBanner
+import com.gravityssh.app.ui.components.AgSwitchRow
+import com.gravityssh.app.ui.components.AgTextField
 import com.gravityssh.app.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -22,14 +27,20 @@ import kotlinx.coroutines.launch
 fun DeployKeyDialog(
     key: SSHKeyRecord,
     servers: List<ServerConfig>,
-    onDeploy: suspend (List<ServerConfig>) -> List<KeyDeployResult>,
+    onDeploy: suspend (List<ServerConfig>, Int) -> List<KeyDeployResult>,
     onDismiss: () -> Unit
 ) {
     val selectedIds = remember { mutableStateListOf<String>() }
+    var changePort by rememberSaveable { mutableStateOf(false) }
+    var portText by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<KeyDeployResult>>(emptyList()) }
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
+
+    val parsedPort = portText.trim().toIntOrNull()
+    val portValid = !changePort || (parsedPort != null && parsedPort in 1..65535)
+    val effectiveNewPort = if (changePort) (parsedPort ?: 0) else 0
 
     LaunchedEffect(results) {
         if (results.isNotEmpty()) {
@@ -40,14 +51,13 @@ fun DeployKeyDialog(
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         containerColor = AgPanel,
-        title = { Text("部署公钥 · ${key.name}", color = AgText) },
+        title = { Text("部署密钥 · ${key.name}", color = AgText) },
         text = {
             Column(
-                modifier = Modifier.heightIn(max = 360.dp).verticalScroll(scrollState),
+                modifier = Modifier.heightIn(max = 380.dp).verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (results.isNotEmpty()) {
-                    Text("部署结果：", style = MaterialTheme.typography.labelMedium, color = AgCyan)
                     results.forEach { res ->
                         AgStatusBanner(
                             message = "${res.serverName}: ${res.message}",
@@ -57,9 +67,8 @@ fun DeployKeyDialog(
                     HorizontalDivider(color = AgBorder, modifier = Modifier.padding(vertical = 4.dp))
                 }
                 if (servers.isEmpty()) {
-                    Text("暂无可部署的主机", color = AgMuted)
+                    Text("暂无主机", color = AgMuted)
                 } else {
-                    Text("选择目标服务器（写入 ~/.ssh/authorized_keys）：", style = MaterialTheme.typography.bodySmall, color = AgMuted)
                     servers.forEach { srv ->
                         val checked = srv.id in selectedIds
                         Row(
@@ -78,6 +87,22 @@ fun DeployKeyDialog(
                             Text("${srv.name} (${srv.host})", style = MaterialTheme.typography.bodyMedium, color = AgText)
                         }
                     }
+                    HorizontalDivider(color = AgBorder, modifier = Modifier.padding(vertical = 4.dp))
+                    AgSwitchRow(
+                        label = "修改 SSH 端口",
+                        checked = changePort,
+                        enabled = !busy
+                    ) { changePort = it }
+                    if (changePort) {
+                        AgTextField(
+                            value = portText,
+                            onValueChange = { raw -> portText = raw.filter(Char::isDigit).take(5) },
+                            placeholder = "端口 (1-65535)",
+                            mono = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            enabled = !busy
+                        )
+                    }
                 }
             }
         },
@@ -85,31 +110,32 @@ fun DeployKeyDialog(
             Button(
                 onClick = {
                     val targets = servers.filter { it.id in selectedIds }
-                    if (targets.isEmpty()) return@Button
+                    if (targets.isEmpty() || !portValid) return@Button
+                    val targetPort = effectiveNewPort
                     busy = true
                     results = emptyList()
                     scope.launch {
                         try {
-                            results = onDeploy(targets)
+                            results = onDeploy(targets, targetPort)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Throwable) {
                             results = targets.map {
-                                KeyDeployResult(it.id, it.name, ok = false, message = e.message ?: "部署异常")
+                                KeyDeployResult(it.id, it.name, ok = false, message = e.message ?: "部署失败")
                             }
                         } finally {
                             busy = false
                         }
                     }
                 },
-                enabled = !busy && selectedIds.isNotEmpty(),
+                enabled = !busy && selectedIds.isNotEmpty() && portValid,
                 colors = ButtonDefaults.buttonColors(containerColor = AgAccent)
             ) {
                 if (busy) {
                     CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = Color.White)
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(if (busy) "部署中..." else "一键部署 (${selectedIds.size})", color = Color.White)
+                Text(if (busy) "部署中..." else "部署", color = Color.White)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("关闭", color = AgMuted) } }
