@@ -151,12 +151,12 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
         }
     }
 
-    fun send(t: String) {
+    val send: (String) -> Unit = { t ->
         if (sel != null) sel = null
         mgr.sendInput(activeSid, t)
     }
 
-    fun sendWithModifiers(raw: String) {
+    val sendWithModifiers: (String) -> Unit = { raw ->
         val out = applyTerminalModifiers(raw, cOn, aOn)
         cOn = false
         aOn = false
@@ -164,7 +164,7 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
         send(out)
     }
 
-    fun sendArrowWithModifiers(dir: CursorDir, hwCtrl: Boolean = false, hwAlt: Boolean = false) {
+    val sendArrowWithModifiers: (CursorDir, Boolean, Boolean) -> Unit = { dir, hwCtrl, hwAlt ->
         val useCtrl = hwCtrl || cOn
         val useAlt = hwAlt || aOn
         cOn = false
@@ -178,7 +178,7 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
         }
     }
 
-    fun toggleKeyboard() {
+    val toggleKeyboard: () -> Unit = {
         if (imeVisible) {
             keyboard?.hide()
         } else {
@@ -187,7 +187,7 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
         }
     }
 
-    fun deliverPaste(t: String) {
+    val deliverPaste: (String) -> Unit = { t ->
         cOn = false
         aOn = false
         off = 0
@@ -226,13 +226,13 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
             touchSensitivity = ts,
             isAltScreen = alt,
             imeVisible = imeVisible,
-            onToggleKeyboard = ::toggleKeyboard,
+            onToggleKeyboard = toggleKeyboard,
             onCycleTouchMode = vm::cycleTouchCursorMode,
             onCycleTouchSensitivity = vm::cycleTouchCursorSensitivity,
             onOpenSftp = { sf = true },
             onOpenShortcuts = { dt = 0 },
             onOpenHistory = { dt = 2 },
-            onPaste = { requestClipboardPaste(clip.getText()?.text.orEmpty(), cfg.pasteGuardEnabled, bk, vm::showToast, ::deliverPaste) { r, i -> ps = r to i } },
+            onPaste = { requestClipboardPaste(clip.getText()?.text.orEmpty(), cfg.pasteGuardEnabled, bk, vm::showToast, deliverPaste) { r, i -> ps = r to i } },
             onToggleSearch = { sr = !sr; if (!sr) sq = "" },
             onReconnect = { mgr.reconnectSession(activeSid) },
             showMoreKeys = mk,
@@ -241,7 +241,7 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
             onToggleMoreKeys = { mk = !mk },
             onToggleCtrl = { cOn = !cOn },
             onToggleAlt = { aOn = !aOn },
-            onSendSequence = { sendWithModifiers(it) }
+            onSendSequence = sendWithModifiers
         )
         if (sr) TerminalSearchStrip(sq) { sq = it }
         MonitorBarObserver(vm, activeSid, cfg.monitorBarEnabled)
@@ -262,14 +262,14 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
                 if (sz != cfg.terminalFontSize) vm.updateSettings { it.copy(terminalFontSize = sz) }
             },
             onResize = { c, r -> mgr.resizeSession(activeSid, c, r) },
-            onImeInput = { raw -> sendWithModifiers(raw) },
+            onImeInput = sendWithModifiers,
             onImePaste = { pasted ->
-                requestClipboardPaste(pasted, cfg.pasteGuardEnabled, bk, vm::showToast, ::deliverPaste) { r, i ->
+                requestClipboardPaste(pasted, cfg.pasteGuardEnabled, bk, vm::showToast, deliverPaste) { r, i ->
                     ps = r to i
                 }
             },
             isConnected = activeTab.status == SessionStatus.CONNECTED,
-            onHardwareArrow = { d, hwCtrl, hwAlt -> sendArrowWithModifiers(d, hwCtrl, hwAlt) },
+            onHardwareArrow = sendArrowWithModifiers,
             imeFocusRequester = imeFocusRequester,
             onSelectionChange = { sel = it },
             onCopySelection = { t -> if (t.isNotEmpty()) { clip.setText(AnnotatedString(t)); vm.showToast("已复制") } else vm.showToast("选中内容为空") },
@@ -278,9 +278,9 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
         TerminalBottomAccessory(
             isAltScreen = alt,
             isNano = nn,
-            onSendArrow = { d -> sendArrowWithModifiers(d) },
+            onSendArrow = { d -> sendArrowWithModifiers(d, false, false) },
             onSendControl = { ch -> cOn = false; aOn = false; off = 0; send((ch.uppercaseChar().code - 64).toChar().toString()) },
-            onSendSequence = { sendWithModifiers(it) }
+            onSendSequence = sendWithModifiers
         )
     }
 
