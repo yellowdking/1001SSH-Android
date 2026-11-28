@@ -58,11 +58,11 @@ fun KeyVaultScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                     }
                 },
                 title = {
-                    Text("SSH 密钥", style = MaterialTheme.typography.titleLarge, color = AgText)
+                    Text("密钥", style = MaterialTheme.typography.titleLarge, color = AgText)
                 },
                 actions = {
                     IconButton(onClick = { showImport = true }) {
-                        Icon(AgIcons.FileUpload, contentDescription = "导入私钥", tint = AgCyan)
+                        Icon(AgIcons.FileUpload, contentDescription = "导入密钥", tint = AgCyan)
                     }
                     IconButton(onClick = { showGenerate = true }) {
                         Icon(Icons.Rounded.Add, contentDescription = "生成密钥", tint = AgAccent)
@@ -76,9 +76,9 @@ fun KeyVaultScreen(viewModel: AppViewModel, onBack: () -> Unit) {
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                 AgEmptyState(
                     icon = AgIcons.Key,
-                    title = "暂无 SSH 密钥",
-                    subtitle = "生成新密钥或导入已有私钥",
-                    actionLabel = "生成新密钥",
+                    title = "暂无密钥",
+                    subtitle = "",
+                    actionLabel = "生成密钥",
                     onAction = { showGenerate = true }
                 )
             }
@@ -117,11 +117,16 @@ fun KeyVaultScreen(viewModel: AppViewModel, onBack: () -> Unit) {
         )
     }
     deployingKey?.let { key ->
-        DeployKeyDialog(key, servers, { viewModel.deployKey(key, it) }, { deployingKey = null })
+        DeployKeyDialog(
+            key = key,
+            servers = servers,
+            onDeploy = { targets, newPort -> viewModel.deployKey(key, targets, newPort) },
+            onDismiss = { deployingKey = null }
+        )
     }
     deletingKey?.let { key ->
         AgConfirmDialog(
-            title = "删除 SSH 密钥",
+            title = "删除密钥",
             message = "确定删除密钥「${key.name}」？",
             confirmLabel = "删除",
             dangerous = true,
