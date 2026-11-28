@@ -124,14 +124,14 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
             val removed = runCatching { container.knownHostsManager.clearHost(host, port) }
                 .onFailure { showToast("清除主机指纹失败: ${it.message}") }
                 .getOrNull() ?: return@launch
-            showToast(if (removed) "已清除 $host:$port 主机指纹缓存" else "未找到 $host:$port 缓存")
+            showToast(if (removed) "已清除主机指纹" else "未找到主机指纹")
         }
     }
 
     fun clearKnownHostByKey(hostPort: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { container.knownHostsManager.clearHostByKey(hostPort) }
-                .onSuccess { showToast("已删除主机指纹 $hostPort") }
+                .onSuccess { showToast("已清除 $hostPort") }
                 .onFailure { showToast("删除主机指纹失败: ${it.message}") }
         }
     }
@@ -139,7 +139,7 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     fun clearAllKnownHosts() {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { container.knownHostsManager.clearAll() }
-                .onSuccess { n -> showToast("已清除 $n 条 SSH 主机指纹缓存") }
+                .onSuccess { n -> showToast("已清除 $n 条主机指纹") }
                 .onFailure { showToast("清除主机指纹失败: ${it.message}") }
         }
     }

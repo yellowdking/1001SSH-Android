@@ -23,6 +23,7 @@ class AnsiParser(
     private var g1DecGraphics = false
     private var useG1 = false
     private var pendingReplies: MutableList<String>? = null
+    private var pendingCwds: MutableList<String>? = null
 
     fun reset() {
         state = State.GROUND
@@ -39,6 +40,7 @@ class AnsiParser(
         g1DecGraphics = false
         useG1 = false
         pendingReplies = null
+        pendingCwds = null
     }
 
     internal fun pendingEscapePrefix(): String = when (state) {
@@ -55,6 +57,7 @@ class AnsiParser(
     fun feed(text: String) {
         if (text.isEmpty()) return
         var repliesToSend: List<String>? = null
+        var cwdsToNotify: List<String>? = null
         buffer.synchronizedBuffer {
             var i = 0
             val n = text.length
@@ -90,6 +93,13 @@ class AnsiParser(
                 repliesToSend = it
                 pendingReplies = null
             }
+            pendingCwds?.let {
+                cwdsToNotify = it
+                pendingCwds = null
+            }
+        }
+        cwdsToNotify?.let { list ->
+            for (cwd in list) onCwdChanged(cwd)
         }
         val replyCb = onReply
         if (replyCb != null && repliesToSend != null) {
@@ -260,7 +270,10 @@ class AnsiParser(
         val arg = raw.substring(sep + 1)
         if (raw.substring(0, sep) == "7") {
             val path = parseOsc7Path(arg)
-            if (path.isNotEmpty()) onCwdChanged(path)
+            if (path.isNotEmpty()) {
+                val list = pendingCwds ?: ArrayList<String>(1).also { pendingCwds = it }
+                list.add(path)
+            }
         }
     }
 
