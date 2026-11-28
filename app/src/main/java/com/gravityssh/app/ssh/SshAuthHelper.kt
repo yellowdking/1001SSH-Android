@@ -35,12 +35,16 @@ data class ConnectedSsh(
                 runCatching { jc.close() }
             }
         }
-        if (directConnection != null && directConnection !in directConnections) {
-            runCatching { directConnection.close() }
+        directConnection?.let { dc ->
+            if (dc !in directConnections) {
+                runCatching { dc.close() }
+            }
         }
-        if (jumpClient != null && jumpClient !in jumpClients) {
-            runCatching { jumpClient.disconnect() }
-            runCatching { jumpClient.close() }
+        jumpClient?.let { jc ->
+            if (jc !in jumpClients) {
+                runCatching { jc.disconnect() }
+                runCatching { jc.close() }
+            }
         }
     }
 }
