@@ -1,0 +1,335 @@
+package com.gravityssh.app.ui.navigation
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class GravitySshNavigationTest {
+
+    /**
+     * Stateful simulator of Jetpack Navigation's back stack + savedState behavior for top-level
+     * tabs and settings sub-routes, wired directly to production [executeTopLevelTabNavigation].
+     */
+    private class SimulatedNavController(
+        initialGraphReady: Boolean = true
+    ) {
+        var graphReady: Boolean = initialGraphReady
+        val backStack: ArrayDeque<String> = ArrayDeque(listOf(Routes.SERVERS))
+        val savedStates: MutableMap<String, List<String>> = LinkedHashMap()
+        var launchSingleTopOnServersCount: Int = 0
+        var navigateCalls: Int = 0
+
+        val currentRoute: String?
+            get() = backStack.lastOrNull()
+
+        fun openSubRouteSingleTop(route: String) {
+            if (currentRoute != route) {
+                backStack.addLast(route)
+            }
+        }
+
+        fun popBackStack(route: String, inclusive: Boolean, saveState: Boolean = false): Boolean {
+            val idx = backStack.indexOfLast { it == route }
+            if (idx < 0) return false
+            val removeStart = if (inclusive) idx else idx + 1
+            if (removeStart >= backStack.size) return false
+
+            val poppedBottomToTop = ArrayList<String>(backStack.size - removeStart)
+            for (i in removeStart until backStack.size) {
+                poppedBottomToTop.add(backStack[i])
+            }
+            repeat(backStack.size - removeStart) {
+                backStack.removeLast()
+            }
+            if (saveState && poppedBottomToTop.isNotEmpty()) {
+                savedStates[poppedBottomToTop.first()] = poppedBottomToTop
+            }
+            return true
+        }
+
+        fun navigateTopLevelSavingAndRestoringState(targetRoute: String) {
+            navigateCalls++
+            // Pop up to startDestination (Routes.SERVERS, inclusive = false) with saveState = true
+            popBackStack(Routes.SERVERS, inclusive = false, saveState = true)
+            if (targetRoute == Routes.SERVERS && currentRoute == Routes.SERVERS) {
+                // Tracks if ComposeNavigator.onLaunchSingleTop (b/421095236) would ever be hit on SERVERS
+                launchSingleTopOnServersCount++
+                return
+            }
+            val restored = savedStates.remove(targetRoute)
+            if (restored != null) {
+                for (entry in restored) {
+                    backStack.addLast(entry)
+                }
+            } else if (currentRoute != targetRoute) {
+                backStack.addLast(targetRoute)
+            }
+        }
+
+        fun navigateTopLevelTab(route: String) {
+            executeTopLevelTabNavigation(
+                targetRoute = route,
+                hasStartDestination = { graphReady },
+                currentRoute = { currentRoute },
+                popSubRouteDiscardState = { subRoute ->
+                    popBackStack(subRoute, inclusive = true, saveState = false)
+                },
+                popToServersSaveState = {
+                    popBackStack(Routes.SERVERS, inclusive = false, saveState = true)
+                },
+                navigateSaveAndRestoreState = { target ->
+                    navigateTopLevelSavingAndRestoringState(target)
+                }
+            )
+        }
+    }
+
+    /**
+     * Simulates Compose Strong-Skipping SlotTable memoization (`ComposerImpl.changed(callback)`):
+     * retains the initial `onClick` lambda whenever `previousCallback == nextCallback`.
+     */
+    private class SimulatedBottomBarSlotTable(initialOnSelect: (String) -> Unit) {
+        private var cachedOnSelect: (String) -> Unit = initialOnSelect
+        private val itemClickHandlers: Map<String, () -> Unit> = LinkedHashMap<String, () -> Unit>().apply {
+            for (tabRoute in listOf(Routes.SERVERS, Routes.TERMINAL, Routes.SETTINGS)) {
+                put(tabRoute) { cachedOnSelect(tabRoute) }
+            }
+        }
+
+        fun recompose(nextOnSelect: (String) -> Unit) {
+            if (cachedOnSelect != nextOnSelect) {
+                cachedOnSelect = nextOnSelect
+            }
+        }
+
+        fun tap(tabRoute: String) {
+            itemClickHandlers.getValue(tabRoute).invoke()
+        }
+    }
+
+    @Test
+    fun coldStartTabSwitchingNeverFreezesServersAndAvoidsLaunchSingleTopHazard() {
+        val nav = SimulatedNavController()
+        // Mirrors `remember(navController) { { route -> navController.navigateTopLevelTab(route) } }`
+        val onSelectTab: (String) -> Unit = { route -> nav.navigateTopLevelTab(route) }
+        var slotTable = SimulatedBottomBarSlotTable(onSelectTab)
+
+        assertEquals(Routes.SERVERS, nav.currentRoute)
+        assertTrue(isTopLevelTabSelected(Routes.SERVERS, Routes.SERVERS))
+        assertFalse(isTopLevelTabSelected(Routes.SERVERS, Routes.TERMINAL))
+
+        // Cold start: servers -> terminal -> servers (previously froze `servers` on cold start)
+        slotTable.tap(Routes.TERMINAL)
+        slotTable.recompose(onSelectTab)
+        assertEquals(listOf(Routes.SERVERS, Routes.TERMINAL), nav.backStack.toList())
+
+        slotTable.tap(Routes.SERVERS)
+        slotTable.recompose(onSelectTab)
+        assertEquals(listOf(Routes.SERVERS), nav.backStack.toList())
+        assertEquals(0, nav.launchSingleTopOnServersCount)
+        assertEquals(listOf(Routes.TERMINAL), nav.savedStates[Routes.TERMINAL])
+
+        // Continue cycling across all 3 tabs repeatedly
+        slotTable.tap(Routes.SETTINGS)
+        slotTable.recompose(onSelectTab)
+        assertEquals(listOf(Routes.SERVERS, Routes.SETTINGS), nav.backStack.toList())
+
+        slotTable.tap(Routes.SERVERS)
+        slotTable.recompose(onSelectTab)
+        assertEquals(listOf(Routes.SERVERS), nav.backStack.toList())
+        assertEquals(0, nav.launchSingleTopOnServersCount)
+
+        slotTable.tap(Routes.TERMINAL)
+        slotTable.recompose(onSelectTab)
+        assertEquals(listOf(Routes.SERVERS, Routes.TERMINAL), nav.backStack.toList())
+
+        slotTable.tap(Routes.SETTINGS)
+        slotTable.recompose(onSelectTab)
+        assertEquals(listOf(Routes.SERVERS, Routes.SETTINGS), nav.backStack.toList())
+
+        slotTable.tap(Routes.SERVERS)
+        slotTable.recompose(onSelectTab)
+        assertEquals(listOf(Routes.SERVERS), nav.backStack.toList())
+        assertEquals(0, nav.launchSingleTopOnServersCount)
+
+        // Tapping the already-selected tab is an idempotent no-op
+        val navCallsBeforeNoOp = nav.navigateCalls
+        slotTable.tap(Routes.SERVERS)
+        assertEquals(Routes.SERVERS, nav.currentRoute)
+        assertEquals(navCallsBeforeNoOp, nav.navigateCalls)
+
+        // Stable identity check
+        val rememberedRef = onSelectTab
+        assertSame(rememberedRef, onSelectTab)
+    }
+
+    @Test
+    fun terminalImeHideShowRemountNeverFreezesTerminalTab() {
+        val nav = SimulatedNavController()
+        val onSelectTab: (String) -> Unit = { route -> nav.navigateTopLevelTab(route) }
+        var slotTable: SimulatedBottomBarSlotTable? = SimulatedBottomBarSlotTable(onSelectTab)
+
+        // Switch to terminal
+        slotTable!!.tap(Routes.TERMINAL)
+        assertEquals(Routes.TERMINAL, nav.currentRoute)
+        assertFalse(shouldHideBottomBar(Routes.TERMINAL, imeCoversBottomBar = false))
+
+        // Soft keyboard rises above bottom bar -> bottomBar leaves composition
+        assertTrue(shouldHideBottomBar(Routes.TERMINAL, imeCoversBottomBar = true))
+        assertFalse(shouldHideBottomBar(Routes.SERVERS, imeCoversBottomBar = true))
+        assertFalse(shouldHideBottomBar(Routes.SETTINGS, imeCoversBottomBar = true))
+        slotTable = null
+
+        // Soft keyboard closes while on `terminal` -> GravityBottomBar remounts fresh!
+        assertFalse(shouldHideBottomBar(Routes.TERMINAL, imeCoversBottomBar = false))
+        slotTable = SimulatedBottomBarSlotTable(onSelectTab)
+
+        // terminal -> settings -> terminal -> servers -> terminal must all succeed
+        slotTable.tap(Routes.SETTINGS)
+        slotTable.recompose(onSelectTab)
+        assertEquals(Routes.SETTINGS, nav.currentRoute)
+
+        slotTable.tap(Routes.TERMINAL)
+        slotTable.recompose(onSelectTab)
+        assertEquals(Routes.TERMINAL, nav.currentRoute)
+
+        slotTable.tap(Routes.SERVERS)
+        slotTable.recompose(onSelectTab)
+        assertEquals(Routes.SERVERS, nav.currentRoute)
+
+        slotTable.tap(Routes.TERMINAL)
+        slotTable.recompose(onSelectTab)
+        assertEquals(Routes.TERMINAL, nav.currentRoute)
+    }
+
+    @Test
+    fun settingsSubRoutesBackAndDirectTabJumpNeverFreezeSettingsOrPolluteSavedState() {
+        val nav = SimulatedNavController()
+        val onSelectTab: (String) -> Unit = { route -> nav.navigateTopLevelTab(route) }
+        var slotTable: SimulatedBottomBarSlotTable? = SimulatedBottomBarSlotTable(onSelectTab)
+
+        // 1. settings -> keys -> Back -> servers -> settings -> terminal -> settings
+        slotTable!!.tap(Routes.SETTINGS)
+        assertEquals(Routes.SETTINGS, nav.currentRoute)
+
+        nav.openSubRouteSingleTop(Routes.KEYS)
+        assertEquals(listOf(Routes.SERVERS, Routes.SETTINGS, Routes.KEYS), nav.backStack.toList())
+        assertTrue(isSettingsSubRoute(Routes.KEYS))
+        assertTrue(shouldHideBottomBar(Routes.KEYS, imeCoversBottomBar = false))
+        assertTrue(isTopLevelTabSelected(Routes.KEYS, Routes.SETTINGS))
+        slotTable = null // bottom bar unmounted on sub-route
+
+        // User presses Back from Keys -> GravityBottomBar remounts fresh while on `settings`
+        assertTrue(nav.popBackStack(Routes.KEYS, inclusive = true, saveState = false))
+        assertEquals(Routes.SETTINGS, nav.currentRoute)
+        assertFalse(shouldHideBottomBar(Routes.SETTINGS, imeCoversBottomBar = false))
+        slotTable = SimulatedBottomBarSlotTable(onSelectTab)
+
+        slotTable.tap(Routes.SERVERS)
+        slotTable.recompose(onSelectTab)
+        assertEquals(Routes.SERVERS, nav.currentRoute)
+
+        slotTable.tap(Routes.SETTINGS)
+        slotTable.recompose(onSelectTab)
+        assertEquals(Routes.SETTINGS, nav.currentRoute)
+
+        slotTable.tap(Routes.TERMINAL)
+        slotTable.recompose(onSelectTab)
+        assertEquals(Routes.TERMINAL, nav.currentRoute)
+
+        slotTable.tap(Routes.SETTINGS)
+        slotTable.recompose(onSelectTab)
+        assertEquals(Routes.SETTINGS, nav.currentRoute)
+
+        // 2. Direct tab jump from ToolsScreen (`onJumpToTerminal = { onSelectTab(Routes.TERMINAL) }`)
+        // must discard `tools` BEFORE saving `settings` state so future `settings` taps never restore into `tools`.
+        nav.openSubRouteSingleTop(Routes.TOOLS)
+        assertEquals(listOf(Routes.SERVERS, Routes.SETTINGS, Routes.TOOLS), nav.backStack.toList())
+        onSelectTab(Routes.TERMINAL)
+        assertEquals(listOf(Routes.SERVERS, Routes.TERMINAL), nav.backStack.toList())
+        assertEquals(listOf(Routes.SETTINGS), nav.savedStates[Routes.SETTINGS])
+
+        // Tapping `settings` restores cleanly to `settings` (with visible bottom bar), NOT `tools`!
+        onSelectTab(Routes.SETTINGS)
+        assertEquals(listOf(Routes.SERVERS, Routes.SETTINGS), nav.backStack.toList())
+        assertFalse(shouldHideBottomBar(nav.currentRoute!!, imeCoversBottomBar = false))
+
+        // 3. Selecting `settings` while inside `sync` pops `sync` without redundant navigation
+        nav.openSubRouteSingleTop(Routes.SYNC)
+        assertEquals(listOf(Routes.SERVERS, Routes.SETTINGS, Routes.SYNC), nav.backStack.toList())
+        val navCallsBefore = nav.navigateCalls
+        onSelectTab(Routes.SETTINGS)
+        assertEquals(listOf(Routes.SERVERS, Routes.SETTINGS), nav.backStack.toList())
+        assertEquals(navCallsBefore, nav.navigateCalls)
+    }
+
+    @Test
+    fun resolveCurrentRouteAndUninitializedGraphGuard() {
+        assertEquals(Routes.SERVERS, resolveCurrentRoute(null, null))
+        assertEquals(Routes.TERMINAL, resolveCurrentRoute(null, Routes.TERMINAL))
+        assertEquals(Routes.SETTINGS, resolveCurrentRoute(Routes.SETTINGS, Routes.SERVERS))
+
+        val unreadyNav = SimulatedNavController(initialGraphReady = false)
+        unreadyNav.navigateTopLevelTab(Routes.TERMINAL)
+        assertEquals(listOf(Routes.SERVERS), unreadyNav.backStack.toList())
+        assertEquals(0, unreadyNav.navigateCalls)
+    }
+
+    @Test
+    fun uiSourceTreeHasZeroComposableLocalFunctionReferencesAndValidVersion() {
+        val uiDir = sequenceOf(
+            File("src/main/java/com/gravityssh/app/ui"),
+            File("app/src/main/java/com/gravityssh/app/ui")
+        ).firstOrNull { it.isDirectory }
+            ?: error("Could not locate com/gravityssh/app/ui source directory from ${File(".").absolutePath}")
+
+        val ktFiles = uiDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        assertTrue("Expected at least 30 UI Kotlin files, found ${ktFiles.size}", ktFiles.size >= 30)
+
+        val forbiddenRefs = listOf(
+            "::navigateTab",
+            "::requestDismiss",
+            "::updateDraft",
+            "::deliverPaste",
+            "::toggleKeyboard",
+            "::submitPassword",
+            "::submit",
+            "::requestClose",
+            "::closeShortcutEditor",
+            "::closeTemplateEditor"
+        )
+        val nestedFunDeclRegex = Regex("""^\s{4,}fun\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(""", RegexOption.MULTILINE)
+        val violations = ArrayList<String>()
+
+        for (file in ktFiles) {
+            val text = file.readText()
+            if (!text.contains("@Composable")) continue
+
+            for (forbidden in forbiddenRefs) {
+                if (text.contains(forbidden)) {
+                    violations.add("${file.name}: contains forbidden local function reference '$forbidden'")
+                }
+            }
+
+            val nestedFunNames = nestedFunDeclRegex.findAll(text).map { it.groupValues[1] }.toSet()
+            for (fnName in nestedFunNames) {
+                val refPattern = Regex("""(?<![A-Za-z0-9_.])::${Regex.escape(fnName)}\b""")
+                if (refPattern.containsMatchIn(text)) {
+                    violations.add("${file.name}: contains '::$fnName' referencing nested function '$fnName'")
+                }
+            }
+        }
+
+        assertTrue(
+            "Found Kotlin FunctionReference hazards inside @Composable files:\n${violations.joinToString("\n")}",
+            violations.isEmpty()
+        )
+
+        val versionFile = sequenceOf(File("../VERSION"), File("VERSION")).firstOrNull { it.isFile }
+            ?: error("Could not locate root VERSION file")
+        assertEquals("1.3.1", versionFile.readText().trim())
+    }
+}
