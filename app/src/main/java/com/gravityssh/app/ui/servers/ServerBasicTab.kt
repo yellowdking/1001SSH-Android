@@ -34,7 +34,7 @@ fun ServerBasicTab(
     AgTextField(draft.name, { onChange(draft.copy(name = it)) }, "主机名称", placeholder = "例如 生产节点-01")
     AgTextField(draft.group, { onChange(draft.copy(group = it)) }, "分组", placeholder = "默认分组")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AgTextField(draft.host, { onChange(draft.copy(host = it)) }, "主机地址 (IP / 域名)", mono = true, modifier = Modifier.weight(2.2f))
+        AgTextField(draft.host, { onChange(draft.copy(host = it)) }, "主机地址", mono = true, modifier = Modifier.weight(2.2f))
         AgTextField(
             portText,
             onPortTextChange,
@@ -64,7 +64,7 @@ fun ServerBasicTab(
 
     Text("认证方式", style = MaterialTheme.typography.labelMedium, color = AgMuted)
     ServerChipRow(
-        options = listOf(AuthType.PASSWORD to "密码", AuthType.KEY to "SSH 密钥", AuthType.BOTH to "密钥+密码"),
+        options = listOf(AuthType.PASSWORD to "密码", AuthType.KEY to "密钥", AuthType.BOTH to "密钥+密码"),
         selected = draft.authType,
         onSelect = { onChange(draft.copy(authType = it)) }
     )
@@ -77,7 +77,7 @@ fun ServerBasicTab(
         )
     }
     if (draft.authType == AuthType.KEY || draft.authType == AuthType.BOTH) {
-        KeySelectorRow("选择 SSH 密钥", keys, draft.sshKeyId) { onChange(draft.copy(sshKeyId = it)) }
+        KeySelectorRow("选择密钥", keys, draft.sshKeyId) { onChange(draft.copy(sshKeyId = it)) }
     }
 }
 
@@ -85,9 +85,9 @@ fun ServerBasicTab(
 internal fun KeySelectorRow(label: String, keys: List<SSHKeyRecord>, selectedId: String, onSelect: (String) -> Unit) {
     Text(label, style = MaterialTheme.typography.labelMedium, color = AgMuted)
     if (keys.isEmpty()) {
-        Text("尚未添加密钥，请前往「设置 → 密钥」生成或导入", style = MaterialTheme.typography.bodySmall, color = AgMuted)
+        Text("暂无密钥", style = MaterialTheme.typography.bodySmall, color = AgMuted)
     } else {
-        ServerChipRow(keys.map { it.id to "${it.name} (${it.keyType})" }, selectedId, onSelect)
+        ServerChipRow(keys.map { it.id to it.name }, selectedId, onSelect)
     }
 }
 
