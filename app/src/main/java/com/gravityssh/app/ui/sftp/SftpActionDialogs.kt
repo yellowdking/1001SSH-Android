@@ -156,18 +156,18 @@ fun SftpEntryActionDialog(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
                 if (!entry.isDir) {
                     ActionItem(
-                        label = if (loadingEdit) "正在读取文件..." else "在线编辑文本 (<= 1MB)",
+                        label = if (loadingEdit) "读取中..." else "编辑",
                         color = AgCyan,
                         enabled = !loadingEdit,
                         busy = loadingEdit,
                         onClick = onEdit
                     )
-                    ActionItem("下载到本地存储", AgText, !loadingEdit, false, onDownload)
+                    ActionItem("下载", AgText, !loadingEdit, false, onDownload)
                 }
                 ActionItem("重命名", AgText, !loadingEdit, false, onRename)
-                ActionItem("压缩为 .tar.gz", AgText, !loadingEdit, false, onCompress)
-                if (isArchive) ActionItem("解压到当前目录", AgCyan, !loadingEdit, false, onExtract)
-                ActionItem("权限对齐 (同级目录模式)", AgText, !loadingEdit, false, onAlignPerms)
+                ActionItem("压缩", AgText, !loadingEdit, false, onCompress)
+                if (isArchive) ActionItem("解压", AgCyan, !loadingEdit, false, onExtract)
+                ActionItem("权限对齐", AgText, !loadingEdit, false, onAlignPerms)
                 ActionItem("删除", AgDanger, !loadingEdit, false, onDelete)
             }
         },

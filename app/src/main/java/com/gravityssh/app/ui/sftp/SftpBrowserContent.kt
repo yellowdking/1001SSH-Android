@@ -65,7 +65,7 @@ internal fun SftpBrowserContent(
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("SFTP · $serverName", style = MaterialTheme.typography.titleSmall, color = AgText, maxLines = 1)
+                    Text("文件 · $serverName", style = MaterialTheme.typography.titleSmall, color = AgText, maxLines = 1)
                     Text(currentPath, fontFamily = MonoFontFamily, fontSize = 11.sp, color = AgCyan, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -164,8 +164,8 @@ internal fun SftpBrowserContent(
             entries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 AgEmptyState(
                     icon = AgIcons.FolderOpen,
-                    title = "目录为空",
-                    subtitle = if (showHidden) "当前目录下没有任何文件或文件夹" else "当前目录暂无可见项，可点击上方眼睛图标显示隐藏文件"
+                    title = "空目录",
+                    subtitle = ""
                 )
             }
             else -> LazyColumn(

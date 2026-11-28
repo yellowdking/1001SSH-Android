@@ -1,7 +1,9 @@
 package com.gravityssh.app.ui.sftp
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,7 +13,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -20,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,16 +35,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.gravityssh.app.model.RemoteFileContent
 import com.gravityssh.app.ui.components.AgConfirmDialog
-import com.gravityssh.app.ui.components.AgTextField
 import com.gravityssh.app.ui.theme.AgAccent
 import com.gravityssh.app.ui.theme.AgBg
+import com.gravityssh.app.ui.theme.AgBorder
+import com.gravityssh.app.ui.theme.AgInputBg
 import com.gravityssh.app.ui.theme.AgMuted
 import com.gravityssh.app.ui.theme.AgSurface
 import com.gravityssh.app.ui.theme.AgText
@@ -49,10 +65,15 @@ fun SftpEditorDialog(
     onSave: suspend (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var content by remember(file.path) { mutableStateOf(file.content) }
+    val editorState = remember(file.path) {
+        TextFieldState(initialText = file.content, initialSelection = TextRange.Zero)
+    }
+    val editorScrollState = rememberScrollState()
     var saving by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
-    val hasChanges = content != file.content
+    val hasChanges by remember(file.path, file.content) {
+        derivedStateOf { !editorState.text.contentEquals(file.content) }
+    }
     val scope = rememberCoroutineScope()
 
     fun requestClose() {
@@ -98,9 +119,10 @@ fun SftpEditorDialog(
                         Button(
                             onClick = {
                                 saving = true
+                                val snapshotText = editorState.text.toString()
                                 scope.launch {
                                     try {
-                                        onSave(content)
+                                        onSave(snapshotText)
                                     } finally {
                                         saving = false
                                     }
@@ -119,28 +141,47 @@ fun SftpEditorDialog(
                     }
                 }
 
-                AgTextField(
-                    value = content,
-                    onValueChange = { content = it },
-                    label = null,
-                    mono = true,
-                    singleLine = false,
-                    maxLines = Int.MAX_VALUE,
-                    enabled = !saving,
+                val boxShape = RoundedCornerShape(10.dp)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .padding(10.dp)
-                )
+                        .clip(boxShape)
+                        .background(AgInputBg, boxShape)
+                        .border(1.dp, AgBorder, boxShape)
+                ) {
+                    BasicTextField(
+                        state = editorState,
+                        enabled = !saving,
+                        textStyle = TextStyle(
+                            fontFamily = MonoFontFamily,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            color = AgText
+                        ),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Text
+                        ),
+                        lineLimits = TextFieldLineLimits.MultiLine(),
+                        cursorBrush = SolidColor(AgAccent),
+                        scrollState = editorScrollState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(12.dp)
+                    )
+                }
             }
         }
     }
 
     if (confirmDiscard) {
         AgConfirmDialog(
-            title = "放弃未保存修改",
-            message = "当前文件有未保存的更改，确定放弃并关闭编辑器？",
-            confirmLabel = "放弃修改",
+            title = "放弃修改",
+            message = "文件有未保存的更改，确定放弃？",
+            confirmLabel = "放弃",
             dangerous = true,
             onConfirm = { confirmDiscard = false; onDismiss() },
             onDismiss = { confirmDiscard = false }
