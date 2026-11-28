@@ -92,7 +92,7 @@ fun ServerJumpTab(
                 AgPasswordField(j.password, { onChange(draft.copy(jumpHost = j.copy(password = it))) }, "跳板密码")
             }
             if (j.authType != AuthType.PASSWORD) {
-                KeySelectorRow("跳板 SSH 密钥", keys, j.sshKeyId) { onChange(draft.copy(jumpHost = j.copy(sshKeyId = it))) }
+                KeySelectorRow("跳板密钥", keys, j.sshKeyId) { onChange(draft.copy(jumpHost = j.copy(sshKeyId = it))) }
             }
             AgSwitchRow("跳板机复用主代理配置", j.useMainProxy) { onChange(draft.copy(jumpHost = j.copy(useMainProxy = it))) }
         }
