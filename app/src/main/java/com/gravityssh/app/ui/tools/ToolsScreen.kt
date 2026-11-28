@@ -220,22 +220,22 @@ fun ToolsScreen(viewModel: AppViewModel, onJumpToTerminal: () -> Unit, onBack: (
                     when (tabIndex) {
                         0 -> AgEmptyState(
                             icon = AgIcons.Bolt,
-                            title = if (shortcuts.isEmpty()) "暂无快捷命令" else "没有匹配的快捷命令",
-                            subtitle = if (shortcuts.isEmpty()) "保存常用命令或脚本，在终端中一键触发执行" else "请尝试更改筛选关键字",
+                            title = if (shortcuts.isEmpty()) "暂无快捷命令" else "无匹配结果",
+                            subtitle = "",
                             actionLabel = if (shortcuts.isEmpty()) "新建快捷命令" else null,
                             onAction = if (shortcuts.isEmpty()) { { openShortcutEditor(CommandShortcut()) } } else null
                         )
                         1 -> AgEmptyState(
                             icon = AgIcons.Terminal,
-                            title = if (templates.isEmpty()) "暂无运维模板" else "没有匹配的运维模板",
-                            subtitle = if (templates.isEmpty()) "可一键加载系统监控、容器、网络排查等预置运维模板" else "请尝试更改筛选关键字",
+                            title = if (templates.isEmpty()) "暂无运维模板" else "无匹配结果",
+                            subtitle = "",
                             actionLabel = if (templates.isEmpty()) "加载预置模板" else null,
                             onAction = if (templates.isEmpty()) { { viewModel.loadPresetTemplates() } } else null
                         )
                         else -> AgEmptyState(
                             icon = AgIcons.History,
-                            title = if (historyCount == 0) "暂无命令执行历史" else "没有匹配的历史记录",
-                            subtitle = if (historyCount == 0) "在 SSH 终端执行的命令会自动记录在此，支持搜索与收藏" else "请尝试更改筛选关键字"
+                            title = if (historyCount == 0) "暂无历史记录" else "无匹配结果",
+                            subtitle = ""
                         )
                     }
                 }
