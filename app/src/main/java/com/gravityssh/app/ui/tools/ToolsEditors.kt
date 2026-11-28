@@ -55,7 +55,7 @@ fun ShortcutEditorDialog(
             ) {
                 AgTextField(name, { name = it }, "名称")
                 AgTextField(category, { category = it }, "分类", placeholder = "常用 / Docker / 系统")
-                AgTextField(command, { command = it }, "命令脚本（支持多行）", mono = true, singleLine = false, maxLines = 6)
+                AgTextField(command, { command = it }, "命令", mono = true, singleLine = false, maxLines = 6)
                 AgTextField(description, { description = it }, "说明（可选）")
                 AgSwitchRow("点击后自动回车执行", autoExecute) { autoExecute = it }
             }
