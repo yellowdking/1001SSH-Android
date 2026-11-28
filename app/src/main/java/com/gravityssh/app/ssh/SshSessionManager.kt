@@ -187,6 +187,52 @@ class SshSessionManager(
         return client
     }
 
+    internal suspend fun sshMatchesSftpRoot(sessionId: String): Boolean {
+        val m = sessions[sessionId] ?: return false
+        m.sshMatchesSftpRootCached?.let { return it }
+        val gen = m.generation.get()
+        val matched = try {
+            val client = requireClient(sessionId)
+            val sftpInfo = withSftp(sessionId) { sftp ->
+                val home = SshPathUtils.normalizePosixPath(sftp.canonicalize("."))
+                val rootAttrs = sftp.stat("/")
+                val homeAttrs = sftp.stat(home)
+                Triple(home, "${rootAttrs.uid}:${rootAttrs.gid}:${rootAttrs.mtime}", "${homeAttrs.uid}:${homeAttrs.gid}")
+            }
+            val probeScript = """
+                h=$(pwd -P 2>/dev/null || pwd)
+                printf '%s\n' "${'$'}h"
+                if stat -L -c '%u:%g:%Y' / "${'$'}h" >/dev/null 2>&1; then
+                  stat -L -c '%u:%g:%Y' / "${'$'}h"
+                elif stat -c '%u:%g:%Y' / "${'$'}h" >/dev/null 2>&1; then
+                  stat -c '%u:%g:%Y' / "${'$'}h"
+                elif stat -L -f '%u:%g:%m' / "${'$'}h" >/dev/null 2>&1; then
+                  stat -L -f '%u:%g:%m' / "${'$'}h"
+                else
+                  echo "NO_STAT"
+                fi
+            """.trimIndent()
+            val res = SshExecHelper.execCommand(
+                client = client,
+                cmd = "env LC_ALL=C sh -c ${SshPathUtils.shellQuote(probeScript)}",
+                timeoutSec = 8L
+            )
+            if (res.exitCode != 0) {
+                false
+            } else {
+                verifySshMatchesSftpProbeOutput(sftpInfo.first, sftpInfo.second, sftpInfo.third, res.stdout)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            false
+        }
+        if (!m.closed && m.generation.get() == gen) {
+            m.sshMatchesSftpRootCached = matched
+        }
+        return matched
+    }
+
     internal fun isSftpOpen(sftp: SFTPClient): Boolean =
         runCatching { sftp.getSFTPEngine().getSubsystem().isOpen }.getOrDefault(false)
 
@@ -300,4 +346,25 @@ class SshSessionManager(
         appContext,
         _tabs.value.count { it.status == SessionStatus.CONNECTED || it.status == SessionStatus.CONNECTING }
     )
+
+    companion object {
+        internal fun verifySshMatchesSftpProbeOutput(
+            sftpHome: String,
+            sftpRootStat: String,
+            sftpHomeUidGid: String,
+            rawStdout: String
+        ): Boolean {
+            val lines = rawStdout.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+            if (lines.isEmpty()) return false
+            val sshHome = SshPathUtils.normalizePosixPath(lines[0])
+            if (sshHome != sftpHome) return false
+            if (lines.size >= 3 && lines[1] != "NO_STAT") {
+                val sshRootStat = lines[1]
+                val sshHomeParts = lines[2].split(':')
+                val sshHomeUidGid = if (sshHomeParts.size >= 2) "${sshHomeParts[0]}:${sshHomeParts[1]}" else ""
+                return sshRootStat == sftpRootStat && sshHomeUidGid == sftpHomeUidGid
+            }
+            return lines.getOrNull(1) == "NO_STAT"
+        }
+    }
 }
