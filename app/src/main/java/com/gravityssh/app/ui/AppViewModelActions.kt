@@ -25,6 +25,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,7 +90,7 @@ fun AppViewModel.generateKey(type: String, name: String, comment: String, onResu
             withContext(Dispatchers.IO) { container.vaultRepository.saveSshKey(key) }
             key
         }.onSuccess { key ->
-            showToast("已生成 ${key.keyType.uppercase()} 密钥 ${key.name}")
+            showToast("已生成密钥 ${key.name}")
         }.onFailure {
             showToast("生成密钥失败: ${it.message}")
         }.isSuccess
@@ -117,7 +119,7 @@ fun AppViewModel.importKey(name: String, pem: String, passphrase: String, commen
 fun AppViewModel.deleteKey(id: String) {
     viewModelScope.launch(Dispatchers.IO) {
         runCatching { container.vaultRepository.deleteSshKey(id) }
-            .onSuccess { showToast("已删除 SSH 密钥") }
+            .onSuccess { showToast("已删除密钥") }
             .onFailure { showToast("删除失败: ${it.message}") }
     }
 }
@@ -127,9 +129,15 @@ suspend fun AppViewModel.testServerConnection(server: ServerConfig): Result<Stri
     return container.sshSessionManager.testConnection(server)
 }
 
-suspend fun AppViewModel.deployKey(key: SSHKeyRecord, targets: List<ServerConfig>): List<KeyDeployResult> {
+suspend fun AppViewModel.deployKey(
+    key: SSHKeyRecord,
+    targets: List<ServerConfig>,
+    newPort: Int = 0
+): List<KeyDeployResult> {
     withContext(Dispatchers.Default) { GravitySshApp.ensureBouncyCastleRegistered() }
-    return vaultState.value.data.let { container.keyDeployer.deployToServers(key, targets, it.servers, it.sshKeys) }
+    return vaultState.value.data.let {
+        container.keyDeployer.deployToServers(key, targets, it.servers, it.sshKeys, newPort)
+    }
 }
 
 fun AppViewModel.saveShortcut(sc: CommandShortcut) {
@@ -148,11 +156,16 @@ fun AppViewModel.deleteShortcut(id: String) {
     }
 }
 
+fun AppViewModel.incrementShortcutUse(id: String) {
+    if (id.isBlank()) return
+    viewModelScope.launch(Dispatchers.IO) {
+        runCatching { container.vaultRepository.incrementShortcutUse(id) }
+    }
+}
+
 fun AppViewModel.runShortcutInActive(sc: CommandShortcut): Boolean {
     val sid = activeSessionId.value ?: return false
-    viewModelScope.launch(Dispatchers.IO) {
-        runCatching { container.vaultRepository.incrementShortcutUse(sc.id) }
-    }
+    incrementShortcutUse(sc.id)
     container.sshSessionManager.runScript(sid, sc.command, sc.autoExecute)
     return true
 }
@@ -516,12 +529,14 @@ fun AppViewModel.startSftpUploadFromUri(
     uri: Uri
 ) {
     val appCtx = context.applicationContext
-    sftpTransferJobs[sessionId]?.cancel()
+    var prevJob: Job? = null
     _sftpTransfers.update { it - sessionId }
     val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
         val thisJob = coroutineContext[Job]
         var fileName = "upload.bin"
         try {
+            withContext(NonCancellable) { prevJob?.cancelAndJoin() }
+            ensureActive()
             withContext(Dispatchers.IO) {
                 val (safeName, totalBytes) = queryDocumentMetaBlocking(appCtx, uri)
                 fileName = safeName
@@ -548,7 +563,8 @@ fun AppViewModel.startSftpUploadFromUri(
             }
         }
     }
-    sftpTransferJobs[sessionId] = job
+    prevJob = sftpTransferJobs.put(sessionId, job)
+    prevJob?.cancel()
     job.start()
 }
 
@@ -563,11 +579,13 @@ fun AppViewModel.startSftpUpload(
     val appCtx = context.applicationContext
     val safeName = sanitizeUploadDisplayName(fileName)
     val safeRemotePath = "${remotePath.substringBeforeLast('/', "").trimEnd('/')}/$safeName"
-    sftpTransferJobs[sessionId]?.cancel()
+    var prevJob: Job? = null
     _sftpTransfers.update { it - sessionId }
     val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
         val thisJob = coroutineContext[Job]
         try {
+            withContext(NonCancellable) { prevJob?.cancelAndJoin() }
+            ensureActive()
             withContext(Dispatchers.IO) {
                 val stream = appCtx.contentResolver.openInputStream(uri)
                     ?: throw IllegalStateException("无法打开所选文件")
@@ -591,7 +609,8 @@ fun AppViewModel.startSftpUpload(
             }
         }
     }
-    sftpTransferJobs[sessionId] = job
+    prevJob = sftpTransferJobs.put(sessionId, job)
+    prevJob?.cancel()
     job.start()
 }
 
@@ -603,11 +622,13 @@ fun AppViewModel.startSftpDownload(
     uri: Uri
 ) {
     val appCtx = context.applicationContext
-    sftpTransferJobs[sessionId]?.cancel()
+    var prevJob: Job? = null
     _sftpTransfers.update { it - sessionId }
     val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
         val thisJob = coroutineContext[Job]
         try {
+            withContext(NonCancellable) { prevJob?.cancelAndJoin() }
+            ensureActive()
             withContext(Dispatchers.IO) {
                 val stream = appCtx.contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("无法写入目标文件")
@@ -636,7 +657,8 @@ fun AppViewModel.startSftpDownload(
             }
         }
     }
-    sftpTransferJobs[sessionId] = job
+    prevJob = sftpTransferJobs.put(sessionId, job)
+    prevJob?.cancel()
     job.start()
 }
 
