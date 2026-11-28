@@ -4,7 +4,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import net.schmizz.sshj.sftp.FileMode
+import net.schmizz.sshj.sftp.Response
 import net.schmizz.sshj.sftp.SFTPClient
+import net.schmizz.sshj.sftp.SFTPException
 
 internal object SftpDeleteOps {
 
@@ -23,6 +25,7 @@ internal object SftpDeleteOps {
     }
 
     private suspend fun deleteViaSshFastPath(sessionManager: SshSessionManager, sessionId: String, target: String): Boolean {
+        if (!sessionManager.sshMatchesSftpRoot(sessionId)) return false
         val client = sessionManager.requireClient(sessionId)
         val q = SshPathUtils.shellQuote(target)
         val cmd = "sh -c 'if [ -e \"${'$'}1\" ] || [ -L \"${'$'}1\" ]; then rm -rf -- \"${'$'}1\" && [ ! -e \"${'$'}1\" ] && [ ! -L \"${'$'}1\" ]; else exit 44; fi' _ $q"
@@ -30,17 +33,38 @@ internal object SftpDeleteOps {
         return res.exitCode == 0
     }
 
-    private suspend fun deleteRecursiveSftp(sftp: SFTPClient, target: String) {
+    internal suspend fun deleteRecursiveSftp(sftp: SFTPClient, target: String) {
         currentCoroutineContext().ensureActive()
-        val attrs = runCatching { sftp.lstat(target) }.getOrNull() ?: return
+        val attrs = try {
+            sftp.lstat(target)
+        } catch (e: SFTPException) {
+            if (e.statusCode == Response.StatusCode.NO_SUCH_FILE) return
+            throw e
+        }
         if (attrs.type == FileMode.Type.DIRECTORY) {
             runCatching { sftp.chmod(target, 0x1ED) }
-            for (child in runCatching { sftp.ls(target) }.getOrDefault(emptyList())) {
-                if (child.name != "." && child.name != "..") deleteRecursiveSftp(sftp, child.path)
+            val children = try {
+                sftp.ls(target)
+            } catch (e: SFTPException) {
+                if (e.statusCode == Response.StatusCode.NO_SUCH_FILE) return
+                throw e
             }
-            sftp.rmdir(target)
+            for (child in children) {
+                if (child.name != "." && child.name != "..") {
+                    deleteRecursiveSftp(sftp, child.path)
+                }
+            }
+            try {
+                sftp.rmdir(target)
+            } catch (e: SFTPException) {
+                if (e.statusCode != Response.StatusCode.NO_SUCH_FILE) throw e
+            }
         } else {
-            sftp.rm(target)
+            try {
+                sftp.rm(target)
+            } catch (e: SFTPException) {
+                if (e.statusCode != Response.StatusCode.NO_SUCH_FILE) throw e
+            }
         }
     }
 }
