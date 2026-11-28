@@ -122,9 +122,9 @@ fun ServersScreen(
             if (filtered.isEmpty()) {
                 AgEmptyState(
                     icon = AgIcons.Dns,
-                    title = if (servers.isEmpty()) "还没有配置任何主机" else "没有匹配的主机",
-                    subtitle = if (servers.isEmpty()) "点击右下角新建主机，或在设置中从电脑端同步" else "尝试更改搜索关键字",
-                    actionLabel = if (servers.isEmpty()) "添加第一台主机" else null,
+                    title = if (servers.isEmpty()) "暂无主机" else "无匹配结果",
+                    subtitle = "",
+                    actionLabel = if (servers.isEmpty()) "新建主机" else null,
                     onAction = if (servers.isEmpty()) {
                         {
                             editingServerId = null
