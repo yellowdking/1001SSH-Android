@@ -140,6 +140,7 @@ class SyncTransport(rawProfile: RelayProfile) : Closeable {
     val profile: RelayProfile
     private val httpClient: OkHttpClient
     private val sseHttpClient: OkHttpClient
+    private val ownsHttpClient: Boolean = true
 
     /**
      * Scoped EXCLUSIVELY to HTTP `X-Sync-TS` request signing headers (`ST-P1-6`).
@@ -545,6 +546,12 @@ class SyncTransport(rawProfile: RelayProfile) : Closeable {
         httpClient.dispatcher.cancelAll()
         sseHttpClient.dispatcher.cancelAll()
         httpClient.connectionPool.evictAll()
+        if (ownsHttpClient) {
+            runCatching { httpClient.dispatcher.executorService.shutdown() }
+            if (sseHttpClient.dispatcher !== httpClient.dispatcher) {
+                runCatching { sseHttpClient.dispatcher.executorService.shutdown() }
+            }
+        }
     }
 
     private fun calibrateClockOffset(serverTs: Long) {
