@@ -57,7 +57,7 @@ internal fun MasterPasswordDialog(
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         containerColor = AgPanel,
-        title = { Text(if (hasExisting) "修改或移除主密码" else "设置保险库主密码", color = AgText) },
+        title = { Text(if (hasExisting) "修改主密码" else "设置主密码", color = AgText) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (hasExisting) {
@@ -66,7 +66,7 @@ internal fun MasterPasswordDialog(
                 AgPasswordField(
                     next,
                     { next = it; err = null },
-                    if (hasExisting) "新主密码（留空则移除密码）" else "新主密码",
+                    if (hasExisting) "新主密码（留空则移除）" else "新主密码",
                     enabled = !busy
                 )
                 AgPasswordField(
@@ -90,7 +90,7 @@ internal fun MasterPasswordDialog(
                     CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = Color.White)
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(if (busy) "加密保存中..." else "确认保存", color = Color.White)
+                Text(if (busy) "保存中..." else "保存", color = Color.White)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("取消", color = AgMuted) } }
