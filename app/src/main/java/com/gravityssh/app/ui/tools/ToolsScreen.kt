@@ -109,7 +109,7 @@ fun ToolsScreen(viewModel: AppViewModel, onJumpToTerminal: () -> Unit, onBack: (
         }
     }
 
-    fun openShortcutEditor(sc: CommandShortcut) {
+    val openShortcutEditor: (CommandShortcut) -> Unit = { sc ->
         editingShortcutId = sc.id.ifBlank { null }
         editingShortcutInitName = if (sc.id.isBlank()) sc.name else ""
         editingShortcutInitCommand = if (sc.id.isBlank()) sc.command else ""
@@ -117,7 +117,7 @@ fun ToolsScreen(viewModel: AppViewModel, onJumpToTerminal: () -> Unit, onBack: (
         editingShortcutOpen = true
     }
 
-    fun closeShortcutEditor() {
+    val closeShortcutEditor: () -> Unit = {
         editingShortcutOpen = false
         editingShortcutId = null
         editingShortcutInitName = ""
@@ -125,12 +125,12 @@ fun ToolsScreen(viewModel: AppViewModel, onJumpToTerminal: () -> Unit, onBack: (
         editingShortcutInitAutoExec = false
     }
 
-    fun openTemplateEditor(tpl: BuiltinTemplate) {
+    val openTemplateEditor: (BuiltinTemplate) -> Unit = { tpl ->
         editingTemplateId = tpl.id.ifBlank { null }
         editingTemplateOpen = true
     }
 
-    fun closeTemplateEditor() {
+    val closeTemplateEditor: () -> Unit = {
         editingTemplateOpen = false
         editingTemplateId = null
     }
@@ -161,15 +161,15 @@ fun ToolsScreen(viewModel: AppViewModel, onJumpToTerminal: () -> Unit, onBack: (
         }.take(200)
     }
 
-    fun execOrWarn(cmd: String, autoExec: Boolean = true) {
+    val execOrWarn: (String, Boolean) -> Unit = { cmd, autoExec ->
         if (viewModel.runCommandInActive(cmd, autoExec)) onJumpToTerminal()
         else viewModel.showToast("请先连接一台 SSH 主机再执行命令")
     }
 
-    fun requestConfirmRun(pending: PendingToolCommand) {
+    val requestConfirmRun: (PendingToolCommand) -> Unit = requestConfirmRun@{ pending ->
         if (viewModel.activeSessionId.value == null) {
             viewModel.showToast("请先连接一台 SSH 主机再执行命令")
-            return
+            return@requestConfirmRun
         }
         pendingCommand = pending
     }
@@ -302,8 +302,20 @@ fun ToolsScreen(viewModel: AppViewModel, onJumpToTerminal: () -> Unit, onBack: (
         )
     }
 
-    editingShortcut?.let { ShortcutEditorDialog(it, { s -> viewModel.saveShortcut(s); closeShortcutEditor() }, ::closeShortcutEditor) }
-    editingTemplate?.let { TemplateEditorDialog(it, { t -> viewModel.saveTemplate(t); closeTemplateEditor() }, ::closeTemplateEditor) }
+    editingShortcut?.let {
+        ShortcutEditorDialog(
+            initial = it,
+            onSave = { s -> viewModel.saveShortcut(s); closeShortcutEditor() },
+            onDismiss = closeShortcutEditor
+        )
+    }
+    editingTemplate?.let {
+        TemplateEditorDialog(
+            initial = it,
+            onSave = { t -> viewModel.saveTemplate(t); closeTemplateEditor() },
+            onDismiss = closeTemplateEditor
+        )
+    }
     deletingShortcut?.let { sc ->
         AgConfirmDialog(
             title = "删除快捷命令",
