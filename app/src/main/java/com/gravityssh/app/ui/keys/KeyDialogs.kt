@@ -38,14 +38,14 @@ fun GenerateKeyDialog(
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         containerColor = AgPanel,
-        title = { Text("生成 SSH 密钥对", color = AgText) },
+        title = { Text("生成密钥", color = AgText) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AgFilterChip(
                         selected = keyType == "ed25519",
                         onClick = { if (!busy) keyType = "ed25519" },
-                        label = "Ed25519 (推荐)",
+                        label = "Ed25519",
                         enabled = !busy
                     )
                     AgFilterChip(
@@ -135,7 +135,7 @@ fun ImportKeyDialog(
     AlertDialog(
         onDismissRequest = { if (!busy && !readingFile) onDismiss() },
         containerColor = AgPanel,
-        title = { Text("导入 SSH 私钥", color = AgText) },
+        title = { Text("导入密钥", color = AgText) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
@@ -148,12 +148,12 @@ fun ImportKeyDialog(
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = AgCyan)
                         Spacer(Modifier.width(6.dp))
                     }
-                    Text(if (readingFile) "读取文件中..." else "从本地文件读取私钥 (id_ed25519 / .pem)", color = AgCyan)
+                    Text(if (readingFile) "读取中..." else "选择私钥文件", color = AgCyan)
                 }
                 AgTextField(name, { name = it }, "密钥名称", placeholder = "例如 阿里云密钥", enabled = !busy)
-                AgTextField(pem, { pem = it }, "私钥内容 (PEM / OpenSSH)", mono = true, singleLine = false, maxLines = 6, enabled = !busy)
-                AgPasswordField(passphrase, { passphrase = it }, "私钥口令（未加密可留空）", enabled = !busy)
-                AgTextField(comment, { comment = it }, "备注 / 注释（可选）", mono = true, enabled = !busy)
+                AgTextField(pem, { pem = it }, "私钥内容", mono = true, singleLine = false, maxLines = 6, enabled = !busy)
+                AgPasswordField(passphrase, { passphrase = it }, "私钥口令（可选）", enabled = !busy)
+                AgTextField(comment, { comment = it }, "备注（可选）", mono = true, enabled = !busy)
             }
         },
         confirmButton = {
