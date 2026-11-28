@@ -30,7 +30,8 @@ internal object SshExecHelper {
         client: SSHClient,
         cmd: String,
         timeoutSec: Long = 15L,
-        maxOutputBytes: Int = DEFAULT_MAX_OUTPUT_BYTES
+        maxOutputBytes: Int = DEFAULT_MAX_OUTPUT_BYTES,
+        stdinBytes: ByteArray? = null
     ): ExecResult = withContext(Dispatchers.IO) {
         val closeLock = Any()
         var closed = false
@@ -81,6 +82,19 @@ internal object SshExecHelper {
             registerSession(sess)
             val exec = runInterruptible(Dispatchers.IO) { sess.exec(cmd) }
             registerExec(exec)
+
+            if (stdinBytes != null) {
+                runInterruptible(Dispatchers.IO) {
+                    runCatching {
+                        exec.outputStream.use { out ->
+                            if (stdinBytes.isNotEmpty()) {
+                                out.write(stdinBytes)
+                            }
+                            out.flush()
+                        }
+                    }
+                }
+            }
 
             val outDeferred = async(Dispatchers.IO) {
                 runInterruptible(Dispatchers.IO) {
