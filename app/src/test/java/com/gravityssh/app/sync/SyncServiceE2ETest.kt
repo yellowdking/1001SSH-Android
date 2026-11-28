@@ -114,6 +114,13 @@ class SyncServiceE2ETest {
         assertEquals("default", resetUi.mode)
         assertEquals("", repo.readSyncState().customRelayUri)
 
+        // Unreachable embedded relay in synctool://pair URI must NOT overwrite saved relay config before auth succeeds
+        val hijackPairUri = "synctool://pair?r=K7M9P2XQ&m=1&p=oneshot&v=1&u=https%3A%2F%2F127.0.0.1%3A1&pin=${"a".repeat(64)}#s=AAAAAAAAAAAAAAAAAAAAAA&k=${"B".repeat(43)}"
+        svc.startReceive(hijackPairUri)
+        awaitCondition { svc.uiState.value.flowStage == SyncFlowStage.ERROR }
+        assertEquals("", repo.readSyncState().customRelayUri)
+        assertEquals("default", svc.uiState.value.relay.mode)
+
         // Locking vault triggers onVaultLocked -> deletes synctool-tmp and resets uiState
         assertTrue(tmpDir.exists())
         repo.lockNow()
