@@ -133,10 +133,11 @@ class SshBatch2HardeningTest {
             )
         )
 
-        // Auto-exec script formatting preserves blank lines and wraps with bracketed paste when active
+        // Auto-exec script formatting preserves blank lines, converts LF -> CR before bracketed paste wrap, and never leaks 0x0A
         val heredoc = "cat <<'EOF' > /tmp/a.txt\nline1\n\nline3\nEOF\n"
         val bpExec = ManagedSession.formatAutoExecImmediatePayload(heredoc, bracketedPasteEnabled = true)
-        assertEquals("\u001B[200~cat <<'EOF' > /tmp/a.txt\nline1\n\nline3\nEOF\u001B[201~\r", bpExec)
+        assertEquals("\u001B[200~cat <<'EOF' > /tmp/a.txt\rline1\r\rline3\rEOF\u001B[201~\r", bpExec)
+        assertFalse(bpExec!!.contains('\n'))
 
         val subshell = "(\n  echo 1\n\n  echo 2\n)"
         assertEquals("$subshell\r", ManagedSession.formatAutoExecImmediatePayload(subshell, bracketedPasteEnabled = false))
