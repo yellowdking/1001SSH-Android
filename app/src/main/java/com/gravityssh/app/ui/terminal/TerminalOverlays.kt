@@ -37,7 +37,10 @@ internal fun formatPastePayload(text: String, bracketedPaste: Boolean): String {
     while (BRACKETED_PASTE_SEQ_RE.containsMatchIn(clean)) {
         clean = clean.replace(BRACKETED_PASTE_SEQ_RE, "")
     }
-    return if (bracketedPaste) "\u001B[200~$clean\u001B[201~" else clean.replace("\n", "\r")
+    if (clean.isEmpty()) return ""
+    // Convert LF -> CR before wrapping bracketed paste so raw TTY editors (e.g. nano) never see 0x0A (^J Justify)
+    val crNormalized = clean.replace("\n", "\r")
+    return if (bracketedPaste) "\u001B[200~$crNormalized\u001B[201~" else crNormalized
 }
 
 internal fun requestClipboardPaste(

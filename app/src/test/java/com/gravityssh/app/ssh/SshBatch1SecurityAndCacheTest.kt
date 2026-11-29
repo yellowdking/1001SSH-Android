@@ -33,9 +33,11 @@ class SshBatch1SecurityAndCacheTest {
         )
         assertTrue(bpPayload.startsWith("\u001B[200~"))
         assertTrue(bpPayload.endsWith("\u001B[201~"))
+        assertFalse(bpPayload.contains('\n'))
         val inner = bpPayload.removePrefix("\u001B[200~").removeSuffix("\u001B[201~")
         assertFalse(inner.contains("\u001B[201~"))
         assertFalse(inner.contains("\u001B[200~"))
+        assertEquals("echo 1\r\recho 2", inner)
 
         // Multi-line without bracketed paste collapses safely with zero \r or \n
         val flatPayload = ManagedSession.formatSafeFillPayload("cd /opt\nls -la\npwd\n", bracketedPasteEnabled = false)

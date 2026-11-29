@@ -14,6 +14,69 @@ internal const val TERM_PAD_Y = 4f
 private suspend fun AwaitPointerEventScope.nextPos(id: PointerId) =
     awaitPointerEvent().also { it.changes.forEach { c -> c.consume() } }.changes.firstOrNull { it.id == id && it.pressed }?.position
 
+internal fun dispatchTouchScrollSteps(
+    stepsUp: Int,
+    isAltScreen: Boolean,
+    currentScrollOffset: Int,
+    scrollbackSize: Int,
+    row: Int,
+    col: Int,
+    onScrollOffsetChange: (Int) -> Unit,
+    onAltScreenScroll: (linesUp: Int, row: Int, col: Int) -> Unit
+) {
+    if (stepsUp == 0) return
+    if (isAltScreen) {
+        onAltScreenScroll(stepsUp, row, col)
+    } else {
+        onScrollOffsetChange((currentScrollOffset + stepsUp).coerceIn(0, scrollbackSize))
+    }
+}
+
+internal suspend fun PointerInputScope.detectTerminalMouseWheel(
+    getIsAltScreen: () -> Boolean,
+    getCellW: () -> Float,
+    getCellH: () -> Float,
+    getScrollOffset: () -> Int,
+    getScrollbackSize: () -> Int,
+    onCancelFling: () -> Unit,
+    onScrollOffsetChange: (Int) -> Unit,
+    onAltScreenScroll: (linesUp: Int, row: Int, col: Int) -> Unit
+) {
+    var wheelAcc = 0f
+    awaitPointerEventScope {
+        while (true) {
+            val ev = awaitPointerEvent()
+            if (ev.type != PointerEventType.Scroll) continue
+            val chg = ev.changes.firstOrNull() ?: continue
+            val dy = chg.scrollDelta.y
+            if (dy == 0f || !dy.isFinite()) continue
+            onCancelFling()
+            chg.consume()
+            val upDelta = -dy
+            if ((wheelAcc > 0f && upDelta < 0f) || (wheelAcc < 0f && upDelta > 0f)) {
+                wheelAcc = 0f
+            }
+            wheelAcc += upDelta
+            val linesUp = wheelAcc.toInt()
+            if (linesUp != 0) {
+                wheelAcc -= linesUp
+                if (getIsAltScreen()) {
+                    val w = getCellW().coerceAtLeast(6f)
+                    val h = getCellH().coerceAtLeast(10f)
+                    val maxRow = if (size.height > 0) (floor((size.height - TERM_PAD_Y * 2f) / h).toInt() - 1).coerceAtLeast(0) else Int.MAX_VALUE
+                    val maxCol = if (size.width > 0) (floor((size.width - TERM_PAD_X * 2f) / w).toInt() - 1).coerceAtLeast(0) else Int.MAX_VALUE
+                    val row = floor((chg.position.y - TERM_PAD_Y) / h).toInt().coerceIn(0, maxRow)
+                    val col = floor((chg.position.x - TERM_PAD_X) / w).toInt().coerceIn(0, maxCol)
+                    onAltScreenScroll(linesUp.coerceIn(-3, 3), row, col)
+                } else {
+                    val stepLines = (linesUp * 3).coerceIn(-12, 12)
+                    onScrollOffsetChange((getScrollOffset() + stepLines).coerceIn(0, getScrollbackSize()))
+                }
+            }
+        }
+    }
+}
+
 internal suspend fun PointerInputScope.detectTerminalTouchGestures(
     density: Float, getMode: () -> TouchCursorMode, getIsAltScreen: () -> Boolean,
     getCellW: () -> Float, getCellH: () -> Float, getFontSizeSp: () -> Float,
@@ -25,7 +88,8 @@ internal suspend fun PointerInputScope.detectTerminalTouchGestures(
     onScrollOffsetChange: (Int) -> Unit,
     onCursorDragStart: () -> Unit,
     onCursorDragDelta: (dxDp: Float, dyDp: Float, dtSec: Float) -> Unit,
-    onCursorDragEnd: (vxDpPerSec: Float, vyDpPerSec: Float) -> Unit
+    onCursorDragEnd: (vxDpPerSec: Float, vyDpPerSec: Float) -> Unit,
+    onAltScreenScroll: (linesUp: Int, row: Int, col: Int) -> Unit = { _, _, _ -> }
 ) {
     val vc = viewConfiguration; val slop = vc.touchSlop; val lpMs = vc.longPressTimeoutMillis
     val px = TERM_PAD_X; val py = TERM_PAD_Y
@@ -66,6 +130,7 @@ internal suspend fun PointerInputScope.detectTerminalTouchGestures(
                 if (rem <= 0L) null else withTimeoutOrNull(rem) { awaitPointerEvent() }
             } else awaitPointerEvent()
             if (ev == null) { lpF = true; break }
+            if (ev.type == PointerEventType.Scroll) continue
             val pr = ev.changes.filter { it.pressed }
             if (pr.isEmpty()) { upC = ev.changes.any { it.isConsumed }; break }
             if (pr.size >= 2) {
@@ -104,7 +169,20 @@ internal suspend fun PointerInputScope.detectTerminalTouchGestures(
                 if (cDr) onCursorDragDelta(d.x / density, if (hz) 0f else d.y / density, dt)
                 else {
                     sAcc += d.y; val h = ch(); val st = (sAcc / h).toInt()
-                    if (st != 0) { sAcc -= st * h; onScrollOffsetChange((getScrollOffset() + st).coerceIn(0, getScrollbackSize())) }
+                    if (st != 0) {
+                        sAcc -= st * h
+                        val c = cellAt(pos.x, pos.y)
+                        dispatchTouchScrollSteps(
+                            stepsUp = st,
+                            isAltScreen = getIsAltScreen(),
+                            currentScrollOffset = getScrollOffset(),
+                            scrollbackSize = getScrollbackSize(),
+                            row = c.row,
+                            col = c.col,
+                            onScrollOffsetChange = onScrollOffsetChange,
+                            onAltScreenScroll = onAltScreenScroll
+                        )
+                    }
                 }
             }
         }
