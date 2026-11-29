@@ -23,7 +23,7 @@ data class PasteInspection(
 object PasteGuard {
     private val HIDDEN_CHARS_RE = Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]")
     private val BRACKETED_PASTE_MARKER_RE = Regex("(?:\\u001B\\[|\\u009B)20[01]~")
-    private val DANGEROUS_CONTROL_RE = Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F\\u009B]")
+    private val DANGEROUS_CONTROL_RE = Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F\\u0080-\\u009F]")
     private val PIPE_SHELL_RE = Regex("\\b(curl|wget)\\b[^\\n|]*\\|\\s*(sudo\\s+)?(sh|bash|zsh|ash)\\b", RegexOption.IGNORE_CASE)
     private val MIXED_LATIN_CYRILLIC_RE = Regex(
         "(?=[A-Za-z0-9_-]*[A-Za-z])(?=[A-Za-z0-9_\\u0400-\\u04FF-]*[\\u0400-\\u04FF])[A-Za-z0-9_\\u0400-\\u04FF-]+"
@@ -83,7 +83,7 @@ object PasteGuard {
         }
 
         if (DANGEROUS_CONTROL_RE.containsMatchIn(normalized)) {
-            val hasEscape = '\u001B' in normalized || '\u009B' in normalized
+            val hasEscape = '\u001B' in normalized || normalized.any { it in '\u0080'..'\u009F' }
             warnings.add(
                 PasteWarning(
                     kind = PasteWarningKind.DANGER,

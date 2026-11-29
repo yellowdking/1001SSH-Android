@@ -232,6 +232,23 @@ class TerminalSessionController(
         return seq
     }
 
+    fun sendAltScreenScroll(linesUp: Int, col0Based: Int = 0, row0Based: Int = 0): String {
+        if (linesUp == 0) return ""
+        val wheelUp = linesUp > 0
+        val count = kotlin.math.abs(linesUp).coerceAtMost(12)
+        val seq = if (buffer.mouseTrackingEnabled && buffer.sgrMouseMode) {
+            val (rows, cols) = buffer.screenSize()
+            TerminalModes.sgrMouseWheelSequence(wheelUp, col0Based, row0Based, cols, rows, count)
+        } else {
+            val dir = if (wheelUp) CursorDir.UP else CursorDir.DOWN
+            arrowSequence(dir).repeat(count)
+        }
+        if (seq.isNotEmpty()) {
+            inputSender(seq)
+        }
+        return seq
+    }
+
     private fun syncModeFlows() {
         _bracketedPaste.value = buffer.bracketedPaste
         val alt = buffer.isAltScreen

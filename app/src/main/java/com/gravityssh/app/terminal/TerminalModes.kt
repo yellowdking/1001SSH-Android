@@ -47,6 +47,21 @@ internal object TerminalModes {
         return "\u001B[<0;$cx;${cy}M\u001B[<0;$cx;${cy}m"
     }
 
+    fun sgrMouseWheelSequence(
+        wheelUp: Boolean,
+        col0Based: Int,
+        row0Based: Int,
+        cols: Int,
+        rows: Int,
+        count: Int = 1
+    ): String {
+        if (count <= 0) return ""
+        val cx = col0Based.coerceIn(0, (cols - 1).coerceAtLeast(0)) + 1
+        val cy = row0Based.coerceIn(0, (rows - 1).coerceAtLeast(0)) + 1
+        val btn = if (wheelUp) 64 else 65
+        return "\u001B[<$btn;$cx;${cy}M".repeat(count.coerceAtMost(32))
+    }
+
     fun detectNanoHint(grid: Array<Array<TerminalCell>>, rows: Int): Boolean {
         if (rows <= 0 || grid.isEmpty()) return false
         val last = (rows - 1).coerceAtMost(grid.lastIndex)
