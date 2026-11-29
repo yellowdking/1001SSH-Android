@@ -156,7 +156,7 @@ internal class ManagedSession(
             if (trimmed.isBlank()) return ""
             if ('\n' !in trimmed) return "$trimmed\r"
             if (bracketedPasteEnabled) {
-                val safe = PasteGuard.sanitizePasteText(trimmed)
+                val safe = PasteGuard.sanitizePasteText(trimmed).replace("\n", "\r")
                 return if (safe.isBlank()) "" else "\u001B[200~$safe\u001B[201~\r"
             }
             val outer = trimmed.trim()
@@ -171,8 +171,8 @@ internal class ManagedSession(
             if (normalized.isEmpty()) return ""
             if ('\n' !in normalized) return normalized
             if (bracketedPasteEnabled) {
-                val safe = PasteGuard.sanitizePasteText(normalized)
-                return "\u001B[200~$safe\u001B[201~"
+                val safe = PasteGuard.sanitizePasteText(normalized).replace("\n", "\r")
+                return if (safe.isEmpty()) "" else "\u001B[200~$safe\u001B[201~"
             }
             val parts = normalized.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
             if (parts.isEmpty()) return ""
