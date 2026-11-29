@@ -164,34 +164,49 @@ fun TerminalCanvas(
     Box(modifier.fillMaxSize().background(AgBg).onSizeChanged { canvasSize = it }) {
         TerminalImeSink(controller.sessionId, focusReq, onImeInput, onImePaste, onHardwareArrow)
         Canvas(
-            Modifier.fillMaxSize().pointerInput(Unit) {
-                detectTerminalTouchGestures(
-                    d, { sMode }, { sCtrl.isAlternateScreen() }, { sCW }, { sCH }, { sFont }, { sScroll },
-                    { sSnapCache.currentOrFetch(sCtrl, sScroll).scrollbackSize },
-                    { ts.cancelFling() },
-                    { r, c ->
-                        val handledCursorTap = ts.handleTapCell(r, c, sMode, sCtrl)
-                        if (!handledCursorTap) {
-                            runCatching { focusReq.requestFocus() }
-                            keyboard?.show()
-                        }
-                    },
-                    { sSel },
-                    { r, c ->
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val snap = sSnapCache.currentOrFetch(sCtrl, sScroll)
-                        sOnSel(TerminalSelectionHelper.selectWordAt(snap, r, c))
-                    },
-                    { sOnSel(it) },
-                    { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                    { sOnFont(it) },
-                    { sOnFontCommit(it.roundToInt().coerceIn(10, 22)) },
-                    { sOnScroll(it) },
-                    { ts.handleDragStart() },
-                    { dx, dy, dt -> ts.handleDragDelta(dx, dy, dt, sCW / d, sCH / d, sCtrl) },
-                    { vx, vy -> ts.handleDragEnd(vx, vy, sCW / d, sCH / d, sFling, sCtrl) }
-                )
-            }
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTerminalMouseWheel(
+                        getIsAltScreen = { sCtrl.isAlternateScreen() },
+                        getCellW = { sCW },
+                        getCellH = { sCH },
+                        getScrollOffset = { sScroll },
+                        getScrollbackSize = { sSnapCache.currentOrFetch(sCtrl, sScroll).scrollbackSize },
+                        onCancelFling = { ts.cancelFling() },
+                        onScrollOffsetChange = { sOnScroll(it) },
+                        onAltScreenScroll = { linesUp, r, c -> sCtrl.sendAltScreenScroll(linesUp, col0Based = c, row0Based = r) }
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectTerminalTouchGestures(
+                        d, { sMode }, { sCtrl.isAlternateScreen() }, { sCW }, { sCH }, { sFont }, { sScroll },
+                        { sSnapCache.currentOrFetch(sCtrl, sScroll).scrollbackSize },
+                        { ts.cancelFling() },
+                        { r, c ->
+                            val handledCursorTap = ts.handleTapCell(r, c, sMode, sCtrl)
+                            if (!handledCursorTap) {
+                                runCatching { focusReq.requestFocus() }
+                                keyboard?.show()
+                            }
+                        },
+                        { sSel },
+                        { r, c ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val snap = sSnapCache.currentOrFetch(sCtrl, sScroll)
+                            sOnSel(TerminalSelectionHelper.selectWordAt(snap, r, c))
+                        },
+                        { sOnSel(it) },
+                        { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                        { sOnFont(it) },
+                        { sOnFontCommit(it.roundToInt().coerceIn(10, 22)) },
+                        { sOnScroll(it) },
+                        { ts.handleDragStart() },
+                        { dx, dy, dt -> ts.handleDragDelta(dx, dy, dt, sCW / d, sCH / d, sCtrl) },
+                        { vx, vy -> ts.handleDragEnd(vx, vy, sCW / d, sCH / d, sFling, sCtrl) },
+                        { linesUp, r, c -> sCtrl.sendAltScreenScroll(linesUp, col0Based = c, row0Based = r) }
+                    )
+                }
         ) {
             val version = frameVersionState.value
             val cursorBlinkVisible = !isConnected || scrollOffset != 0 || cursorBlinkVisibleState.value

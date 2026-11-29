@@ -32,14 +32,16 @@ import kotlinx.coroutines.launch
 
 private const val IME_SENTINEL = "\u200B"
 private val SENTINEL_VALUE = TextFieldValue(IME_SENTINEL, TextRange(IME_SENTINEL.length))
-private val IME_HIDDEN_OR_CTRL_RE = Regex("[\\u0000-\\u001F\\u007F\\u009B\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]")
+private val IME_HIDDEN_OR_CTRL_RE = Regex(
+    "[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]"
+)
 
 internal fun normalizeImeNewlinesToCr(text: String): String =
     text.replace("\r\n", "\n").replace('\n', '\r')
 
 internal fun shouldRouteImeDeltaAsPaste(delta: String, wasComposing: Boolean): Boolean {
+    if (delta.contains('\n') || delta.contains('\r') || IME_HIDDEN_OR_CTRL_RE.containsMatchIn(delta)) return true
     if (wasComposing || delta.length <= 1) return false
-    if (IME_HIDDEN_OR_CTRL_RE.containsMatchIn(delta)) return true
     return delta.codePointCount(0, delta.length) > 1
 }
 
