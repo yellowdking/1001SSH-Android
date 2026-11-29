@@ -330,6 +330,6 @@ class GravitySshNavigationTest {
 
         val versionFile = sequenceOf(File("../VERSION"), File("VERSION")).firstOrNull { it.isFile }
             ?: error("Could not locate root VERSION file")
-        assertEquals("1.3.1", versionFile.readText().trim())
+        assertEquals("1.3.2", versionFile.readText().trim())
     }
 }
