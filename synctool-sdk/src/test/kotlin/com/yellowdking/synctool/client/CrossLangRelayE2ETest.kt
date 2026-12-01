@@ -90,7 +90,7 @@ class CrossLangRelayE2ETest {
         relayUri = uriMatch.value.trim()
         relayProfile = SyncUri.parseRelayUri(relayUri)
 
-        // 2. Spawn `synctool-relay serve`
+        // 2. Spawn `synctool-relay serve` with v0.4.1 `--spool-ephemeral-wrap`
         val serveProc = ProcessBuilder(
             binFile.absolutePath,
             "serve",
@@ -98,6 +98,7 @@ class CrossLangRelayE2ETest {
             "--listen", listenAddr,
             "--profile", "standard",
             "--spool", "disk",
+            "--spool-ephemeral-wrap",
             "--tls", "selfsigned",
             "--data-dir", dataDir.absolutePath,
         ).redirectErrorStream(true).start()
