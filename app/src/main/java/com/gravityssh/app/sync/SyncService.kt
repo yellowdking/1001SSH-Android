@@ -31,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
@@ -82,10 +84,12 @@ class SyncService internal constructor(
 
     internal val lockEpoch = AtomicLong(0L)
     internal val flowGeneration = AtomicLong(0L)
+    internal val inboxSeq = AtomicLong(0L)
 
     internal var activeClientHolder: CachedClientHolder? = null
     internal var activeFlowJob: Job? = null
     internal var inboxWatchJob: Job? = null
+    internal var foregroundWatchRequested: Boolean = false
     internal var sasInputDeferred: CompletableDeferred<String>? = null
     internal var sasConfirmDeferred: CompletableDeferred<Boolean>? = null
     internal var pendingPreviewBundle: Pair<SyncReceivePreview, SyncBundle>? = null
@@ -159,14 +163,17 @@ class SyncService internal constructor(
     }
 
     suspend fun saveCustomRelayUri(rawUri: String): Result<SyncRelayStatusUi> = withContext(Dispatchers.IO) {
+        val epoch = lockEpoch.get()
         runCatching {
             requireUnlocked("保存同步中继配置")
-            val trimmed = rawUri.trim()
+            val trimmed = SyncConfig.normalizeSyncInput(rawUri)
             val canonicalCustomUri = if (trimmed.isEmpty()) {
                 ""
             } else {
                 SyncUri.formatRelayUri(SyncUri.parseRelayUri(trimmed))
             }
+            cancelPendingFlowsAndWatchers(reason = "中继配置已更改")
+            inboxSeq.incrementAndGet()
             vaultRepository.updateSyncState { it.copy(customRelayUri = canonicalCustomUri) }
             invalidateClientHolder()
 
@@ -176,43 +183,64 @@ class SyncService internal constructor(
                 SyncPairedDeviceUi(card.deviceId, card.label, card.platform, card.relayId, card.issuedAt)
             }
             val relayUi = SyncConfig.toRelayStatusUi(holder.profile, holder.isCustom)
-            _uiState.update { cur ->
-                cur.copy(
-                    localDeviceId = identity.deviceId,
-                    localDeviceLabel = identity.label,
-                    relay = relayUi,
-                    pairedDevices = devices,
-                    pingResult = null,
-                    errorMessage = null,
-                    statusMessage = if (holder.isCustom) "已保存自定义中继" else "已恢复默认官方中继"
-                )
-            }
-            if (inboxWatchJob?.isActive == true) {
-                stopForegroundInboxWatch()
-                startForegroundInboxWatch()
+            if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                _uiState.update { cur ->
+                    cur.copy(
+                        localDeviceId = identity.deviceId,
+                        localDeviceLabel = identity.label,
+                        relay = relayUi,
+                        pairedDevices = devices,
+                        inboxItems = emptyList(),
+                        flowStage = SyncFlowStage.IDLE,
+                        flowPurpose = "",
+                        flowRole = "",
+                        pairUri = "",
+                        roomCode = "",
+                        expiresAtEpochSec = 0L,
+                        sasCode = "",
+                        sasAttemptsRemaining = 3,
+                        bytesDone = 0L,
+                        bytesTotal = 0L,
+                        suggestPipeDeviceId = null,
+                        pendingPreview = null,
+                        pendingInboxItemId = null,
+                        pingResult = null,
+                        errorMessage = null,
+                        statusMessage = if (holder.isCustom) "已保存自定义中继" else "已恢复默认官方中继"
+                    )
+                }
+                if (synchronized(stateLock) { foregroundWatchRequested }) {
+                    restartForegroundInboxWatch()
+                }
             }
             relayUi
         }.recoverCatching { e ->
             val friendly = SyncConfig.toFriendlyException(e)
-            _uiState.update { it.copy(errorMessage = friendly.message) }
+            if (lockEpoch.get() == epoch) {
+                _uiState.update { it.copy(errorMessage = friendly.message) }
+            }
             throw friendly
         }
     }
 
     suspend fun testRelay(rawUri: String = ""): Result<SyncPingResultUi> = withContext(Dispatchers.IO) {
+        val epoch = lockEpoch.get()
+        if (vaultRepository.state.value.lockState.locked) {
+            val err = SecurityException("保险库已锁定，请先解锁后再测试中继连接")
+            _uiState.update { it.copy(errorMessage = err.message) }
+            return@withContext Result.failure(err)
+        }
         _uiState.update { it.copy(isPinging = true, errorMessage = null) }
         try {
             runCatching {
-                val trimmed = rawUri.trim()
+                requireUnlocked("测试中继连接")
+                val trimmed = SyncConfig.normalizeSyncInput(rawUri)
                 val (pingRes, testedRelayId) = if (trimmed.isNotEmpty()) {
                     val profile = SyncUri.parseRelayUri(trimmed)
                     probeRelayPing(profile) to profile.relayId
-                } else if (!vaultRepository.state.value.lockState.locked) {
+                } else {
                     val holder = getOrCreateClientHolder()
                     holder.client.ping() to holder.profile.relayId
-                } else {
-                    val (profile, _) = SyncConfig.resolveRelayProfile("", defaultRelayUriOverride)
-                    probeRelayPing(profile) to profile.relayId
                 }
 
                 val certIso = if (pingRes.certExpiresAt > 0L) {
@@ -228,21 +256,25 @@ class SyncService internal constructor(
                     certExpiresAt = certIso,
                     certRotateRecommended = pingRes.certRotateRecommended
                 )
-                synchronized(stateLock) {
-                    lastCertMetaByRelayId = testedRelayId to (pingRes.certExpiresAt to pingRes.certRotateRecommended)
-                }
-                _uiState.update { cur ->
-                    val updatedRelay = if (cur.relay.relayId == testedRelayId) {
-                        cur.relay.copy(certExpiresAt = certIso, certRotateRecommended = pingRes.certRotateRecommended)
-                    } else {
-                        cur.relay
+                if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                    synchronized(stateLock) {
+                        lastCertMetaByRelayId = testedRelayId to (pingRes.certExpiresAt to pingRes.certRotateRecommended)
                     }
-                    cur.copy(relay = updatedRelay, pingResult = resultUi, errorMessage = null)
+                    _uiState.update { cur ->
+                        val updatedRelay = if (cur.relay.relayId == testedRelayId) {
+                            cur.relay.copy(certExpiresAt = certIso, certRotateRecommended = pingRes.certRotateRecommended)
+                        } else {
+                            cur.relay
+                        }
+                        cur.copy(relay = updatedRelay, pingResult = resultUi, errorMessage = null)
+                    }
                 }
                 resultUi
             }.recoverCatching { e ->
                 val friendly = SyncConfig.toFriendlyException(e)
-                _uiState.update { it.copy(errorMessage = friendly.message) }
+                if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                    _uiState.update { it.copy(errorMessage = friendly.message) }
+                }
                 throw friendly
             }
         } finally {
@@ -251,16 +283,43 @@ class SyncService internal constructor(
     }
 
     suspend fun updateDeviceLabel(label: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val epoch = lockEpoch.get()
         runCatching {
             requireUnlocked("修改设备名称")
             val clean = label.trim().ifBlank { defaultDeviceLabelProvider() }.take(64)
+            cancelPendingFlowsAndWatchers(reason = "设备名称已更改")
             vaultRepository.updateSyncState { it.copy(localDeviceLabel = clean) }
             invalidateClientHolder()
             refreshOverviewInternal()
-            _uiState.update { it.copy(localDeviceLabel = clean, errorMessage = null, statusMessage = "已更新本机设备名称") }
+            if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                _uiState.update {
+                    it.copy(
+                        localDeviceLabel = clean,
+                        flowStage = SyncFlowStage.IDLE,
+                        flowPurpose = "",
+                        flowRole = "",
+                        pairUri = "",
+                        roomCode = "",
+                        expiresAtEpochSec = 0L,
+                        sasCode = "",
+                        sasAttemptsRemaining = 3,
+                        bytesDone = 0L,
+                        bytesTotal = 0L,
+                        suggestPipeDeviceId = null,
+                        pendingPreview = null,
+                        errorMessage = null,
+                        statusMessage = "已更新本机设备名称"
+                    )
+                }
+                if (synchronized(stateLock) { foregroundWatchRequested }) {
+                    restartForegroundInboxWatch()
+                }
+            }
         }.recoverCatching { e ->
             val friendly = SyncConfig.toFriendlyException(e)
-            _uiState.update { it.copy(errorMessage = friendly.message) }
+            if (lockEpoch.get() == epoch) {
+                _uiState.update { it.copy(errorMessage = friendly.message) }
+            }
             throw friendly
         }
     }
@@ -268,29 +327,11 @@ class SyncService internal constructor(
     fun startForegroundInboxWatch() {
         if (vaultRepository.state.value.lockState.locked) return
         val shouldLaunch = synchronized(stateLock) {
+            foregroundWatchRequested = true
             if (inboxWatchJob?.isActive == true) {
                 false
             } else {
-                val epoch = lockEpoch.get()
-                inboxWatchJob = serviceScope.launch {
-                    runCatching {
-                        val holder = getOrCreateClientHolder()
-                        runCatching { holder.client.syncMailbox() }
-                        refreshInbox()
-                        holder.client.watchInbox { _ ->
-                            if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
-                                refreshInbox()
-                            }
-                        }
-                    }.onFailure { e ->
-                        if (e is CancellationException) throw e
-                        val se = e as? SyncError
-                        if (se?.code == ErrorCode.ERR_SPOOL_DISABLED) return@onFailure
-                        if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked && se?.isSecurityAlert == true) {
-                            _uiState.update { it.copy(errorMessage = SyncConfig.toFriendlyException(se).message) }
-                        }
-                    }
-                }
+                launchInboxWatchLocked()
                 true
             }
         }
@@ -299,8 +340,47 @@ class SyncService internal constructor(
         }
     }
 
+    internal fun restartForegroundInboxWatch() {
+        if (vaultRepository.state.value.lockState.locked) return
+        val oldJob = synchronized(stateLock) {
+            val old = inboxWatchJob
+            inboxWatchJob = null
+            if (foregroundWatchRequested) {
+                launchInboxWatchLocked()
+            }
+            old
+        }
+        oldJob?.cancel(CancellationException("同步客户端已重新初始化"))
+    }
+
+    private fun launchInboxWatchLocked() {
+        val epoch = lockEpoch.get()
+        inboxWatchJob = serviceScope.launch {
+            runCatching {
+                val holder = getOrCreateClientHolder()
+                runCatching { holder.client.syncMailbox() }
+                refreshInbox()
+                holder.client.watchInbox { _ ->
+                    if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                        refreshInbox()
+                    }
+                }
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                val se = e as? SyncError
+                if (se?.code == ErrorCode.ERR_SPOOL_DISABLED) return@onFailure
+                if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked && se?.isSecurityAlert == true) {
+                    _uiState.update { it.copy(errorMessage = SyncConfig.toFriendlyException(se).message) }
+                }
+            }
+        }
+    }
+
     fun stopForegroundInboxWatch() {
-        val job = synchronized(stateLock) { inboxWatchJob.also { inboxWatchJob = null } }
+        val job = synchronized(stateLock) {
+            foregroundWatchRequested = false
+            inboxWatchJob.also { inboxWatchJob = null }
+        }
         job?.cancel()
     }
 
@@ -309,14 +389,29 @@ class SyncService internal constructor(
         if (vaultRepository.state.value.lockState.locked) {
             return@withContext Result.failure(SecurityException("保险库已锁定"))
         }
+        val seq = inboxSeq.get()
         _uiState.update { it.copy(isRefreshingInbox = true) }
         try {
             runCatching {
                 val holder = getOrCreateClientHolder()
+                val devicesById = runCatching {
+                    holder.client.keyStore.listDevices().associateBy { it.deviceId.lowercase() }
+                }.getOrDefault(emptyMap())
                 val items = holder.client.listInbox(SyncConfig.APP_ID)
-                    .map(SyncParcelCodec::toInboxItemUi)
+                    .map { preview ->
+                        val ui = SyncParcelCodec.toInboxItemUi(preview)
+                        val card = devicesById[ui.senderDeviceId.lowercase()]
+                        if (card != null) {
+                            ui.copy(
+                                senderLabel = ui.senderLabel.ifBlank { card.label },
+                                senderPlatform = ui.senderPlatform.ifBlank { card.platform }
+                            )
+                        } else {
+                            ui
+                        }
+                    }
                     .sortedByDescending { it.createdAt }
-                if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                if (lockEpoch.get() == epoch && inboxSeq.get() == seq && !vaultRepository.state.value.lockState.locked) {
                     _uiState.update { it.copy(inboxItems = items) }
                 }
                 items
@@ -334,79 +429,92 @@ class SyncService internal constructor(
             val myGen = beginNewFlowLocked()
             val callerJob = currentCoroutineContext()[Job]
             synchronized(stateLock) { activeFlowJob = callerJob }
-            runCatching {
-                requireUnlocked("推送同步配置")
-                val mode = deliveryMode.trim().lowercase().ifEmpty { DeliveryMode.AUTO }
-                val holder = getOrCreateClientHolder()
-                val parcel = SyncParcelCodec.encodeVaultParcel(vaultRepository.exportSyncBundle(holder.deviceLabel))
+            try {
+                runCatching {
+                    requireUnlocked("推送同步配置")
+                    val mode = deliveryMode.trim().lowercase().ifEmpty { DeliveryMode.AUTO }
+                    val timeoutMs = if (mode == DeliveryMode.PIPE) {
+                        SyncConfig.ROOM_FLOW_TIMEOUT_MS
+                    } else {
+                        SyncConfig.DIRECT_PUSH_TIMEOUT_MS
+                    }
+                    val holder = getOrCreateClientHolder()
+                    val parcel = SyncParcelCodec.encodeVaultParcel(vaultRepository.exportSyncBundle(holder.deviceLabel))
 
-                updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                    cur.copy(
-                        flowStage = if (mode == DeliveryMode.PIPE) SyncFlowStage.WAITING_PEER else SyncFlowStage.TRANSFERRING,
-                        flowPurpose = "direct",
-                        flowRole = "sender",
-                        flowMode = 0,
-                        pairUri = "",
-                        roomCode = "",
-                        expiresAtEpochSec = 0L,
-                        bytesDone = 0L,
-                        bytesTotal = 0L,
-                        suggestPipeDeviceId = null,
-                        errorMessage = null,
-                        statusMessage = if (mode == DeliveryMode.PIPE) "正在准备实时直传..." else "正在推送..."
-                    )
-                }
+                    updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                        cur.copy(
+                            flowStage = if (mode == DeliveryMode.PIPE) SyncFlowStage.WAITING_PEER else SyncFlowStage.TRANSFERRING,
+                            flowPurpose = "direct",
+                            flowRole = "sender",
+                            flowMode = 0,
+                            pairUri = "",
+                            roomCode = "",
+                            expiresAtEpochSec = 0L,
+                            bytesDone = 0L,
+                            bytesTotal = 0L,
+                            suggestPipeDeviceId = null,
+                            errorMessage = null,
+                            statusMessage = if (mode == DeliveryMode.PIPE) "正在准备实时直传..." else "正在推送..."
+                        )
+                    }
 
-                val sendRes = holder.client.sendToDevice(
-                    targetDeviceId = deviceId,
-                    parcel = parcel,
-                    options = SendOptions(
-                        deliveryMode = mode,
-                        includeRelay = holder.isCustom,
-                        onOfferReady = { offer ->
-                            updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                                cur.copy(
-                                    flowStage = SyncFlowStage.WAITING_PEER,
-                                    flowPurpose = "direct",
-                                    flowRole = "sender",
-                                    flowMode = offer.mode,
-                                    pairUri = offer.pairUri,
-                                    roomCode = offer.displayCode,
-                                    expiresAtEpochSec = offer.expiresAt,
-                                    statusMessage = "请在对端「接收」页扫码或输入房间码"
-                                )
-                            }
-                        },
-                        onProgress = { ev -> onTransferProgress(epoch, myGen, ev) }
-                    )
-                )
+                    val sendRes = runWithSyncTimeout(timeoutMs) {
+                        holder.client.sendToDevice(
+                            targetDeviceId = deviceId,
+                            parcel = parcel,
+                            options = SendOptions(
+                                deliveryMode = mode,
+                                includeRelay = holder.isCustom,
+                                onOfferReady = { offer ->
+                                    updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                                        cur.copy(
+                                            flowStage = SyncFlowStage.WAITING_PEER,
+                                            flowPurpose = "direct",
+                                            flowRole = "sender",
+                                            flowMode = offer.mode,
+                                            pairUri = offer.pairUri,
+                                            roomCode = offer.displayCode,
+                                            expiresAtEpochSec = offer.expiresAt,
+                                            statusMessage = "请在对端「接收」页扫码或输入房间码"
+                                        )
+                                    }
+                                },
+                                onProgress = { ev -> onTransferProgress(epoch, myGen, ev) }
+                            )
+                        )
+                    }
 
-                updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                    cur.copy(
-                        flowStage = SyncFlowStage.COMPLETED,
-                        pairUri = "",
-                        roomCode = "",
-                        expiresAtEpochSec = 0L,
-                        suggestPipeDeviceId = null,
-                        errorMessage = null,
-                        statusMessage = if (sendRes.mode == DeliveryMode.PIPE) "实时直传完成" else "已推送至对端"
-                    )
+                    updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                        cur.copy(
+                            flowStage = SyncFlowStage.COMPLETED,
+                            pairUri = "",
+                            roomCode = "",
+                            expiresAtEpochSec = 0L,
+                            suggestPipeDeviceId = null,
+                            errorMessage = null,
+                            statusMessage = if (sendRes.mode == DeliveryMode.PIPE) "实时直传完成" else "已推送至对端"
+                        )
+                    }
+                }.recoverCatching { e ->
+                    if (e is CancellationException) throw e
+                    val se = e as? SyncError
+                    val friendly = SyncConfig.toFriendlyException(e)
+                    updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                        cur.copy(
+                            flowStage = SyncFlowStage.ERROR,
+                            pairUri = "",
+                            roomCode = "",
+                            suggestPipeDeviceId = if (se?.suggestPipeMode == true) deviceId else null,
+                            errorMessage = friendly.message,
+                            statusMessage = ""
+                        )
+                    }
+                    throw friendly
                 }
-            }.recoverCatching { e ->
-                if (e is CancellationException) throw e
-                val se = e as? SyncError
-                val friendly = SyncConfig.toFriendlyException(e)
-                updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                    cur.copy(
-                        flowStage = SyncFlowStage.ERROR,
-                        pairUri = "",
-                        roomCode = "",
-                        suggestPipeDeviceId = if (se?.suggestPipeMode == true) deviceId else null,
-                        errorMessage = friendly.message,
-                        statusMessage = ""
-                    )
+            } finally {
+                synchronized(stateLock) {
+                    if (activeFlowJob === callerJob) activeFlowJob = null
                 }
-                throw friendly
             }
         }
 
@@ -516,6 +624,26 @@ class SyncService internal constructor(
         }
     }
 
+    fun clearTransientBanners() {
+        _uiState.update { cur ->
+            val nextStage = if (cur.flowStage == SyncFlowStage.COMPLETED || cur.flowStage == SyncFlowStage.ERROR) {
+                SyncFlowStage.IDLE
+            } else {
+                cur.flowStage
+            }
+            if (nextStage == SyncFlowStage.IDLE) {
+                cur.copy(
+                    flowStage = nextStage,
+                    suggestPipeDeviceId = null,
+                    errorMessage = null,
+                    statusMessage = ""
+                )
+            } else {
+                cur.copy(errorMessage = null)
+            }
+        }
+    }
+
     fun onVaultLocked() {
         var oldHolder: CachedClientHolder? = null
         var watchJob: Job? = null
@@ -526,6 +654,8 @@ class SyncService internal constructor(
         synchronized(stateLock) {
             lockEpoch.incrementAndGet()
             flowGeneration.incrementAndGet()
+            inboxSeq.incrementAndGet()
+            foregroundWatchRequested = false
             oldHolder = activeClientHolder; activeClientHolder = null
             watchJob = inboxWatchJob; inboxWatchJob = null
             flowJob = activeFlowJob; activeFlowJob = null
