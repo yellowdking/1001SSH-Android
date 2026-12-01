@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
@@ -67,6 +68,20 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch {
+            sessionTabs
+                .map { tabs -> tabs.mapTo(HashSet(tabs.size)) { it.sessionId } }
+                .distinctUntilChanged()
+                .collect { activeIds ->
+                    val staleIds = (sftpTransferJobs.keys + pendingSftpDownloadTargets.keys)
+                        .filter { it !in activeIds }
+                    for (sid in staleIds) {
+                        sftpTransferJobs.remove(sid)?.cancel()
+                        pendingSftpDownloadTargets.remove(sid)
+                        _sftpTransfers.update { it - sid }
+                    }
+                }
+        }
+        viewModelScope.launch {
             vaultState
                 .map { (it.lockState.initialized && !it.lockState.locked) to it.data.settings.checkUpdatesOnStartup }
                 .distinctUntilChanged()
@@ -82,6 +97,20 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
                 .filterNotNull()
                 .distinctUntilChanged()
                 .collect { err -> showToast(err) }
+        }
+        viewModelScope.launch {
+            sessionTabs
+                .map { tabs -> tabs.mapTo(HashSet(tabs.size)) { it.sessionId } }
+                .distinctUntilChanged()
+                .collect { activeIds ->
+                    val staleIds = (sftpTransferJobs.keys + pendingSftpDownloadTargets.keys)
+                        .filter { it !in activeIds }
+                    for (sid in staleIds) {
+                        sftpTransferJobs.remove(sid)?.cancel()
+                        pendingSftpDownloadTargets.remove(sid)
+                        _sftpTransfers.update { it - sid }
+                    }
+                }
         }
         viewModelScope.launch {
             vaultState
