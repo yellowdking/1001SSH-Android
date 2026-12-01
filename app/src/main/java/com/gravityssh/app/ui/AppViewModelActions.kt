@@ -260,6 +260,10 @@ fun AppViewModel.clearLastSyncSummary() {
     _lastSyncSummary.value = null
 }
 
+fun AppViewModel.clearTransientSyncBanners() {
+    container.syncService.clearTransientBanners()
+}
+
 fun AppViewModel.refreshSyncOverview() {
     container.syncService.refreshOverview()
 }
@@ -268,7 +272,7 @@ fun AppViewModel.saveCustomSyncRelay(
     rawUri: String,
     onResult: (Result<SyncRelayStatusUi>) -> Unit = {}
 ) {
-    val trimmed = rawUri.trim()
+    val trimmed = SyncConfig.normalizeSyncInput(rawUri)
     viewModelScope.launch {
         val res = container.syncService.saveCustomRelayUri(trimmed)
         res.onSuccess { status ->
@@ -291,8 +295,9 @@ fun AppViewModel.testSyncRelay(
     rawUri: String = "",
     onResult: (Result<SyncPingResultUi>) -> Unit = {}
 ) {
+    val normalized = SyncConfig.normalizeSyncInput(rawUri)
     viewModelScope.launch {
-        val res = container.syncService.testRelay(rawUri.trim())
+        val res = container.syncService.testRelay(normalized)
         onResult(res)
     }
 }
@@ -417,7 +422,7 @@ fun AppViewModel.startSyncDeviceBindOffer(mode: Int, includeRelay: Boolean = fal
 }
 
 fun AppViewModel.acceptSyncDeviceBind(codeOrUri: String) {
-    val clean = codeOrUri.trim()
+    val clean = SyncConfig.normalizeSyncInput(codeOrUri)
     if (clean.isEmpty()) return
     _lastSyncSummary.value = null
     container.syncService.acceptDeviceBind(clean)
@@ -429,7 +434,7 @@ fun AppViewModel.startSyncOneShotSend(mode: Int, includeRelay: Boolean = false) 
 }
 
 fun AppViewModel.startSyncReceive(codeOrUri: String) {
-    val clean = codeOrUri.trim()
+    val clean = SyncConfig.normalizeSyncInput(codeOrUri)
     if (clean.isEmpty()) return
     _lastSyncSummary.value = null
     container.syncService.startReceive(clean)
