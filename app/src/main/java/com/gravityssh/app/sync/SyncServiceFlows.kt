@@ -1,5 +1,6 @@
 package com.gravityssh.app.sync
 
+import com.gravityssh.app.model.SyncBundle
 import com.gravityssh.app.model.SyncFlowStage
 import com.gravityssh.app.model.SyncImportMode
 import com.gravityssh.app.model.SyncImportSummary
@@ -11,16 +12,21 @@ import com.yellowdking.synctool.client.ReceiveOptions
 import com.yellowdking.synctool.client.SyncClient
 import com.yellowdking.synctool.client.SyncClientConfig
 import com.yellowdking.synctool.crypto.Handshake
+import com.yellowdking.synctool.envelope.ErrorCode
 import com.yellowdking.synctool.envelope.RelayProfile
+import com.yellowdking.synctool.envelope.SyncError
 import com.yellowdking.synctool.envelope.SyncUri
 import com.yellowdking.synctool.envelope.TransferEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.util.UUID
 
 internal suspend fun SyncService.applyInboxItemInternal(
@@ -28,73 +34,83 @@ internal suspend fun SyncService.applyInboxItemInternal(
     importMode: String
 ): Result<SyncImportSummary> = withContext(Dispatchers.IO) {
     val epoch = lockEpoch.get()
-    runCatching {
-        requireUnlocked("导入收件箱配置")
-        val parsedMode = SyncImportMode.fromWire(importMode)
-        val cleanItemId = itemId.trim()
-        require(cleanItemId.isNotEmpty()) { "收件箱项目 ID 不能为空" }
+    var cleanItemId = ""
+    try {
+        runCatching {
+            requireUnlocked("导入收件箱配置")
+            val parsedMode = SyncImportMode.fromWire(importMode)
+            cleanItemId = itemId.trim()
+            require(cleanItemId.isNotEmpty()) { "收件箱项目 ID 不能为空" }
 
-        _uiState.update { cur ->
-            cur.copy(
-                pendingInboxItemId = cleanItemId,
-                bytesDone = 0L,
-                bytesTotal = 0L,
-                errorMessage = null,
-                statusMessage = "正在拉取配置..."
-            )
-        }
-
-        val holder = getOrCreateClientHolder()
-        val received = holder.client.fetchParcel(
-            itemId = cleanItemId,
-            appId = SyncConfig.APP_ID,
-            autoAck = false,
-            onProgress = { ev ->
-                if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
-                    _uiState.update { cur ->
-                        cur.copy(bytesDone = ev.bytesDone, bytesTotal = ev.bytesTotal)
-                    }
-                }
-            }
-        )
-
-        if (lockEpoch.get() != epoch || vaultRepository.state.value.lockState.locked) {
-            for (b in received.blobs) runCatching { b.safeFile.delete() }
-            throw SecurityException("保险库已锁定，已中止导入")
-        }
-
-        val bundle = SyncParcelCodec.decodeVaultParcel(received)
-        val summary = vaultRepository.importSyncBundle(bundle, parsedMode)
-
-        // Physically burn spooled ciphertext on relay strictly AFTER local vault import succeeds
-        runCatching { holder.client.ackItem(cleanItemId) }
-
-        if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
             _uiState.update { cur ->
                 cur.copy(
-                    inboxItems = cur.inboxItems.filterNot { it.itemId == cleanItemId },
-                    pendingInboxItemId = null,
+                    pendingInboxItemId = cleanItemId,
                     bytesDone = 0L,
                     bytesTotal = 0L,
                     errorMessage = null,
-                    statusMessage = "导入完成"
+                    statusMessage = "正在拉取配置..."
                 )
             }
+
+            val holder = getOrCreateClientHolder()
+            val received = holder.client.fetchParcel(
+                itemId = cleanItemId,
+                appId = SyncConfig.APP_ID,
+                autoAck = false,
+                onProgress = { ev ->
+                    if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                        _uiState.update { cur ->
+                            cur.copy(bytesDone = ev.bytesDone, bytesTotal = ev.bytesTotal)
+                        }
+                    }
+                }
+            )
+
+            if (lockEpoch.get() != epoch || vaultRepository.state.value.lockState.locked) {
+                for (b in received.blobs) runCatching { b.safeFile.delete() }
+                throw SecurityException("保险库已锁定，已中止导入")
+            }
+
+            val bundle = SyncParcelCodec.decodeVaultParcel(received)
+            val summary = vaultRepository.importSyncBundle(bundle, parsedMode)
+
+            // Physically burn spooled ciphertext on relay strictly AFTER local vault import succeeds
+            inboxSeq.incrementAndGet()
+            runCatching { holder.client.ackItem(cleanItemId) }
+
+            if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                _uiState.update { cur ->
+                    cur.copy(
+                        inboxItems = cur.inboxItems.filterNot { it.itemId == cleanItemId },
+                        pendingInboxItemId = null,
+                        bytesDone = 0L,
+                        bytesTotal = 0L,
+                        errorMessage = null,
+                        statusMessage = "导入完成"
+                    )
+                }
+            }
+            summary
+        }.recoverCatching { e ->
+            if (e is CancellationException) throw e
+            val friendly = SyncConfig.toFriendlyException(e)
+            if (lockEpoch.get() == epoch) {
+                _uiState.update { cur ->
+                    cur.copy(
+                        pendingInboxItemId = null,
+                        errorMessage = friendly.message,
+                        statusMessage = ""
+                    )
+                }
+            }
+            throw friendly
         }
-        summary
-    }.recoverCatching { e ->
-        if (e is CancellationException) throw e
-        val friendly = SyncConfig.toFriendlyException(e)
-        if (lockEpoch.get() == epoch) {
+    } finally {
+        if (lockEpoch.get() == epoch && cleanItemId.isNotEmpty()) {
             _uiState.update { cur ->
-                cur.copy(
-                    pendingInboxItemId = null,
-                    errorMessage = friendly.message,
-                    statusMessage = ""
-                )
+                if (cur.pendingInboxItemId == cleanItemId) cur.copy(pendingInboxItemId = null) else cur
             }
         }
-        throw friendly
     }
 }
 
@@ -107,6 +123,7 @@ internal suspend fun SyncService.dismissInboxItemInternal(itemId: String): Resul
             require(cleanItemId.isNotEmpty()) { "收件箱项目 ID 不能为空" }
             val holder = getOrCreateClientHolder()
             holder.client.ackItem(cleanItemId)
+            inboxSeq.incrementAndGet()
             if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
                 _uiState.update { cur ->
                     cur.copy(
@@ -118,8 +135,11 @@ internal suspend fun SyncService.dismissInboxItemInternal(itemId: String): Resul
                 }
             }
         }.recoverCatching { e ->
+            if (e is CancellationException) throw e
             val friendly = SyncConfig.toFriendlyException(e)
-            _uiState.update { it.copy(errorMessage = friendly.message) }
+            if (lockEpoch.get() == epoch) {
+                _uiState.update { it.copy(errorMessage = friendly.message) }
+            }
             throw friendly
         }
     }
@@ -169,124 +189,142 @@ internal fun SyncService.launchDeviceBindOffer(mode: Int, includeRelay: Boolean)
     val myGen = beginNewFlowLocked()
 
     val job = serviceScope.launch {
-        runCatching {
-            val holder = getOrCreateClientHolder()
-            updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                cur.copy(
-                    flowStage = SyncFlowStage.WAITING_PEER,
-                    flowPurpose = Handshake.PURPOSE_PAIR,
-                    flowRole = "initiator",
-                    flowMode = effectiveMode,
-                    pairUri = "",
-                    roomCode = "",
-                    expiresAtEpochSec = 0L,
-                    sasCode = "",
-                    sasAttemptsRemaining = 3,
-                    errorMessage = null,
-                    statusMessage = "正在准备..."
-                )
-            }
+        val thisJob = currentCoroutineContext()[Job]
+        try {
+            runCatching {
+                val holder = getOrCreateClientHolder()
+                updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                    cur.copy(
+                        flowStage = SyncFlowStage.WAITING_PEER,
+                        flowPurpose = Handshake.PURPOSE_PAIR,
+                        flowRole = "initiator",
+                        flowMode = effectiveMode,
+                        pairUri = "",
+                        roomCode = "",
+                        expiresAtEpochSec = 0L,
+                        sasCode = "",
+                        sasAttemptsRemaining = 3,
+                        errorMessage = null,
+                        statusMessage = "正在准备..."
+                    )
+                }
 
-            var sasAttemptIdx = 0
-            val pairedCard = holder.client.initiateDeviceBind(
-                PairOptions(
-                    mode = effectiveMode,
-                    label = holder.deviceLabel,
-                    includeRelay = includeRelay && holder.isCustom,
-                    ttlSec = SyncConfig.DEFAULT_ROOM_TTL_SEC,
-                    onOfferReady = { offer ->
-                        updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                            cur.copy(
-                                flowStage = SyncFlowStage.WAITING_PEER,
-                                pairUri = offer.pairUri,
-                                roomCode = offer.displayCode,
-                                expiresAtEpochSec = offer.expiresAt,
-                                statusMessage = if (effectiveMode == Handshake.MODE_QR_OOB) {
-                                    "请使用对端扫码"
-                                } else {
-                                    "请在对端输入房间码"
+                var sasAttemptIdx = 0
+                val pairedCard = runWithSyncTimeout(SyncConfig.ROOM_FLOW_TIMEOUT_MS) {
+                    holder.client.initiateDeviceBind(
+                        PairOptions(
+                            mode = effectiveMode,
+                            label = holder.deviceLabel,
+                            includeRelay = includeRelay && holder.isCustom,
+                            ttlSec = SyncConfig.DEFAULT_ROOM_TTL_SEC,
+                            onOfferReady = { offer ->
+                                updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                                    cur.copy(
+                                        flowStage = SyncFlowStage.WAITING_PEER,
+                                        pairUri = offer.pairUri,
+                                        roomCode = offer.displayCode,
+                                        expiresAtEpochSec = offer.expiresAt,
+                                        statusMessage = if (effectiveMode == Handshake.MODE_QR_OOB) {
+                                            "请使用对端扫码"
+                                        } else {
+                                            "请在对端输入房间码"
+                                        }
+                                    )
                                 }
-                            )
-                        }
-                    },
-                    onSASInput = {
-                        val remaining = (3 - sasAttemptIdx).coerceAtLeast(1)
-                        val retryErr = if (sasAttemptIdx > 0) "安全码不匹配，剩余 $remaining 次" else null
-                        sasAttemptIdx++
-                        awaitInitiatorSasInput(epoch, myGen, remaining, retryErr)
-                    }
-                )
-            )
+                            },
+                            onSASInput = {
+                                val remaining = (3 - sasAttemptIdx).coerceAtLeast(1)
+                                val retryErr = if (sasAttemptIdx > 0) "安全码不匹配，剩余 $remaining 次" else null
+                                sasAttemptIdx++
+                                awaitInitiatorSasInput(epoch, myGen, remaining, retryErr)
+                            }
+                        )
+                    )
+                }
 
-            refreshOverviewInternal()
-            updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                cur.copy(
-                    flowStage = SyncFlowStage.COMPLETED,
-                    pairUri = "",
-                    roomCode = "",
-                    expiresAtEpochSec = 0L,
-                    sasCode = "",
-                    errorMessage = null,
-                    statusMessage = "已绑定设备：${pairedCard.label}"
-                )
-            }
-        }.onFailure { e -> handleAsyncFlowFailure(epoch, myGen, e) }
+                refreshOverviewInternal()
+                updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                    cur.copy(
+                        flowStage = SyncFlowStage.COMPLETED,
+                        pairUri = "",
+                        roomCode = "",
+                        expiresAtEpochSec = 0L,
+                        sasCode = "",
+                        errorMessage = null,
+                        statusMessage = "已绑定设备：${pairedCard.label}"
+                    )
+                }
+            }.onFailure { e -> handleAsyncFlowFailure(epoch, myGen, e) }
+        } finally {
+            clearActiveFlowJobIfCurrent(thisJob)
+        }
     }
     registerActiveFlowJob(myGen, job)
 }
 
 internal fun SyncService.launchAcceptDeviceBind(codeOrUri: String) {
     if (failIfLocked()) return
-    val trimmed = codeOrUri.trim()
+    val trimmed = SyncConfig.normalizeSyncInput(codeOrUri)
     if (trimmed.isEmpty()) {
-        _uiState.update { it.copy(flowStage = SyncFlowStage.ERROR, errorMessage = "请输入房间码或扫描二维码") }
+        _uiState.update { it.copy(flowStage = SyncFlowStage.ERROR, errorMessage = "请输入房间码或扫描二维码", statusMessage = "") }
+        return
+    }
+    if (!SyncConfig.isValidRoomCodeOrPairUri(trimmed)) {
+        _uiState.update { it.copy(flowStage = SyncFlowStage.ERROR, errorMessage = "地址或房间码格式无效", statusMessage = "") }
         return
     }
     val epoch = lockEpoch.get()
     val myGen = beginNewFlowLocked()
 
     val job = serviceScope.launch {
-        runCatching {
-            val target = resolveFlowRelayTarget(trimmed)
-            try {
-                val detectedMode = detectPairMode(trimmed)
+        val thisJob = currentCoroutineContext()[Job]
+        try {
+            runCatching {
+                val target = resolveFlowRelayTarget(trimmed)
+                try {
+                    val detectedMode = detectPairMode(trimmed)
 
-                updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                    cur.copy(
-                        flowStage = SyncFlowStage.WAITING_PEER,
-                        flowPurpose = Handshake.PURPOSE_PAIR,
-                        flowRole = "responder",
-                        flowMode = detectedMode,
-                        pairUri = "",
-                        roomCode = "",
-                        sasCode = "",
-                        errorMessage = null,
-                        statusMessage = "正在连接..."
-                    )
+                    updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                        cur.copy(
+                            flowStage = SyncFlowStage.WAITING_PEER,
+                            flowPurpose = Handshake.PURPOSE_PAIR,
+                            flowRole = "responder",
+                            flowMode = detectedMode,
+                            pairUri = "",
+                            roomCode = "",
+                            sasCode = "",
+                            errorMessage = null,
+                            statusMessage = "正在连接..."
+                        )
+                    }
+
+                    val pairedCard = runWithSyncTimeout(SyncConfig.ROOM_FLOW_TIMEOUT_MS) {
+                        target.client.acceptDeviceBind(
+                            pairInput = trimmed,
+                            options = PairOptions(
+                                label = target.deviceLabel,
+                                onSASConfirm = { sas -> awaitResponderSasConfirmation(epoch, myGen, sas) }
+                            )
+                        )
+                    }
+
+                    commitVerifiedEmbeddedRelay(epoch, myGen, target.embeddedProfile)
+                    refreshOverviewInternal()
+                    updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                        cur.copy(
+                            flowStage = SyncFlowStage.COMPLETED,
+                            sasCode = "",
+                            errorMessage = null,
+                            statusMessage = "已绑定设备：${pairedCard.label}"
+                        )
+                    }
+                } finally {
+                    target.temporaryClient?.let { runCatching { it.close() } }
                 }
-
-                val pairedCard = target.client.acceptDeviceBind(
-                    pairInput = trimmed,
-                    options = PairOptions(
-                        label = target.deviceLabel,
-                        onSASConfirm = { sas -> awaitResponderSasConfirmation(epoch, myGen, sas) }
-                    )
-                )
-
-                commitVerifiedEmbeddedRelay(epoch, myGen, target.embeddedProfile)
-                refreshOverviewInternal()
-                updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                    cur.copy(
-                        flowStage = SyncFlowStage.COMPLETED,
-                        sasCode = "",
-                        errorMessage = null,
-                        statusMessage = "已绑定设备：${pairedCard.label}"
-                    )
-                }
-            } finally {
-                target.temporaryClient?.let { runCatching { it.close() } }
-            }
-        }.onFailure { e -> handleAsyncFlowFailure(epoch, myGen, e) }
+            }.onFailure { e -> handleAsyncFlowFailure(epoch, myGen, e) }
+        } finally {
+            clearActiveFlowJobIfCurrent(thisJob)
+        }
     }
     registerActiveFlowJob(myGen, job)
 }
@@ -298,156 +336,178 @@ internal fun SyncService.launchOneShotSend(mode: Int, includeRelay: Boolean) {
     val myGen = beginNewFlowLocked()
 
     val job = serviceScope.launch {
-        runCatching {
-            val holder = getOrCreateClientHolder()
-            val parcel = SyncParcelCodec.encodeVaultParcel(vaultRepository.exportSyncBundle(holder.deviceLabel))
+        val thisJob = currentCoroutineContext()[Job]
+        try {
+            runCatching {
+                val holder = getOrCreateClientHolder()
+                val parcel = SyncParcelCodec.encodeVaultParcel(vaultRepository.exportSyncBundle(holder.deviceLabel))
 
-            updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                cur.copy(
-                    flowStage = SyncFlowStage.WAITING_PEER,
-                    flowPurpose = Handshake.PURPOSE_ONESHOT,
-                    flowRole = "sender",
-                    flowMode = effectiveMode,
-                    pairUri = "",
-                    roomCode = "",
-                    expiresAtEpochSec = 0L,
-                    sasCode = "",
-                    sasAttemptsRemaining = 3,
-                    bytesDone = 0L,
-                    bytesTotal = 0L,
-                    errorMessage = null,
-                    statusMessage = "正在准备..."
-                )
-            }
+                updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                    cur.copy(
+                        flowStage = SyncFlowStage.WAITING_PEER,
+                        flowPurpose = Handshake.PURPOSE_ONESHOT,
+                        flowRole = "sender",
+                        flowMode = effectiveMode,
+                        pairUri = "",
+                        roomCode = "",
+                        expiresAtEpochSec = 0L,
+                        sasCode = "",
+                        sasAttemptsRemaining = 3,
+                        bytesDone = 0L,
+                        bytesTotal = 0L,
+                        errorMessage = null,
+                        statusMessage = "正在准备..."
+                    )
+                }
 
-            var sasAttemptIdx = 0
-            holder.client.startOneShotSend(
-                parcel = parcel,
-                options = PairOptions(
-                    mode = effectiveMode,
-                    label = holder.deviceLabel,
-                    includeRelay = includeRelay && holder.isCustom,
-                    ttlSec = SyncConfig.DEFAULT_ROOM_TTL_SEC,
-                    onOfferReady = { offer ->
-                        updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                            cur.copy(
-                                flowStage = SyncFlowStage.WAITING_PEER,
-                                pairUri = offer.pairUri,
-                                roomCode = offer.displayCode,
-                                expiresAtEpochSec = offer.expiresAt,
-                                statusMessage = if (effectiveMode == Handshake.MODE_QR_OOB) {
-                                    "请使用接收端扫码"
-                                } else {
-                                    "请在接收端输入房间码"
+                var sasAttemptIdx = 0
+                runWithSyncTimeout(SyncConfig.RECEIVE_FLOW_TIMEOUT_MS) {
+                    holder.client.startOneShotSend(
+                        parcel = parcel,
+                        options = PairOptions(
+                            mode = effectiveMode,
+                            label = holder.deviceLabel,
+                            includeRelay = includeRelay && holder.isCustom,
+                            ttlSec = SyncConfig.DEFAULT_ROOM_TTL_SEC,
+                            onOfferReady = { offer ->
+                                updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                                    cur.copy(
+                                        flowStage = SyncFlowStage.WAITING_PEER,
+                                        pairUri = offer.pairUri,
+                                        roomCode = offer.displayCode,
+                                        expiresAtEpochSec = offer.expiresAt,
+                                        statusMessage = if (effectiveMode == Handshake.MODE_QR_OOB) {
+                                            "请使用接收端扫码"
+                                        } else {
+                                            "请在接收端输入房间码"
+                                        }
+                                    )
                                 }
-                            )
-                        }
-                    },
-                    onSASInput = {
-                        val remaining = (3 - sasAttemptIdx).coerceAtLeast(1)
-                        val retryErr = if (sasAttemptIdx > 0) "安全码不匹配，剩余 $remaining 次" else null
-                        sasAttemptIdx++
-                        awaitInitiatorSasInput(epoch, myGen, remaining, retryErr)
-                    },
-                    onProgress = { ev -> onTransferProgress(epoch, myGen, ev) }
-                )
-            )
+                            },
+                            onSASInput = {
+                                val remaining = (3 - sasAttemptIdx).coerceAtLeast(1)
+                                val retryErr = if (sasAttemptIdx > 0) "安全码不匹配，剩余 $remaining 次" else null
+                                sasAttemptIdx++
+                                awaitInitiatorSasInput(epoch, myGen, remaining, retryErr)
+                            },
+                            onProgress = { ev -> onTransferProgress(epoch, myGen, ev) }
+                        )
+                    )
+                }
 
-            updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                cur.copy(
-                    flowStage = SyncFlowStage.COMPLETED,
-                    pairUri = "",
-                    roomCode = "",
-                    expiresAtEpochSec = 0L,
-                    sasCode = "",
-                    errorMessage = null,
-                    statusMessage = "发送完成"
-                )
-            }
-        }.onFailure { e -> handleAsyncFlowFailure(epoch, myGen, e) }
+                updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                    cur.copy(
+                        flowStage = SyncFlowStage.COMPLETED,
+                        pairUri = "",
+                        roomCode = "",
+                        expiresAtEpochSec = 0L,
+                        sasCode = "",
+                        errorMessage = null,
+                        statusMessage = "发送完成"
+                    )
+                }
+            }.onFailure { e -> handleAsyncFlowFailure(epoch, myGen, e) }
+        } finally {
+            clearActiveFlowJobIfCurrent(thisJob)
+        }
     }
     registerActiveFlowJob(myGen, job)
 }
 
 internal fun SyncService.launchStartReceive(codeOrUri: String) {
     if (failIfLocked()) return
-    val trimmed = codeOrUri.trim()
+    val trimmed = SyncConfig.normalizeSyncInput(codeOrUri)
     if (trimmed.isEmpty()) {
-        _uiState.update { it.copy(flowStage = SyncFlowStage.ERROR, errorMessage = "请扫码或输入房间码") }
+        _uiState.update { it.copy(flowStage = SyncFlowStage.ERROR, errorMessage = "请扫码或输入房间码", statusMessage = "") }
+        return
+    }
+    if (!SyncConfig.isValidRoomCodeOrPairUri(trimmed)) {
+        _uiState.update { it.copy(flowStage = SyncFlowStage.ERROR, errorMessage = "地址或房间码格式无效", statusMessage = "") }
         return
     }
     val epoch = lockEpoch.get()
     val myGen = beginNewFlowLocked()
 
     val job = serviceScope.launch {
-        runCatching {
-            val target = resolveFlowRelayTarget(trimmed)
-            try {
-                val detectedMode = detectPairMode(trimmed)
+        val thisJob = currentCoroutineContext()[Job]
+        try {
+            runCatching {
+                val target = resolveFlowRelayTarget(trimmed)
+                try {
+                    val detectedMode = detectPairMode(trimmed)
 
-                updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                    cur.copy(
-                        flowStage = SyncFlowStage.WAITING_PEER,
-                        flowPurpose = Handshake.PURPOSE_ONESHOT,
-                        flowRole = "receiver",
-                        flowMode = detectedMode,
-                        pairUri = "",
-                        roomCode = "",
-                        sasCode = "",
-                        bytesDone = 0L,
-                        bytesTotal = 0L,
-                        pendingPreview = null,
-                        errorMessage = null,
-                        statusMessage = "正在连接..."
-                    )
-                }
-
-                val received = target.client.receiveFromRoom(
-                    pairInput = trimmed,
-                    options = ReceiveOptions(
-                        appId = SyncConfig.APP_ID,
-                        onSASConfirm = { sas -> awaitResponderSasConfirmation(epoch, myGen, sas) },
-                        onProgress = { ev -> onTransferProgress(epoch, myGen, ev) }
-                    )
-                )
-
-                if (lockEpoch.get() != epoch || vaultRepository.state.value.lockState.locked) {
-                    for (b in received.blobs) runCatching { b.safeFile.delete() }
-                    throw SecurityException("保险库已锁定，已中止接收")
-                }
-
-                val bundle = SyncParcelCodec.decodeVaultParcel(received)
-                val preview = SyncReceivePreview(
-                    previewId = UUID.randomUUID().toString(),
-                    sourcePlatform = bundle.sourcePlatform,
-                    sourceDevice = bundle.sourceDevice,
-                    exportedAt = bundle.exportedAt,
-                    serverCount = bundle.servers.size,
-                    keyCount = bundle.sshKeys.size,
-                    shortcutCount = bundle.shortcuts.size,
-                    templateCount = bundle.templates.size
-                )
-                synchronized(stateLock) {
-                    if (lockEpoch.get() != epoch || flowGeneration.get() != myGen) {
-                        throw CancellationException("接收会话已取消")
+                    updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                        cur.copy(
+                            flowStage = SyncFlowStage.WAITING_PEER,
+                            flowPurpose = Handshake.PURPOSE_ONESHOT,
+                            flowRole = "receiver",
+                            flowMode = detectedMode,
+                            pairUri = "",
+                            roomCode = "",
+                            sasCode = "",
+                            bytesDone = 0L,
+                            bytesTotal = 0L,
+                            pendingPreview = null,
+                            errorMessage = null,
+                            statusMessage = "正在连接..."
+                        )
                     }
-                    pendingPreviewBundle = preview to bundle
-                }
 
-                commitVerifiedEmbeddedRelay(epoch, myGen, target.embeddedProfile)
-                updateFlowStateIfCurrent(epoch, myGen) { cur ->
-                    cur.copy(
-                        flowStage = SyncFlowStage.READY_PREVIEW,
-                        sasCode = "",
-                        pendingPreview = preview,
-                        errorMessage = null,
-                        statusMessage = "请选择导入方式"
+                    var decodedBundle: SyncBundle? = null
+                    runWithSyncTimeout(SyncConfig.RECEIVE_FLOW_TIMEOUT_MS) {
+                        target.client.receiveFromRoom(
+                            pairInput = trimmed,
+                            options = ReceiveOptions(
+                                appId = SyncConfig.APP_ID,
+                                onSASConfirm = { sas -> awaitResponderSasConfirmation(epoch, myGen, sas) },
+                                onProgress = { ev -> onTransferProgress(epoch, myGen, ev) }
+                            ),
+                            handler = { parcel ->
+                                if (lockEpoch.get() != epoch || vaultRepository.state.value.lockState.locked) {
+                                    for (b in parcel.blobs) runCatching { b.safeFile.delete() }
+                                    throw SecurityException("保险库已锁定，已中止接收")
+                                }
+                                decodedBundle = SyncParcelCodec.decodeVaultParcel(parcel)
+                            }
+                        )
+                    }
+
+                    val bundle = decodedBundle
+                        ?: throw IllegalStateException("未接收到有效的同步配置")
+                    val preview = SyncReceivePreview(
+                        previewId = UUID.randomUUID().toString(),
+                        sourcePlatform = bundle.sourcePlatform,
+                        sourceDevice = bundle.sourceDevice,
+                        exportedAt = bundle.exportedAt,
+                        serverCount = bundle.servers.size,
+                        keyCount = bundle.sshKeys.size,
+                        shortcutCount = bundle.shortcuts.size,
+                        templateCount = bundle.templates.size
                     )
+                    synchronized(stateLock) {
+                        if (lockEpoch.get() != epoch || flowGeneration.get() != myGen) {
+                            throw CancellationException("接收会话已取消")
+                        }
+                        pendingPreviewBundle = preview to bundle
+                    }
+
+                    commitVerifiedEmbeddedRelay(epoch, myGen, target.embeddedProfile)
+                    updateFlowStateIfCurrent(epoch, myGen) { cur ->
+                        cur.copy(
+                            flowStage = SyncFlowStage.READY_PREVIEW,
+                            sasCode = "",
+                            pendingPreview = preview,
+                            errorMessage = null,
+                            statusMessage = "请选择导入方式"
+                        )
+                    }
+                } finally {
+                    target.temporaryClient?.let { runCatching { it.close() } }
                 }
-            } finally {
-                target.temporaryClient?.let { runCatching { it.close() } }
-            }
-        }.onFailure { e -> handleAsyncFlowFailure(epoch, myGen, e) }
+            }.onFailure { e -> handleAsyncFlowFailure(epoch, myGen, e) }
+        } finally {
+            clearActiveFlowJobIfCurrent(thisJob)
+        }
     }
     registerActiveFlowJob(myGen, job)
 }
@@ -462,6 +522,43 @@ internal fun SyncService.failIfLocked(): Boolean {
     if (!vaultRepository.state.value.lockState.locked) return false
     _uiState.update { it.copy(flowStage = SyncFlowStage.ERROR, errorMessage = "保险库已锁定，请先解锁") }
     return true
+}
+
+internal suspend fun <T> runWithSyncTimeout(timeoutMs: Long, block: suspend () -> T): T {
+    return try {
+        withTimeout(timeoutMs) { block() }
+    } catch (tce: TimeoutCancellationException) {
+        throw SyncError(
+            code = ErrorCode.ERR_HANDSHAKE_TIMEOUT,
+            rawMessage = "sync flow timed out after ${timeoutMs / 1000L}s",
+            rawCause = tce
+        )
+    }
+}
+
+internal fun SyncService.cancelPendingFlowsAndWatchers(reason: String) {
+    val prev = synchronized(stateLock) {
+        flowGeneration.incrementAndGet()
+        pendingPreviewBundle = null
+        val old = Triple(sasInputDeferred, sasConfirmDeferred, activeFlowJob)
+        sasInputDeferred = null
+        sasConfirmDeferred = null
+        activeFlowJob = null
+        old to inboxWatchJob.also { inboxWatchJob = null }
+    }
+    prev.first.first?.cancel(CancellationException(reason))
+    prev.first.second?.cancel(CancellationException(reason))
+    prev.first.third?.cancel(CancellationException(reason))
+    prev.second?.cancel(CancellationException(reason))
+}
+
+internal fun SyncService.clearActiveFlowJobIfCurrent(job: Job?) {
+    if (job == null) return
+    synchronized(stateLock) {
+        if (activeFlowJob === job) {
+            activeFlowJob = null
+        }
+    }
 }
 
 internal fun SyncService.beginNewFlowLocked(): Long {
@@ -515,15 +612,7 @@ internal suspend fun SyncService.awaitInitiatorSasInput(
         )
     }
     return try {
-        val entered = deferred.await()
-        updateFlowStateIfCurrent(epoch, myGen) { cur ->
-            cur.copy(
-                flowStage = SyncFlowStage.TRANSFERRING,
-                errorMessage = null,
-                statusMessage = "正在传输..."
-            )
-        }
-        entered
+        deferred.await()
     } finally {
         synchronized(stateLock) {
             if (sasInputDeferred === deferred) sasInputDeferred = null
@@ -662,12 +751,19 @@ internal fun SyncService.commitVerifiedEmbeddedRelay(
     val formatted = SyncUri.formatRelayUri(embedded)
     val currentCustom = vaultRepository.readSyncStateOrNull()?.customRelayUri?.trim() ?: return
     if (currentCustom != formatted) {
+        inboxSeq.incrementAndGet()
         vaultRepository.updateSyncState { it.copy(customRelayUri = formatted) }
         invalidateClientHolder()
-        _uiState.update { it.copy(relay = SyncConfig.toRelayStatusUi(embedded, isCustom = true)) }
-        if (inboxWatchJob?.isActive == true) {
-            stopForegroundInboxWatch()
-            startForegroundInboxWatch()
+        _uiState.update {
+            it.copy(
+                relay = SyncConfig.toRelayStatusUi(embedded, isCustom = true),
+                inboxItems = emptyList(),
+                pingResult = null,
+                suggestPipeDeviceId = null
+            )
+        }
+        if (synchronized(stateLock) { foregroundWatchRequested }) {
+            restartForegroundInboxWatch()
         }
     }
 }
