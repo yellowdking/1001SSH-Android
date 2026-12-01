@@ -14,36 +14,55 @@ object SyncConfig {
     const val APP_ID: String = "com.yellowdking.gravityssh"
     const val PARCEL_SCHEMA: String = "gravityssh.vault.v1"
 
-    // Official default synctool-relay v0.4.1 endpoint
+    // Official default synctool-relay v0.4.2 endpoint
     const val DEFAULT_RELAY_URI: String =
         "synctool://relay?v=1&u=https%3A%2F%2F43.155.231.14%3A54843&pin=f7757f3863cfd16d6f3c92c36d48d12fc500058f42a8946987056f6263335da8#k=vAs_uYp5mZn187h54j6LsFG-0w3b5qtEQif3C5lcTyQ"
 
     const val ENV_DEFAULT_RELAY_URI: String = "SYNCTOOL_DEFAULT_RELAY_URI"
     const val DEFAULT_ROOM_TTL_SEC: Int = 300
+    const val ROOM_FLOW_TIMEOUT_MS: Long = 330_000L
+    const val RECEIVE_FLOW_TIMEOUT_MS: Long = 360_000L
+    const val DIRECT_PUSH_TIMEOUT_MS: Long = 90_000L
     const val MAX_INLINE_SUMMARY_BYTES: Int = 512
     const val MAX_BUNDLE_GUNZIP_BYTES: Int = 16 * 1024 * 1024
 
-    fun redactUri(raw: String): String = Redact.redactUri(raw.trim())
+    fun normalizeSyncInput(raw: String): String {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("synctool://", ignoreCase = true)) {
+            return trimmed
+        }
+        val sb = StringBuilder(trimmed.length)
+        for (ch in trimmed) {
+            if (ch != '\r' && ch != '\n' && ch != '\t' && ch != ' ') {
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
 
-    fun parseRelayFromPairURI(raw: String): RelayProfile? = SyncUri.extractRelayFromPairUri(raw)
+    fun redactUri(raw: String): String = Redact.redactUri(normalizeSyncInput(raw))
 
-    fun parseRelayFromPairUri(raw: String): RelayProfile? = SyncUri.extractRelayFromPairUri(raw)
+    fun parseRelayFromPairURI(raw: String): RelayProfile? =
+        SyncUri.extractRelayFromPairUri(normalizeSyncInput(raw))
+
+    fun parseRelayFromPairUri(raw: String): RelayProfile? =
+        SyncUri.extractRelayFromPairUri(normalizeSyncInput(raw))
 
     fun isValidRelayUri(raw: String): Boolean =
-        runCatching { SyncUri.parseRelayUri(raw.trim()) }.isSuccess
+        runCatching { SyncUri.parseRelayUri(normalizeSyncInput(raw)) }.isSuccess
 
     fun isValidPairUri(raw: String): Boolean = runCatching {
-        val offer = SyncUri.parsePairUri(raw.trim())
+        val offer = SyncUri.parsePairUri(normalizeSyncInput(raw))
         offer.zeroSecrets()
     }.isSuccess
 
     fun isValidRoomCodeOrPairUri(raw: String): Boolean {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return false
-        return if (trimmed.startsWith("synctool://", ignoreCase = true)) {
-            isValidPairUri(trimmed)
+        val normalized = normalizeSyncInput(raw)
+        if (normalized.isEmpty()) return false
+        return if (normalized.startsWith("synctool://", ignoreCase = true)) {
+            isValidPairUri(normalized)
         } else {
-            runCatching { Crockford.normalizeRoomId(trimmed) }.isSuccess
+            runCatching { Crockford.normalizeRoomId(normalized) }.isSuccess
         }
     }
 
@@ -51,9 +70,9 @@ object SyncConfig {
         runCatching { Crockford.formatRoomId(raw.trim()) }.getOrDefault(raw.trim())
 
     fun resolveDefaultRelayUri(overrideDefaultUri: (() -> String)? = null): String {
-        val explicit = overrideDefaultUri?.invoke()?.trim().orEmpty()
+        val explicit = overrideDefaultUri?.invoke()?.let(::normalizeSyncInput).orEmpty()
         if (explicit.isNotEmpty()) return explicit
-        val envVal = System.getenv(ENV_DEFAULT_RELAY_URI)?.trim().orEmpty()
+        val envVal = System.getenv(ENV_DEFAULT_RELAY_URI)?.let(::normalizeSyncInput).orEmpty()
         return envVal.ifEmpty { DEFAULT_RELAY_URI }
     }
 
@@ -61,7 +80,7 @@ object SyncConfig {
         customRelayUri: String,
         overrideDefaultUri: (() -> String)? = null
     ): Pair<RelayProfile, Boolean> {
-        val trimmedCustom = customRelayUri.trim()
+        val trimmedCustom = normalizeSyncInput(customRelayUri)
         if (trimmedCustom.isNotEmpty()) {
             val profile = SyncUri.parseRelayUri(trimmedCustom)
             return profile to true

@@ -186,7 +186,14 @@ object SyncParcelCodec {
             }
         } finally {
             for (b in parcel.blobs) {
-                runCatching { b.safeFile.delete() }
+                runCatching {
+                    val safeFile = b.safeFile
+                    safeFile.delete()
+                    val parent = safeFile.parentFile
+                    if (parent != null && parent.name == manifest.msgId && parent.isDirectory && parent.list().isNullOrEmpty()) {
+                        parent.delete()
+                    }
+                }
             }
         }
 
