@@ -302,7 +302,7 @@ class VaultRepositoryTest {
         }.exceptionOrNull()
         assertNotNull(err)
         assertTrue(err is IllegalArgumentException)
-        assertTrue(err!!.message.orEmpty().contains("schemaVersion=99"))
+        assertEquals("版本不兼容，请将两端升级至最新版本", err!!.message.orEmpty())
     }
 
     @Test
