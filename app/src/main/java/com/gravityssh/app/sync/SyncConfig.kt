@@ -14,7 +14,7 @@ object SyncConfig {
     const val APP_ID: String = "com.yellowdking.gravityssh"
     const val PARCEL_SCHEMA: String = "gravityssh.vault.v1"
 
-    // Updated in Batch B after live VPS2 synctool-relay v0.3.0 cutover
+    // Official default synctool-relay v0.4.1 endpoint
     const val DEFAULT_RELAY_URI: String =
         "synctool://relay?v=1&u=https%3A%2F%2F43.155.231.14%3A54843&pin=f7757f3863cfd16d6f3c92c36d48d12fc500058f42a8946987056f6263335da8#k=vAs_uYp5mZn187h54j6LsFG-0w3b5qtEQif3C5lcTyQ"
 
@@ -109,7 +109,6 @@ object SyncConfig {
             }
         }
         if (error is SyncError) {
-            val detail = error.cleanMessage
             val msg = when (error.code) {
                 ErrorCode.ERR_TLS_PIN_MISMATCH ->
                     "中继证书指纹不匹配，已阻断连接"
@@ -121,43 +120,58 @@ object SyncConfig {
                     "配对凭证已失效，请重新绑定设备"
                 ErrorCode.ERR_URI_INVALID ->
                     "地址或房间码格式无效"
+                ErrorCode.ERR_BAD_REQUEST ->
+                    "请求参数无效"
                 ErrorCode.ERR_SAS_MISMATCH ->
-                    "6 位安全核验码不一致或已拒绝，配对房间已自动销毁"
+                    "6 位安全码不一致或已拒绝，房间已关闭"
                 ErrorCode.ERR_ROOM_BURNED ->
-                    "配对房间已被销毁或已过期，请重新发起"
+                    "同步房间已关闭或已过期，请重新发起"
                 ErrorCode.ERR_ROOM_BUSY ->
-                    "该配对房间已被其他设备占用，请重新生成"
+                    "该房间已被占用，请重新生成"
+                ErrorCode.ERR_INVALID_STATE,
+                ErrorCode.ERR_CONFLICT ->
+                    "同步状态冲突，请重新发起"
                 ErrorCode.ERR_HANDSHAKE_TIMEOUT,
                 ErrorCode.ERR_PIPE_PEER_TIMEOUT ->
                     "等待对端响应超时，请确认双方网络畅通后重试"
                 ErrorCode.ERR_SPOOL_DISABLED ->
-                    "当前中继未启用离线信箱暂存（--spool=off），请改用实时直传"
-                ErrorCode.ERR_OFFLINE_QUOTA_EXCEEDED ->
-                    "离线信箱配额已满或配置包超出上限，请清理收件箱或改用实时直传"
+                    "当前中继不支持离线暂存，请改用直传"
+                ErrorCode.ERR_OFFLINE_QUOTA_EXCEEDED,
+                ErrorCode.ERR_CHUNK_TOO_LARGE ->
+                    "离线空间不足或配置包过大，请清理收件箱或改用直传"
+                ErrorCode.ERR_DOWNLOAD_LIMIT_EXCEEDED ->
+                    "下载次数已达上限，请让发送端重新推送"
                 ErrorCode.ERR_MSG_REPLAY_DETECTED,
                 ErrorCode.ERR_REPLAY_DETECTED ->
-                    "检测到重复或过期的同步包裹，已自动拦截重放"
+                    "检测到重复或过期的同步数据，已拒绝"
                 ErrorCode.ERR_DEVICE_UNTRUSTED ->
-                    "发送端设备未配对或已被吊销"
+                    "发送端设备未配对或已解除配对"
                 ErrorCode.ERR_CRYPTO_DECRYPT_FAILED,
                 ErrorCode.ERR_CRYPTO_SIGNATURE_INVALID,
                 ErrorCode.ERR_CRYPTO_HANDSHAKE_FAILED,
                 ErrorCode.ERR_HASH_MISMATCH,
-                ErrorCode.ERR_STREAM_TRUNCATED ->
-                    "端到端加密签名或完整性校验失败，已拒绝导入"
+                ErrorCode.ERR_STREAM_TRUNCATED,
+                ErrorCode.ERR_MANIFEST_INVALID ->
+                    "数据校验失败，已拒绝导入"
                 ErrorCode.ERR_UNSUPPORTED_VERSION ->
-                    "同步协议版本不兼容，请将两端 GravitySSH 升级至最新版本"
+                    "版本不兼容，请将两端升级至最新版本"
                 ErrorCode.ERR_RATE_LIMITED ->
                     "中继请求过于频繁，请稍后再试"
                 ErrorCode.ERR_CLOCK_SKEW ->
                     "本机系统时间偏差过大，请开启自动对时后重试"
                 ErrorCode.ERR_INTERRUPTED_RESUMABLE ->
-                    "传输中断（已保存断点，重新执行可续传）"
+                    "传输中断，重试可继续"
                 ErrorCode.ERR_NOT_FOUND ->
-                    "同步房间或待收项目不存在（可能已过期或已销毁）"
+                    "房间或待收项目不存在或已过期"
                 ErrorCode.ERR_RELAY_UNREACHABLE ->
-                    "无法连接同步中继服务器，请检查网络或中继地址"
-                else -> if (detail.isNotEmpty()) "同步失败 (${error.code}): $detail" else "同步失败 (${error.code})"
+                    "无法连接中继服务器，请检查网络或中继地址"
+                ErrorCode.ERR_KEYSTORE_ERROR ->
+                    "本地密钥读取失败"
+                ErrorCode.ERR_STORAGE_IO ->
+                    "本地存储读写失败"
+                ErrorCode.ERR_CANCELLED ->
+                    "已取消"
+                else -> "同步失败，请稍后重试"
             }
             return IOException(Redact.redactMessage(msg), error)
         }

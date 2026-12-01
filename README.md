@@ -12,7 +12,7 @@ Android companion client for **GravitySSH** (`minSdk 29`), featuring SSH/SFTP ma
 ## Self-Hosted Sync Relay (Optional)
 ```bash
 docker run --rm -v synctool_data:/data bbplin/synctool:latest init --public-host <公网IP>
-docker run -d --name synctool-relay --restart unless-stopped -p 54843:54843 -v synctool_data:/data bbplin/synctool:latest
+docker run -d --name synctool-relay --restart unless-stopped -p 54843:54843 -e SYNCTOOL_SPOOL_EPHEMERAL_WRAP=true -v synctool_data:/data bbplin/synctool:latest
 ```
 
 ## Build

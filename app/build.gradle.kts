@@ -32,7 +32,7 @@ android {
         applicationId = "com.gravityssh.app"
         minSdk = 29
         targetSdk = 35
-        // Synchronized with root VERSION = "1.3.2" -> versionCode = 10302, versionName = "1.3.2"
+        // Synchronized with root VERSION = "1.3.3" -> versionCode = 10303, versionName = "1.3.3"
         versionCode = appVersionCode
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
