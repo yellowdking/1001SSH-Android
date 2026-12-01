@@ -58,9 +58,7 @@ object VaultSyncOps {
         mode: SyncImportMode
     ): Pair<VaultData, SyncImportSummary> {
         if (bundle.schemaVersion != SUPPORTED_SCHEMA_VERSION) {
-            throw IllegalArgumentException(
-                "不支持的同步协议版本（schemaVersion=${bundle.schemaVersion}），仅支持版本 $SUPPORTED_SCHEMA_VERSION，请升级应用后重试"
-            )
+            throw IllegalArgumentException("版本不兼容，请将两端升级至最新版本")
         }
 
         val now = Instant.now().toString()
