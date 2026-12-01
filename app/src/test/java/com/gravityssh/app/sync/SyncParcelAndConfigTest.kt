@@ -90,10 +90,36 @@ class SyncParcelAndConfigTest {
         assertEquals(secretKey, extracted.accessKey)
         assertNull(SyncConfig.parseRelayFromPairURI("K7M9-P2XQ"))
 
-        // Friendly error mapping redacts any URI secrets
+        // Friendly error mapping redacts any URI secrets and enforces minimalist copy
         val authErr = SyncError(ErrorCode.ERR_AUTH_FAILED, rawMessage = "failed against $customUri")
         val friendly = SyncConfig.toFriendlyException(authErr)
         assertFalse(friendly.message.orEmpty().contains(secretKey))
+
+        val spoolErrMsg = SyncConfig.toFriendlyException(SyncError(ErrorCode.ERR_SPOOL_DISABLED)).message.orEmpty()
+        assertEquals("当前中继不支持离线暂存，请改用直传", spoolErrMsg)
+        assertFalse(spoolErrMsg.contains("--spool"))
+
+        val cryptoErrMsg = SyncConfig.toFriendlyException(SyncError(ErrorCode.ERR_CRYPTO_DECRYPT_FAILED)).message.orEmpty()
+        assertEquals("数据校验失败，已拒绝导入", cryptoErrMsg)
+
+        val verErrMsg = SyncConfig.toFriendlyException(SyncError(ErrorCode.ERR_UNSUPPORTED_VERSION)).message.orEmpty()
+        assertEquals("版本不兼容，请将两端升级至最新版本", verErrMsg)
+        assertFalse(verErrMsg.contains("协议"))
+
+        // Audit all 33 ErrorCode constants + unknown code for strict minimalist Chinese copy & secret redaction
+        val allCodes = ErrorCode::class.java.declaredFields
+            .filter { it.type == String::class.java && java.lang.reflect.Modifier.isStatic(it.modifiers) }
+            .map { it.get(null) as String } + "ERR_UNKNOWN_FUTURE_CODE"
+        assertTrue("Expected >= 33 ErrorCode constants, got ${allCodes.size}", allCodes.size >= 34)
+        for (code in allCodes) {
+            val mapped = SyncConfig.toFriendlyException(SyncError(code, rawMessage = "raw $customUri")).message.orEmpty()
+            assertTrue("Empty friendly message for $code", mapped.isNotBlank())
+            assertFalse("Leaked secret for $code", mapped.contains(secretKey))
+            assertFalse("Leaked error code for $code: $mapped", mapped.contains("ERR_"))
+            assertFalse("Leaked CLI flag for $code: $mapped", mapped.contains("--"))
+            assertFalse("Forbidden word '协议' for $code: $mapped", mapped.contains("协议"))
+            assertFalse("Forbidden crypto jargon for $code: $mapped", mapped.contains("加密签名") || mapped.contains("AEAD"))
+        }
     }
 
     @Test
