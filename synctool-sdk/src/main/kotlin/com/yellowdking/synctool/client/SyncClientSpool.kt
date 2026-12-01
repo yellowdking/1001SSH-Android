@@ -367,12 +367,6 @@ internal suspend fun SyncClient.fetchParcelInternal(
 }
 
 internal suspend fun SyncClient.ackItemInternal(st: SyncClient.InitializedState, itemId: String) {
-    val pending = pendingAckItems.remove(itemId)
-    if (pending != null) {
-        keyStore.markSeenMsgId(pending.first, pending.second, System.currentTimeMillis() / 1000L)
-    }
-    keyStore.deleteCachedManifest(itemId)
-
     try {
         transport.doControl(
             method = "POST",
@@ -386,6 +380,15 @@ internal suspend fun SyncClient.ackItemInternal(st: SyncClient.InitializedState,
             throw se
         }
     }
+
+    val pending = pendingAckItems.remove(itemId)
+    val seenInfo = pending ?: keyStore.getCachedManifest(itemId)?.let { cached ->
+        cached.manifest.msgId to cached.manifest.createdAt
+    }
+    if (seenInfo != null && seenInfo.first.isNotEmpty()) {
+        keyStore.markSeenMsgId(seenInfo.first, seenInfo.second, System.currentTimeMillis() / 1000L)
+    }
+    keyStore.deleteCachedManifest(itemId)
 }
 
 internal suspend fun SyncClient.watchInboxInternal(
