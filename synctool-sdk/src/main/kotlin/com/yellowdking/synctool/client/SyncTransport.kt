@@ -562,7 +562,7 @@ class SyncTransport(rawProfile: RelayProfile) : Closeable {
     }
 
     companion object {
-        const val CLIENT_AGENT_HEADER: String = "synctool-kotlin/0.4.1"
+        const val CLIENT_AGENT_HEADER: String = "synctool-kotlin/0.4.2"
         private const val MAX_CONTROL_RESPONSE_BYTES: Int = 4 * 1024 * 1024
         private const val SSE_READ_IDLE_TIMEOUT_SEC: Long = 60L
         private const val MIN_VALID_SERVER_TS: Long = 1_700_000_000L
