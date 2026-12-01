@@ -184,6 +184,7 @@ class SyncServiceE2ETest {
             "--listen", listen,
             "--profile", "standard",
             "--spool", spoolMode,
+            "--spool-ephemeral-wrap",
             "--tls", "selfsigned",
             "--data-dir", dataDir.absolutePath
         ).redirectErrorStream(true).start()
