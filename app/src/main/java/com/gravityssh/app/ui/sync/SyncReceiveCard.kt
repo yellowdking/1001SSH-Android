@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gravityssh.app.model.SyncFlowStage
 import com.gravityssh.app.model.SyncUiState
+import com.gravityssh.app.sync.SyncConfig
 import com.gravityssh.app.ui.AppViewModel
 import com.gravityssh.app.ui.cancelSyncFlow
 import com.gravityssh.app.ui.components.AgCard
@@ -72,7 +73,7 @@ fun SyncReceiveCard(
                 trailingIcon = {
                     IconButton(
                         onClick = {
-                            val clipText = clipboard.getText()?.text?.trim().orEmpty()
+                            val clipText = SyncConfig.normalizeSyncInput(clipboard.getText()?.text.orEmpty())
                             if (clipText.isNotEmpty()) roomOrUriInput = clipText
                         }
                     ) {
@@ -83,9 +84,11 @@ fun SyncReceiveCard(
             Spacer(Modifier.height(10.dp))
             Button(
                 onClick = {
-                    val target = roomOrUriInput.trim()
+                    val target = SyncConfig.normalizeSyncInput(roomOrUriInput)
                     if (target.isNotEmpty()) {
-                        roomOrUriInput = ""
+                        if (SyncConfig.isValidRoomCodeOrPairUri(target)) {
+                            roomOrUriInput = ""
+                        }
                         viewModel.startSyncReceive(target)
                     }
                 },
