@@ -144,6 +144,7 @@ class SyncServiceE2ETest {
 
         val goCandidates = listOf(
             File("C:/Users/me/AppData/Local/GravitySSHTools/go/bin/go.exe"),
+            File("C:/Users/me/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.0.windows-amd64/bin/go.exe"),
             File("go"),
         )
         val goExe = goCandidates.firstOrNull { it.isFile }?.absolutePath ?: "go"
