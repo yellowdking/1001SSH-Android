@@ -298,4 +298,195 @@ class SyncParcelAndConfigTest {
         val fake = repo.state.value.data.templates.first { it.name == "Fake Preset" }
         assertEquals("", fake.presetId)
     }
+
+    @Test
+    fun syncConfigNormalizesTerminalWrappedSyncUris(): Unit {
+        val secretKey = "WrapKey_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456"
+        val pin = "d5".repeat(32)
+        val wrappedRelay = "  SYNCTOOL://relay?v=1&u=https%3A%2F%2F198.51.100.30%3A54843\n&pin=$pin\r\n  #k=$secretKey\t "
+        val normalizedRelay = SyncConfig.normalizeSyncInput(wrappedRelay)
+        assertFalse(normalizedRelay.contains('\n'))
+        assertFalse(normalizedRelay.contains('\r'))
+        assertFalse(normalizedRelay.contains('\t'))
+        assertFalse(normalizedRelay.contains(' '))
+        assertTrue(SyncConfig.isValidRelayUri(wrappedRelay))
+
+        val (resolvedProfile, isCustom) = SyncConfig.resolveRelayProfile(wrappedRelay)
+        assertTrue(isCustom)
+        assertEquals("https://198.51.100.30:54843", resolvedProfile.endpoint)
+        assertEquals(secretKey, resolvedProfile.accessKey)
+        assertFalse(SyncConfig.redactUri(wrappedRelay).contains(secretKey))
+
+        val pairUri = SyncUri.formatPairUri(
+            PairOffer(
+                roomId = "K7M9P2XQ",
+                mode = 1,
+                purpose = "oneshot",
+                endpoint = "https://198.51.100.30:54843",
+                spkiPins = listOf(pin),
+                oobSecret = ByteArray(16) { 0x44 },
+                accessKey = secretKey
+            )
+        )
+        val wrappedPair = pairUri.chunked(48).joinToString("\r\n ")
+        assertTrue(SyncConfig.isValidPairUri(wrappedPair))
+        assertTrue(SyncConfig.isValidRoomCodeOrPairUri(wrappedPair))
+        assertNotNull(SyncConfig.parseRelayFromPairURI(wrappedPair))
+
+        // Plain room codes with spaces keep standard trim semantics
+        assertTrue(SyncConfig.isValidRoomCodeOrPairUri("  k7m9-p2xq  "))
+        assertFalse(SyncConfig.isValidRoomCodeOrPairUri("bad-room"))
+    }
+
+    @Test
+    fun syncMergeHardenedKeyDoesNotResurrectPasswordSkipsKeylessKeysAndRemapsOverwrite(): Unit {
+        val repo = VaultRepository(File(tempFolder.root, "merge-v042.gsv"), VaultCrypto(InMemoryMasterKeyProvider()))
+        repo.open()
+        val localKeyPem = "-----BEGIN OPENSSH PRIVATE KEY-----\nLOCAL_SECRET_KEY\n-----END OPENSSH PRIVATE KEY-----"
+        repo.saveSshKey(
+            SSHKeyRecord(
+                id = "k-local",
+                name = "Local Ed25519",
+                keyType = "ssh-ed25519",
+                fingerprint = "SHA256:localfp",
+                publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILocal local@host",
+                privateKeyPem = localKeyPem,
+                passphrase = "local-passphrase"
+            )
+        )
+        repo.saveServer(
+            ServerConfig(
+                id = "s-hardened",
+                name = "Hardened",
+                host = "10.10.0.5",
+                port = 22,
+                username = "ubuntu",
+                authType = AuthType.PASSWORD,
+                password = "stale-plaintext-password",
+                jumpHost = JumpHostConfig(
+                    mode = JumpMode.CUSTOM,
+                    host = "bastion.example.com",
+                    port = 22,
+                    username = "jump",
+                    authType = AuthType.PASSWORD,
+                    password = "stale-jump-password"
+                )
+            )
+        )
+
+        val mergeBundle = SyncBundle(
+            schemaVersion = 1,
+            sshKeys = listOf(
+                // Metadata-only match -> must keep local privateKeyPem & passphrase
+                SSHKeyRecord(
+                    id = "k-remote-alias",
+                    name = "Renamed Ed25519",
+                    fingerprint = "SHA256:localfp",
+                    publicKey = "ssh-ed25519 TAMPERED",
+                    privateKeyPem = ""
+                ),
+                // Brand new keyless record -> must be skipped
+                SSHKeyRecord(
+                    id = "k-keyless-new",
+                    name = "Keyless New",
+                    fingerprint = "SHA256:nonexistent",
+                    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINew",
+                    privateKeyPem = ""
+                )
+            ),
+            servers = listOf(
+                ServerConfig(
+                    id = "s-hardened",
+                    name = "Hardened",
+                    host = "10.10.0.5",
+                    port = 22,
+                    username = "ubuntu",
+                    authType = AuthType.KEY,
+                    password = "",
+                    sshKeyId = "k-remote-alias",
+                    jumpHost = JumpHostConfig(
+                        mode = JumpMode.CUSTOM,
+                        host = "bastion.example.com",
+                        port = 22,
+                        username = "jump",
+                        authType = AuthType.KEY,
+                        password = "",
+                        sshKeyId = "k-remote-alias"
+                    )
+                ),
+                ServerConfig(
+                    id = "s-missing-jump",
+                    name = "MissingJump",
+                    host = "10.10.0.6",
+                    jumpHost = JumpHostConfig(mode = JumpMode.SERVER, serverId = "does-not-exist")
+                )
+            ),
+            templates = listOf(
+                BuiltinTemplate(id = "custom-forged", presetId = "tpl-bbr", name = "Forged BBR", command = "echo forged")
+            )
+        )
+
+        repo.importSyncBundle(mergeBundle, SyncImportMode.MERGE)
+        val mergedData = repo.state.value.data
+        assertEquals(1, mergedData.sshKeys.size)
+        assertEquals("k-local", mergedData.sshKeys.single().id)
+        assertEquals(localKeyPem, mergedData.sshKeys.single().privateKeyPem)
+        assertEquals("local-passphrase", mergedData.sshKeys.single().passphrase)
+        assertEquals("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILocal local@host", mergedData.sshKeys.single().publicKey)
+
+        val hardened = mergedData.servers.first { it.id == "s-hardened" }
+        assertEquals("", hardened.password)
+        assertEquals("", hardened.jumpHost.password)
+        assertEquals("k-local", hardened.sshKeyId)
+        assertEquals("k-local", hardened.jumpHost.sshKeyId)
+
+        val missingJump = mergedData.servers.first { it.id == "s-missing-jump" }
+        assertEquals(JumpMode.NONE, missingJump.jumpHost.mode)
+        assertEquals("", missingJump.jumpHost.serverId)
+
+        val forgedTpl = mergedData.templates.first { it.name == "Forged BBR" }
+        assertEquals("", forgedTpl.presetId)
+
+        // OVERWRITE mode: deduplicates keys by fingerprint, remaps sshKeyId, clears dangling sshKeyId, skips keyless
+        val overwriteBundle = SyncBundle(
+            schemaVersion = 1,
+            sshKeys = listOf(
+                SSHKeyRecord(id = "k1", name = "K1", fingerprint = "SHA256:dup", privateKeyPem = localKeyPem),
+                SSHKeyRecord(id = "k2", name = "K2-dup", fingerprint = "SHA256:dup", privateKeyPem = localKeyPem),
+                SSHKeyRecord(id = "k-keyless", name = "Keyless", fingerprint = "SHA256:kl", privateKeyPem = "")
+            ),
+            servers = listOf(
+                ServerConfig(
+                    id = "s-1",
+                    name = "S1",
+                    host = "10.20.0.1",
+                    authType = AuthType.KEY,
+                    sshKeyId = "k2",
+                    jumpHost = JumpHostConfig(mode = JumpMode.SERVER, serverId = "s-missing")
+                ),
+                ServerConfig(
+                    id = "s-2",
+                    name = "S2",
+                    host = "10.20.0.2",
+                    authType = AuthType.KEY,
+                    sshKeyId = "k-keyless"
+                )
+            )
+        )
+
+        repo.importSyncBundle(overwriteBundle, SyncImportMode.OVERWRITE)
+        val owData = repo.state.value.data
+        assertEquals(1, owData.sshKeys.size)
+        assertEquals("k1", owData.sshKeys.single().id)
+
+        val s1 = owData.servers.first { it.id == "s-1" }
+        assertEquals("k1", s1.sshKeyId)
+        assertEquals(AuthType.KEY, s1.authType)
+        assertEquals(JumpMode.NONE, s1.jumpHost.mode)
+        assertEquals("", s1.jumpHost.serverId)
+
+        val s2 = owData.servers.first { it.id == "s-2" }
+        assertEquals("", s2.sshKeyId)
+        assertEquals(AuthType.PASSWORD, s2.authType)
+    }
 }
