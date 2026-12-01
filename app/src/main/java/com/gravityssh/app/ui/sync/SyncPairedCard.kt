@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import com.gravityssh.app.model.SyncFlowStage
 import com.gravityssh.app.model.SyncPairedDeviceUi
 import com.gravityssh.app.model.SyncUiState
+import com.gravityssh.app.sync.SyncConfig
 import com.gravityssh.app.ui.AppViewModel
 import com.gravityssh.app.ui.acceptSyncDeviceBind
 import com.gravityssh.app.ui.applySyncInboxItem
@@ -290,6 +291,7 @@ private fun BindNewDevicePanel(
     onOpenScanner: () -> Unit,
     onAcceptCode: (String) -> Unit
 ) {
+    val clipboard = LocalClipboardManager.current
     var offerMode by remember { mutableIntStateOf(1) }
     var includeRelay by remember(isCustomRelay) { mutableStateOf(isCustomRelay) }
     // Stored in remember (NEVER rememberSaveable) in case user pastes a synctool://pair URI containing #s=
@@ -336,7 +338,17 @@ private fun BindNewDevicePanel(
             onValueChange = { joinInput = it },
             label = "8 位房间码",
             placeholder = "XXXX-XXXX",
-            mono = true
+            mono = true,
+            trailingIcon = {
+                IconButton(
+                    onClick = {
+                        val clipText = SyncConfig.normalizeSyncInput(clipboard.getText()?.text.orEmpty())
+                        if (clipText.isNotEmpty()) joinInput = clipText
+                    }
+                ) {
+                    Icon(AgIcons.ContentPaste, contentDescription = "粘贴", tint = AgMuted, modifier = Modifier.size(18.dp))
+                }
+            }
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
@@ -352,9 +364,11 @@ private fun BindNewDevicePanel(
             }
             Button(
                 onClick = {
-                    val clean = joinInput.trim()
+                    val clean = SyncConfig.normalizeSyncInput(joinInput)
                     if (clean.isNotEmpty()) {
-                        joinInput = ""
+                        if (SyncConfig.isValidRoomCodeOrPairUri(clean)) {
+                            joinInput = ""
+                        }
                         onAcceptCode(clean)
                     }
                 },
