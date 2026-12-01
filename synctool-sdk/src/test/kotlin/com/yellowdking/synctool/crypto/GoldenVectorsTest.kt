@@ -820,7 +820,7 @@ class GoldenVectorsTest {
 
     @Test
     fun testRelayCapsSpoolEphemeralWrapAndClientAgentV041(): Unit {
-        assertEquals("synctool-kotlin/0.4.1", SyncTransport.CLIENT_AGENT_HEADER)
+        assertEquals("synctool-kotlin/0.4.2", SyncTransport.CLIENT_AGENT_HEADER)
 
         val v041CapsJson = """
             {
