@@ -1,5 +1,7 @@
 package com.yellowdking.synctool.crypto
 
+import com.yellowdking.synctool.client.RelayCaps
+import com.yellowdking.synctool.client.SyncTransport
 import com.yellowdking.synctool.client.decryptChunkBufferInto
 import com.yellowdking.synctool.envelope.CachedManifestEntry
 import com.yellowdking.synctool.envelope.ErrorCode
@@ -814,5 +816,70 @@ class GoldenVectorsTest {
         assertNull(ks.getCachedManifest("itm_test"))
         dk.zero()
         Unit
+    }
+
+    @Test
+    fun testRelayCapsSpoolEphemeralWrapAndClientAgentV041(): Unit {
+        assertEquals("synctool-kotlin/0.4.1", SyncTransport.CLIENT_AGENT_HEADER)
+
+        val v041CapsJson = """
+            {
+              "cert_expires_at": 1858918926,
+              "cert_rotate_recommended": false,
+              "crypto_block_bytes": 65552,
+              "crypto_plaintext_block_bytes": 65536,
+              "features": [
+                "pipe_v1",
+                "sse_events",
+                "long_poll",
+                "clock_skew_sync",
+                "mailbox_rebind_merge",
+                "spool_v1",
+                "spool_ephemeral_wrap"
+              ],
+              "max_proto_v": 1,
+              "min_proto_v": 1,
+              "profile": "standard",
+              "proto_v": 1,
+              "server_ts": 1796123354,
+              "server_version": "v0.4.1",
+              "spool": {
+                "backend": "disk",
+                "default_ttl_sec": 86400,
+                "enabled": true,
+                "max_deposit_tokens_per_mailbox": 16,
+                "max_downloads_per_chunk": 5,
+                "max_item_bytes": 104857600,
+                "max_items_per_mailbox": 64,
+                "max_mailbox_bytes": 268435456,
+                "max_manifest_downloads": 16,
+                "max_total_bytes": 536870912,
+                "max_ttl_sec": 259200,
+                "uncommitted_ttl_sec": 1800
+              },
+              "spool_ephemeral_wrap": true,
+              "streaming": {
+                "blocks_per_chunk": 16,
+                "enabled": true,
+                "max_parallel_chunks": 3,
+                "max_transport_chunk_bytes": 1048832,
+                "recommended_parallel_chunks": 1,
+                "rendezvous_timeout_sec": 30,
+                "room_ttl_max_sec": 600
+              }
+            }
+        """.trimIndent()
+
+        val parsedV041 = ManifestCodec.json.decodeFromString(RelayCaps.serializer(), v041CapsJson)
+        assertEquals("v0.4.1", parsedV041.serverVersion)
+        assertTrue(parsedV041.spoolEphemeralWrap)
+        assertTrue(parsedV041.features.contains("spool_ephemeral_wrap"))
+        assertTrue(parsedV041.spool.enabled)
+        assertEquals("disk", parsedV041.spool.backend)
+
+        // Legacy relay omitting spool_ephemeral_wrap defaults to false cleanly
+        val legacyCapsJson = """{"proto_v":1,"server_version":"v0.4.0","profile":"standard"}"""
+        val parsedLegacy = ManifestCodec.json.decodeFromString(RelayCaps.serializer(), legacyCapsJson)
+        assertFalse(parsedLegacy.spoolEphemeralWrap)
     }
 }
