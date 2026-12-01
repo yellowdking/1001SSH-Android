@@ -105,6 +105,7 @@ data class RelayCaps(
     @SerialName("crypto_block_bytes") val cryptoBlockBytes: Int = 65552,
     val streaming: StreamingCaps = StreamingCaps(),
     val spool: SpoolCaps = SpoolCaps(),
+    @SerialName("spool_ephemeral_wrap") val spoolEphemeralWrap: Boolean = false,
 )
 
 @Serializable
