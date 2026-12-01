@@ -68,9 +68,12 @@ object VaultSyncOps {
         val cleanTemplates = sanitizeTemplates(bundle.templates)
 
         if (mode == SyncImportMode.OVERWRITE) {
-            val overwriteKeys = deduplicateKeys(cleanKeys.map { it.second })
-            val overwriteServers = deduplicateServers(cleanServers.map { it.second }).toMutableList()
-            breakJumpCycles(overwriteServers, targetIds = null)
+            val (overwriteKeys, overwriteKeyMap, validKeyIds) = sanitizeOverwriteKeysWithMap(cleanKeys)
+            val overwriteServers = sanitizeOverwriteServersWithMaps(
+                rawServers = cleanServers,
+                keyMap = overwriteKeyMap,
+                validKeyIds = validKeyIds
+            )
             val next = current.copy(
                 servers = overwriteServers,
                 sshKeys = overwriteKeys,
@@ -97,6 +100,7 @@ object VaultSyncOps {
         var keysAdded = 0
         var keysUpdated = 0
         for ((origId, inc) in cleanKeys) {
+            val hasPem = inc.privateKeyPem.isNotBlank()
             val idx = outKeys.indexOfFirst { cur ->
                 (origId.isNotBlank() && cur.id == origId) ||
                     (inc.fingerprint.isNotBlank() && cur.fingerprint.equals(inc.fingerprint, ignoreCase = true))
@@ -104,19 +108,37 @@ object VaultSyncOps {
             if (idx >= 0) {
                 val cur = outKeys[idx]
                 val finalId = cur.id.ifBlank { inc.id }
-                if (origId.isNotBlank() && origId != finalId) keyIdMap[origId] = finalId
+                if (origId.isNotBlank()) keyIdMap[origId] = finalId
                 if (inc.id != finalId) keyIdMap[inc.id] = finalId
-                outKeys[idx] = inc.copy(
-                    id = finalId,
-                    publicKey = inc.publicKey.ifBlank { cur.publicKey },
-                    fingerprint = inc.fingerprint.ifBlank { cur.fingerprint },
-                    privateKeyPem = inc.privateKeyPem.ifBlank { cur.privateKeyPem },
-                    passphrase = inc.passphrase.ifEmpty { cur.passphrase },
-                    createdAt = cur.createdAt.ifBlank { inc.createdAt }
-                )
+                outKeys[idx] = if (!hasPem) {
+                    val keepLocalMaterial = cur.privateKeyPem.isNotBlank()
+                    inc.copy(
+                        id = finalId,
+                        name = inc.name.ifBlank { cur.name }.ifBlank { "SSH Key" },
+                        keyType = if (keepLocalMaterial && cur.keyType.isNotBlank()) cur.keyType else inc.keyType.ifBlank { cur.keyType },
+                        fingerprint = if (keepLocalMaterial && cur.fingerprint.isNotBlank()) cur.fingerprint else inc.fingerprint.ifBlank { cur.fingerprint },
+                        publicKey = if (keepLocalMaterial && cur.publicKey.isNotBlank()) cur.publicKey else inc.publicKey.ifBlank { cur.publicKey },
+                        privateKeyPem = cur.privateKeyPem,
+                        passphrase = cur.passphrase,
+                        createdAt = cur.createdAt.ifBlank { inc.createdAt }
+                    )
+                } else {
+                    inc.copy(
+                        id = finalId,
+                        name = inc.name.ifBlank { cur.name }.ifBlank { "SSH Key" },
+                        publicKey = inc.publicKey.ifBlank { cur.publicKey },
+                        fingerprint = inc.fingerprint.ifBlank { cur.fingerprint },
+                        createdAt = cur.createdAt.ifBlank { cur.createdAt }
+                    )
+                }
                 keysUpdated++
             } else {
-                outKeys.add(inc)
+                if (!hasPem) {
+                    // Do not insert blank or private-key-less records as brand new vault SSH keys.
+                    continue
+                }
+                if (origId.isNotBlank()) keyIdMap[origId] = inc.id
+                outKeys.add(inc.copy(name = inc.name.ifBlank { "SSH Key" }))
                 keysAdded++
             }
         }
@@ -145,14 +167,17 @@ object VaultSyncOps {
                 if (origId.isNotBlank() && origId != finalId) serverIdMap[origId] = finalId
                 if (inc.id != finalId) serverIdMap[inc.id] = finalId
                 val sameProxy = inc.proxy.type != ProxyType.NONE &&
+                    inc.proxy.host.trim().isNotEmpty() &&
                     cur.proxy.type.equals(inc.proxy.type, ignoreCase = true) &&
                     cur.proxy.host.trim().equals(inc.proxy.host.trim(), ignoreCase = true) &&
                     cur.proxy.port == inc.proxy.port &&
                     cur.proxy.username.trim() == inc.proxy.username.trim()
+                val curJumpPort = if (cur.jumpHost.port <= 0 || cur.jumpHost.port > 65535) 22 else cur.jumpHost.port
                 val sameCustomJump = inc.jumpHost.mode == JumpMode.CUSTOM &&
+                    inc.jumpHost.host.trim().isNotEmpty() &&
                     cur.jumpHost.mode.equals(JumpMode.CUSTOM, ignoreCase = true) &&
                     cur.jumpHost.host.trim().equals(inc.jumpHost.host.trim(), ignoreCase = true) &&
-                    cur.jumpHost.port == inc.jumpHost.port &&
+                    curJumpPort == inc.jumpHost.port &&
                     cur.jumpHost.username.trim() == inc.jumpHost.username.trim()
                 val sameMainEndpoint = cur.host.trim().equals(inc.host.trim(), ignoreCase = true) &&
                     cur.port == inc.port &&
@@ -169,13 +194,13 @@ object VaultSyncOps {
                 }
                 outServers[idx] = inc.copy(
                     id = finalId,
-                    password = if (sameMainEndpoint) inc.password.ifEmpty { cur.password } else inc.password,
+                    password = if (sameMainEndpoint && inc.authType != AuthType.KEY) inc.password.ifEmpty { cur.password } else inc.password,
                     sshKeyId = mergedSshKeyId,
                     proxy = inc.proxy.copy(
                         password = if (sameProxy) inc.proxy.password.ifEmpty { cur.proxy.password } else inc.proxy.password
                     ),
                     jumpHost = inc.jumpHost.copy(
-                        password = if (sameCustomJump) inc.jumpHost.password.ifEmpty { cur.jumpHost.password } else inc.jumpHost.password,
+                        password = if (sameCustomJump && inc.jumpHost.authType != AuthType.KEY) inc.jumpHost.password.ifEmpty { cur.jumpHost.password } else inc.jumpHost.password,
                         sshKeyId = mergedJumpKeyId
                     ),
                     createdAt = cur.createdAt.ifBlank { inc.createdAt },
@@ -228,6 +253,7 @@ object VaultSyncOps {
         }
 
         // 4. Merge templates (custom templates can never match or overwrite built-in presets)
+        val validPresets = validPresetIds
         val outTemplates = current.templates.toMutableList()
         var templatesAdded = 0
         var templatesUpdated = 0
@@ -235,33 +261,43 @@ object VaultSyncOps {
             var idx = -1
             if (inc.presetId.isNotBlank()) {
                 idx = outTemplates.indexOfFirst { cur ->
-                    cur.presetId == inc.presetId || cur.id == inc.presetId
+                    cur.presetId == inc.presetId || (cur.presetId.isBlank() && cur.id == inc.presetId)
                 }
             } else {
                 idx = outTemplates.indexOfFirst { cur ->
-                    cur.presetId.isBlank() && cur.id == inc.id
+                    cur.presetId.isBlank() && cur.id !in validPresets && cur.id == inc.id
                 }
                 if (idx < 0) {
                     val incName = inc.name.trim()
                     idx = outTemplates.indexOfFirst { cur ->
-                        cur.presetId.isBlank() && cur.name.trim() == incName
+                        cur.presetId.isBlank() && cur.id !in validPresets && cur.name.trim() == incName
                     }
                 }
             }
             if (idx >= 0) {
                 val cur = outTemplates[idx]
+                val resolvedPresetId = when {
+                    cur.presetId.isNotBlank() -> cur.presetId
+                    inc.presetId.isNotBlank() && inc.presetId in validPresets && cur.id == inc.presetId -> cur.id
+                    else -> ""
+                }
                 outTemplates[idx] = inc.copy(
                     id = cur.id.ifBlank { inc.id },
-                    presetId = cur.presetId.ifBlank { inc.presetId }
+                    presetId = resolvedPresetId
                 )
                 templatesUpdated++
             } else {
-                val safeInc = if (outTemplates.any { it.id == inc.id }) {
-                    inc.copy(id = UUID.randomUUID().toString())
+                val checkedPresetId = if (inc.presetId.isNotBlank() && inc.presetId in validPresets && inc.id == inc.presetId) {
+                    inc.presetId
                 } else {
-                    inc
+                    ""
                 }
-                outTemplates.add(safeInc)
+                val safeId = if (checkedPresetId.isEmpty() && (inc.id in validPresets || outTemplates.any { it.id == inc.id })) {
+                    UUID.randomUUID().toString()
+                } else {
+                    inc.id
+                }
+                outTemplates.add(inc.copy(id = safeId, presetId = checkedPresetId))
                 templatesAdded++
             }
         }
@@ -297,7 +333,7 @@ object VaultSyncOps {
         val id = origId.ifBlank { UUID.randomUUID().toString() }
         val clean = raw.copy(
             id = id,
-            name = raw.name.trim().ifBlank { "SSH Key" },
+            name = raw.name.trim(),
             keyType = raw.keyType.trim().ifBlank { "ed25519" },
             fingerprint = fingerprint,
             publicKey = publicKey,
@@ -381,18 +417,92 @@ object VaultSyncOps {
         return origId to clean
     }
 
-    private fun deduplicateKeys(keys: List<SSHKeyRecord>): List<SSHKeyRecord> {
-        val seen = HashSet<String>(keys.size)
-        return keys.map { k ->
-            if (seen.add(k.id)) k else k.copy(id = UUID.randomUUID().toString())
+    private fun sanitizeOverwriteKeysWithMap(
+        rawKeys: List<Pair<String, SSHKeyRecord>>
+    ): Triple<List<SSHKeyRecord>, Map<String, String>, Set<String>> {
+        val seenIds = HashSet<String>(rawKeys.size)
+        val byFingerprint = HashMap<String, String>(rawKeys.size)
+        val keyMap = HashMap<String, String>(rawKeys.size)
+        val validKeyIds = HashSet<String>(rawKeys.size)
+        val out = ArrayList<SSHKeyRecord>(rawKeys.size)
+        for ((origId, k) in rawKeys) {
+            if (k.privateKeyPem.isBlank()) continue
+            val fpKey = k.fingerprint.trim().lowercase()
+            if (fpKey.isNotEmpty()) {
+                val existingId = byFingerprint[fpKey]
+                if (existingId != null) {
+                    if (origId.isNotBlank() && origId !in keyMap) {
+                        keyMap[origId] = existingId
+                    }
+                    continue
+                }
+            }
+            val finalId = if (seenIds.add(k.id)) k.id else UUID.randomUUID().toString().also { seenIds.add(it) }
+            val clean = k.copy(id = finalId, name = k.name.ifBlank { "SSH Key" })
+            validKeyIds.add(finalId)
+            if (fpKey.isNotEmpty()) {
+                byFingerprint[fpKey] = finalId
+            }
+            if (origId.isNotBlank() && origId !in keyMap) {
+                keyMap[origId] = finalId
+            }
+            out.add(clean)
         }
+        return Triple(out, keyMap, validKeyIds)
     }
 
-    private fun deduplicateServers(servers: List<ServerConfig>): List<ServerConfig> {
-        val seen = HashSet<String>(servers.size)
-        return servers.map { s ->
-            if (seen.add(s.id)) s else s.copy(id = UUID.randomUUID().toString())
+    private fun sanitizeOverwriteServersWithMaps(
+        rawServers: List<Pair<String, ServerConfig>>,
+        keyMap: Map<String, String>,
+        validKeyIds: Set<String>
+    ): MutableList<ServerConfig> {
+        val seenIds = HashSet<String>(rawServers.size)
+        val srvIdMap = HashMap<String, String>(rawServers.size)
+        val out = ArrayList<ServerConfig>(rawServers.size)
+        for ((origId, rawSrv) in rawServers) {
+            val finalId = if (seenIds.add(rawSrv.id)) rawSrv.id else UUID.randomUUID().toString().also { seenIds.add(it) }
+            if (origId.isNotBlank() && origId !in srvIdMap) {
+                srvIdMap[origId] = finalId
+            }
+            var remappedKeyId = rawSrv.sshKeyId.takeIf { it.isNotBlank() }?.let { keyMap[it] ?: it }.orEmpty()
+            var authType = rawSrv.authType
+            if (remappedKeyId.isNotEmpty() && remappedKeyId !in validKeyIds) {
+                remappedKeyId = ""
+                if (authType == AuthType.KEY || authType == AuthType.BOTH) {
+                    authType = AuthType.PASSWORD
+                }
+            }
+            var remappedJumpKeyId = rawSrv.jumpHost.sshKeyId.takeIf { it.isNotBlank() }?.let { keyMap[it] ?: it }.orEmpty()
+            var jumpAuthType = rawSrv.jumpHost.authType
+            if (remappedJumpKeyId.isNotEmpty() && remappedJumpKeyId !in validKeyIds) {
+                remappedJumpKeyId = ""
+                if (jumpAuthType == AuthType.KEY || jumpAuthType == AuthType.BOTH) {
+                    jumpAuthType = AuthType.PASSWORD
+                }
+            }
+            out.add(
+                rawSrv.copy(
+                    id = finalId,
+                    authType = authType,
+                    sshKeyId = remappedKeyId,
+                    jumpHost = rawSrv.jumpHost.copy(
+                        authType = jumpAuthType,
+                        sshKeyId = remappedJumpKeyId
+                    )
+                )
+            )
         }
+        for (i in out.indices) {
+            val srv = out[i]
+            if (srv.jumpHost.mode == JumpMode.SERVER) {
+                val mappedJumpId = srvIdMap[srv.jumpHost.serverId] ?: srv.jumpHost.serverId
+                if (mappedJumpId != srv.jumpHost.serverId) {
+                    out[i] = srv.copy(jumpHost = srv.jumpHost.copy(serverId = mappedJumpId))
+                }
+            }
+        }
+        breakJumpCycles(out, targetIds = null)
+        return out
     }
 
     internal fun hasJumpCycle(servers: List<ServerConfig>, selfId: String, jumpServerId: String): Boolean {
@@ -413,12 +523,13 @@ object VaultSyncOps {
     }
 
     private fun breakJumpCycles(servers: MutableList<ServerConfig>, targetIds: Set<String>?) {
+        val existingServerIds = servers.mapNotNull { it.id.takeIf { id -> id.isNotBlank() } }.toSet()
         for (i in servers.indices) {
             val srv = servers[i]
             if (targetIds != null && srv.id !in targetIds) continue
             if (srv.jumpHost.mode != JumpMode.SERVER) continue
             val jumpId = srv.jumpHost.serverId.trim()
-            if (jumpId.isEmpty() || jumpId == srv.id || hasJumpCycle(servers, srv.id, jumpId)) {
+            if (jumpId.isEmpty() || jumpId == srv.id || jumpId !in existingServerIds || hasJumpCycle(servers, srv.id, jumpId)) {
                 servers[i] = srv.copy(
                     jumpHost = srv.jumpHost.copy(mode = JumpMode.NONE, serverId = "")
                 )
@@ -451,6 +562,7 @@ object VaultSyncOps {
             val clean = sanitizeTemplate(raw) ?: continue
             val effectivePresetId = if (clean.presetId.isNotEmpty() &&
                 clean.presetId in validPresets &&
+                (clean.id.isEmpty() || clean.id == clean.presetId) &&
                 seenPresets.add(clean.presetId)
             ) {
                 clean.presetId
@@ -459,7 +571,7 @@ object VaultSyncOps {
             }
             val effectiveId = if (effectivePresetId.isNotEmpty()) {
                 effectivePresetId
-            } else if (clean.id in validPresets || clean.id in seenIds) {
+            } else if (clean.id.isEmpty() || clean.id in validPresets || clean.id in seenIds) {
                 UUID.randomUUID().toString()
             } else {
                 clean.id
@@ -475,7 +587,7 @@ object VaultSyncOps {
         val command = raw.command.trim()
         if (command.isBlank()) return null
         return raw.copy(
-            id = raw.id.trim().ifBlank { UUID.randomUUID().toString() },
+            id = raw.id.trim(),
             presetId = raw.presetId.trim(),
             name = name.ifBlank { command.take(24) },
             category = raw.category.trim().ifBlank { "自定义" },
