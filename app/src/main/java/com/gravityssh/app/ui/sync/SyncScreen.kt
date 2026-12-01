@@ -26,6 +26,7 @@ import com.gravityssh.app.ui.applySyncPendingPreview
 import com.gravityssh.app.ui.cancelSyncFlow
 import com.gravityssh.app.ui.clearLastSyncSummary
 import com.gravityssh.app.ui.clearSyncPendingPreview
+import com.gravityssh.app.ui.clearTransientSyncBanners
 import com.gravityssh.app.ui.components.AgBadge
 import com.gravityssh.app.ui.components.AgStatusBanner
 import com.gravityssh.app.ui.refreshSyncOverview
@@ -47,10 +48,6 @@ fun SyncScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     val selectedTab = userTabChoice ?: if (state.pairedDevices.isNotEmpty() || state.inboxItems.isNotEmpty()) 0 else 1
 
     DisposableEffect(lifecycleOwner, viewModel, context) {
-        viewModel.refreshSyncOverview()
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            viewModel.startSyncInboxWatch()
-        }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
@@ -75,7 +72,10 @@ fun SyncScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                     curStage == SyncFlowStage.AWAITING_SAS_CONFIRM
                 ) {
                     viewModel.cancelSyncFlow()
+                } else {
+                    viewModel.clearTransientSyncBanners()
                 }
+                viewModel.clearLastSyncSummary()
             }
         }
     }

@@ -1,9 +1,11 @@
 package com.gravityssh.app.ui.sync
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Warning
@@ -11,7 +13,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -31,11 +36,16 @@ import com.gravityssh.app.ui.testSyncRelay
 import com.gravityssh.app.ui.theme.*
 import com.gravityssh.app.ui.updateSyncDeviceLabel
 
+private const val SELF_HOST_DOCKER_SNIPPET =
+    "docker run --rm -v synctool_data:/data bbplin/synctool:latest init --public-host <公网IP>\n" +
+        "docker run -d --name synctool-relay --restart unless-stopped -p 54843:54843 -e SYNCTOOL_SPOOL_EPHEMERAL_WRAP=true -v synctool_data:/data bbplin/synctool:latest"
+
 @Composable
 fun SyncRelayCard(
     viewModel: AppViewModel,
     state: SyncUiState
 ) {
+    val clipboard = LocalClipboardManager.current
     val relay = state.relay
     val isCustom = relay.mode == "custom"
     val safeRedactedDisplay = remember(relay) {
@@ -53,12 +63,13 @@ fun SyncRelayCard(
     var customUriInput by remember { mutableStateOf("") }
     var uriVisible by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
+    var showSelfHostGuide by remember { mutableStateOf(false) }
     var showRelayScanner by remember { mutableStateOf(false) }
     var showLabelDialog by remember { mutableStateOf(false) }
-    var localPingError by remember { mutableStateOf<String?>(null) }
-    var localPingResult by remember { mutableStateOf<SyncPingResultUi?>(null) }
+    var localPingError by remember(relay.relayId, relay.mode) { mutableStateOf<String?>(null) }
+    var localPingResult by remember(relay.relayId, relay.mode) { mutableStateOf<SyncPingResultUi?>(null) }
 
-    val effectivePing = localPingResult ?: state.pingResult
+    val effectivePing = localPingResult ?: state.pingResult.takeIf { customUriInput.isBlank() }
     val rotateWarn = relay.certRotateRecommended || (effectivePing?.certRotateRecommended == true)
 
     AgCard {
@@ -120,7 +131,7 @@ fun SyncRelayCard(
                     onClick = {
                         if (state.isPinging) return@OutlinedButton
                         localPingError = null
-                        viewModel.testSyncRelay(customUriInput) { res ->
+                        viewModel.testSyncRelay(SyncConfig.normalizeSyncInput(customUriInput)) { res ->
                             res.onSuccess { ping ->
                                 localPingResult = ping
                                 localPingError = null
@@ -186,6 +197,7 @@ fun SyncRelayCard(
                 onValueChange = {
                     customUriInput = it
                     localPingError = null
+                    localPingResult = null
                 },
                 label = "自定义中继地址",
                 placeholder = if (isCustom) safeRedactedDisplay else "synctool://relay?...",
@@ -217,7 +229,7 @@ fun SyncRelayCard(
                 }
                 Button(
                     onClick = {
-                        val raw = customUriInput.trim()
+                        val raw = SyncConfig.normalizeSyncInput(customUriInput)
                         if (raw.isEmpty()) return@Button
                         localPingError = null
                         localPingResult = null
@@ -250,6 +262,59 @@ fun SyncRelayCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("恢复默认官方中继", color = AgWarning, fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            HorizontalDivider(color = AgBorder)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showSelfHostGuide = !showSelfHostGuide }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("自建中继", style = MaterialTheme.typography.bodySmall, color = AgText)
+                Icon(
+                    imageVector = AgIcons.ChevronRight,
+                    contentDescription = if (showSelfHostGuide) "收起" else "展开",
+                    tint = AgMuted,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .rotate(if (showSelfHostGuide) 90f else 0f)
+                )
+            }
+            if (showSelfHostGuide) {
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = AgInputBg,
+                    border = BorderStroke(1.dp, AgBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = SELF_HOST_DOCKER_SNIPPET,
+                            fontFamily = MonoFontFamily,
+                            fontSize = 11.sp,
+                            color = AgText,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(SELF_HOST_DOCKER_SNIPPET))
+                        viewModel.showToast("已复制命令")
+                    },
+                    border = BorderStroke(1.dp, AgCyan),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.fillMaxWidth().height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(AgIcons.ContentCopy, contentDescription = null, tint = AgCyan, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("复制命令", color = AgCyan, fontSize = 12.sp)
                 }
             }
         }
