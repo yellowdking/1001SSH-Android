@@ -216,7 +216,7 @@ object SyncParcelCodec {
                 shortcutCount = 0,
                 templateCount = 0,
                 pairingBroken = false,
-                errorMessage = "不支持的同步包裹版本 (${m.schema})"
+                errorMessage = "版本不兼容，请将两端升级至最新版本"
             )
         }
 
