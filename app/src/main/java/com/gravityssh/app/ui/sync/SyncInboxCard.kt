@@ -73,10 +73,11 @@ internal fun SyncInboxSectionCard(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items.forEach { item ->
                     val isItemBusy = busy && pendingInboxItemId == item.itemId
+                    val hasError = item.pairingBroken || item.errorMessage.isNotBlank()
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = AgElevated,
-                        border = BorderStroke(1.dp, if (item.pairingBroken) AgDanger else AgBorderLight),
+                        border = BorderStroke(1.dp, if (hasError) AgDanger else AgBorderLight),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -91,7 +92,7 @@ internal fun SyncInboxSectionCard(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
-                                        text = item.senderLabel.ifBlank { item.senderDeviceId.take(8) },
+                                        text = item.senderLabel.ifBlank { item.senderDeviceId.take(8).ifBlank { "未知设备" } },
                                         style = MaterialTheme.typography.titleSmall,
                                         color = AgText
                                     )
@@ -106,7 +107,7 @@ internal fun SyncInboxSectionCard(
                                 )
                             }
 
-                            if (item.pairingBroken) {
+                            if (hasError) {
                                 AgStatusBanner(
                                     message = item.errorMessage.ifBlank {
                                         "配对状态已失效，请删除并重新绑定设备"

@@ -28,6 +28,7 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
+import com.gravityssh.app.sync.SyncConfig
 import com.gravityssh.app.ui.theme.AgDanger
 import com.yellowdking.synctool.envelope.SyncUri
 import java.nio.ByteBuffer
@@ -45,7 +46,7 @@ internal fun isValidGravitySshQrPayload(
     raw: String,
     kind: SyncQrKind = SyncQrKind.ANY
 ): Boolean {
-    val trimmed = raw.trim()
+    val trimmed = SyncConfig.normalizeSyncInput(raw)
     if (trimmed.isEmpty()) return false
     val validPair = {
         trimmed.startsWith("synctool://pair", ignoreCase = true) &&
