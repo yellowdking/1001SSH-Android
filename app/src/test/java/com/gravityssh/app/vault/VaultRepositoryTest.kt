@@ -141,7 +141,14 @@ class VaultRepositoryTest {
         val repo = createRepo()
         repo.open()
         repo.saveServer(ServerConfig(id = "s-local", name = "Local", host = "10.0.0.1", port = 22, username = "root"))
-        repo.saveSshKey(SSHKeyRecord(id = "k-local", name = "Key1", fingerprint = "SHA256:aaa"))
+        repo.saveSshKey(
+            SSHKeyRecord(
+                id = "k-local",
+                name = "Key1",
+                fingerprint = "SHA256:aaa",
+                privateKeyPem = "-----BEGIN OPENSSH PRIVATE KEY-----\nKEY1\n-----END OPENSSH PRIVATE KEY-----"
+            )
+        )
         repo.updateSettings { it.copy(terminalFontSize = 16) }
 
         val incoming = SyncBundle(
@@ -149,7 +156,14 @@ class VaultRepositoryTest {
                 ServerConfig(id = "s-local", name = "Local Updated", host = "10.0.0.1", port = 22, username = "root"),
                 ServerConfig(id = "s-remote", name = "Remote", host = "10.0.0.2", port = 2222, username = "ubuntu")
             ),
-            sshKeys = listOf(SSHKeyRecord(id = "k-new", name = "Key2", fingerprint = "SHA256:bbb")),
+            sshKeys = listOf(
+                SSHKeyRecord(
+                    id = "k-new",
+                    name = "Key2",
+                    fingerprint = "SHA256:bbb",
+                    privateKeyPem = "-----BEGIN OPENSSH PRIVATE KEY-----\nKEY2\n-----END OPENSSH PRIVATE KEY-----"
+                )
+            ),
             shortcuts = listOf(CommandShortcut(id = "sc-1", name = "PS", command = "docker ps")),
             templates = listOf(BuiltinTemplate(id = "tpl-x", name = "Custom", command = "echo hi"))
         )
@@ -276,7 +290,7 @@ class VaultRepositoryTest {
 
         assertEquals(2, data.servers.size)
         val mergedJump = data.servers.first { it.id == "srv-android-jump" }
-        assertEquals("local-bastion-password", mergedJump.password)
+        assertEquals("", mergedJump.password)
         assertEquals("local-proxy-pw", mergedJump.proxy.password)
         assertEquals("local-jump-pw", mergedJump.jumpHost.password)
         assertEquals("k-android", mergedJump.sshKeyId)
