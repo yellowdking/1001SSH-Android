@@ -952,6 +952,111 @@ class VaultRepositoryTest {
         assertTrue(khReloaded.verify("203.0.113.10", 22222, rsa.public))
     }
 
+    @Test
+    fun sshKeySequentialDefaultNamingImportFilenameSuggestionRenameAndSyncMerge() {
+        // 1. Sequential default naming helper (case-insensitive collisions, never GravitySSH-YYYYMMDD-HHMM)
+        assertEquals("ed25519", VaultCrudOps.defaultGeneratedKeyName("ed25519", emptyList()))
+        assertEquals("rsa4096", VaultCrudOps.defaultGeneratedKeyName("rsa", emptyList()))
+        assertEquals("rsa4096", VaultCrudOps.defaultGeneratedKeyName("rsa4096", emptyList()))
+        assertEquals("ecdsa", VaultCrudOps.defaultGeneratedKeyName("ecdsa-sha2-nistp256", emptyList()))
+
+        val existing = listOf(
+            SSHKeyRecord(id = "k1", name = "Ed25519", keyType = "ed25519"),
+            SSHKeyRecord(id = "k2", name = "ed25519-2", keyType = "ed25519"),
+            SSHKeyRecord(id = "k3", name = "RSA4096", keyType = "rsa")
+        )
+        assertEquals("ed25519-3", VaultCrudOps.defaultGeneratedKeyName("ed25519", existing))
+        assertEquals("rsa4096-2", VaultCrudOps.defaultGeneratedKeyName("rsa", existing))
+
+        // 2. Imported URI filename suggestion strips .pem / .key cleanly
+        assertEquals("id_ed25519_vps2", VaultCrudOps.suggestImportedKeyName("id_ed25519_vps2.pem"))
+        assertEquals("id_ed25519_vps2", VaultCrudOps.suggestImportedKeyName("/storage/emulated/0/Download/id_ed25519_vps2.KEY"))
+        assertEquals("id_ed25519_vps2", VaultCrudOps.suggestImportedKeyName("primary:Keys/id_ed25519_vps2"))
+        assertEquals("", VaultCrudOps.suggestImportedKeyName("   "))
+        assertEquals("", VaultCrudOps.suggestImportedKeyName(".."))
+
+        // 3. VaultRepository blank-named saves & renameSshKey persistence + validation + rollback
+        val vaultFile = File(tempFolder.root, "vault-key-rename.gsv")
+        val kp = InMemoryMasterKeyProvider()
+        val repo = createRepo(vaultFile, kp)
+        repo.open()
+
+        val gen1 = repo.saveSshKey(SSHKeyRecord(id = "k-gen-1", name = "", keyType = "ed25519", fingerprint = "SHA256:g1", privateKeyPem = "PEM1"))
+        val gen2 = repo.saveSshKey(SSHKeyRecord(id = "k-gen-2", name = "   ", keyType = "ed25519", fingerprint = "SHA256:g2", privateKeyPem = "PEM2"))
+        val genRsa1 = repo.saveSshKey(SSHKeyRecord(id = "k-rsa-1", name = "", keyType = "rsa", fingerprint = "SHA256:r1", privateKeyPem = "PEMR1"))
+        val imported = repo.saveSshKey(
+            SSHKeyRecord(
+                id = "k-imp-1",
+                name = VaultCrudOps.suggestImportedKeyName("id_ed25519_vps2.pem"),
+                keyType = "ed25519",
+                fingerprint = "SHA256:vps2",
+                publicKey = "ssh-ed25519 AAAAvps2",
+                privateKeyPem = "-----BEGIN OPENSSH PRIVATE KEY-----\nVPS2\n-----END OPENSSH PRIVATE KEY-----",
+                passphrase = "secret"
+            )
+        )
+        assertEquals("ed25519", gen1.name)
+        assertEquals("ed25519-2", gen2.name)
+        assertEquals("rsa4096", genRsa1.name)
+        assertEquals("id_ed25519_vps2", imported.name)
+
+        // Bind a server to imported key -> rename must preserve key ID & server binding
+        repo.saveServer(ServerConfig(id = "srv-vps2", name = "VPS-2", host = "198.51.100.22", authType = AuthType.KEY, sshKeyId = imported.id))
+
+        val renamed = repo.renameSshKey("k-imp-1", "  \r\nVPS-2\u0000主密钥\t ")
+        assertEquals("VPS-2主密钥", renamed.name)
+        assertEquals("k-imp-1", renamed.id)
+        assertEquals("SHA256:vps2", renamed.fingerprint)
+        assertEquals("secret", renamed.passphrase)
+        assertEquals("k-imp-1", repo.state.value.data.servers.single().sshKeyId)
+
+        // 128-codepoint cap check (including CJK characters)
+        val overlong = "密".repeat(160)
+        val capped = repo.renameSshKey("k-gen-1", overlong)
+        assertEquals(128, capped.name.length)
+        assertEquals("密".repeat(128), capped.name)
+
+        // Empty / control-char-only / missing ID validation
+        val emptyErr = runCatching { repo.renameSshKey("k-imp-1", " \u0000\r\n\t ") }.exceptionOrNull()
+        assertTrue(emptyErr is IllegalArgumentException)
+        assertEquals("密钥名称不能为空", emptyErr!!.message)
+        assertEquals("VPS-2主密钥", repo.state.value.data.sshKeys.first { it.id == "k-imp-1" }.name)
+
+        assertTrue(runCatching { repo.renameSshKey("missing-key", "NewName") }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { repo.renameSshKey("   ", "NewName") }.exceptionOrNull() is IllegalArgumentException)
+
+        // Reopen from disk verifies persistence
+        val reopened = createRepo(vaultFile, kp)
+        reopened.open()
+        assertEquals("VPS-2主密钥", reopened.state.value.data.sshKeys.first { it.id == "k-imp-1" }.name)
+
+        // Sync merge updates key Name when renamed on another platform and increments keysUpdated
+        val syncSummary = reopened.importSyncBundle(
+            SyncBundle(
+                schemaVersion = 1,
+                sourcePlatform = "macos",
+                sshKeys = listOf(
+                    SSHKeyRecord(
+                        id = "k-imp-1",
+                        name = "香港节点密钥",
+                        keyType = "ed25519",
+                        fingerprint = "SHA256:vps2",
+                        privateKeyPem = ""
+                    )
+                )
+            ),
+            SyncImportMode.MERGE
+        )
+        assertEquals(1, syncSummary.keysUpdated)
+        assertEquals("香港节点密钥", reopened.state.value.data.sshKeys.first { it.id == "k-imp-1" }.name)
+        assertTrue(reopened.state.value.data.sshKeys.first { it.id == "k-imp-1" }.privateKeyPem.contains("VPS2"))
+
+        // Locked vault rejects renameSshKey
+        assertTrue(reopened.setMasterPassword("", "lock-pw").isSuccess)
+        reopened.lockNow()
+        assertTrue(runCatching { reopened.renameSshKey("k-imp-1", "ShouldFail") }.exceptionOrNull() is SecurityException)
+    }
+
     private fun sealV1ForTest(
         keyProvider: MasterKeyProvider,
         plaintext: ByteArray,
