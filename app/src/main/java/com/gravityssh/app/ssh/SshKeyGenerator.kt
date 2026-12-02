@@ -2,6 +2,7 @@ package com.gravityssh.app.ssh
 
 import com.gravityssh.app.GravitySshApp
 import com.gravityssh.app.model.SSHKeyRecord
+import com.gravityssh.app.vault.VaultCrudOps
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.Buffer
 import net.schmizz.sshj.userauth.password.PasswordUtils
@@ -28,7 +29,7 @@ object SshKeyGenerator {
         GravitySshApp.ensureBouncyCastleRegistered()
     }
 
-    fun generateEd25519(name: String, comment: String = "gravityssh-android"): SSHKeyRecord {
+    fun generateEd25519(name: String, comment: String = ""): SSHKeyRecord {
         GravitySshApp.ensureBouncyCastleRegistered()
         val gen = Ed25519KeyPairGenerator()
         gen.init(Ed25519KeyGenerationParameters(SecureRandom()))
@@ -38,21 +39,22 @@ object SshKeyGenerator {
         val privBytes = OpenSSHPrivateKeyUtil.encodePrivateKey(pair.private)
         val pem = toPem("OPENSSH PRIVATE KEY", privBytes)
         val pubB64 = Base64.getEncoder().encodeToString(pubBlob)
-        val suffix = if (comment.isNotBlank()) " ${comment.trim()}" else ""
+        val cleanComment = comment.trim()
+        val suffix = if (cleanComment.isNotEmpty()) " $cleanComment" else ""
 
         return SSHKeyRecord(
             id = UUID.randomUUID().toString(),
-            name = name.trim().ifBlank { "Ed25519 Key" },
+            name = VaultCrudOps.sanitizeSshKeyName(name).ifEmpty { "ed25519" },
             keyType = "ed25519",
             fingerprint = sha256Fingerprint(pubBlob),
             publicKey = "ssh-ed25519 $pubB64$suffix",
             privateKeyPem = pem,
-            comment = comment.trim(),
+            comment = cleanComment,
             createdAt = Instant.now().toString()
         )
     }
 
-    fun generateRsa4096(name: String, comment: String = "gravityssh-android"): SSHKeyRecord {
+    fun generateRsa4096(name: String, comment: String = ""): SSHKeyRecord {
         GravitySshApp.ensureBouncyCastleRegistered()
         val gen = RSAKeyPairGenerator()
         gen.init(RSAKeyGenerationParameters(BigInteger.valueOf(0x10001), SecureRandom(), 4096, 80))
@@ -62,16 +64,17 @@ object SshKeyGenerator {
         val privBytes = OpenSSHPrivateKeyUtil.encodePrivateKey(pair.private)
         val pem = toPem("OPENSSH PRIVATE KEY", privBytes)
         val pubB64 = Base64.getEncoder().encodeToString(pubBlob)
-        val suffix = if (comment.isNotBlank()) " ${comment.trim()}" else ""
+        val cleanComment = comment.trim()
+        val suffix = if (cleanComment.isNotEmpty()) " $cleanComment" else ""
 
         return SSHKeyRecord(
             id = UUID.randomUUID().toString(),
-            name = name.trim().ifBlank { "RSA-4096 Key" },
+            name = VaultCrudOps.sanitizeSshKeyName(name).ifEmpty { "rsa4096" },
             keyType = "rsa",
             fingerprint = sha256Fingerprint(pubBlob),
             publicKey = "ssh-rsa $pubB64$suffix",
             privateKeyPem = pem,
-            comment = comment.trim(),
+            comment = cleanComment,
             createdAt = Instant.now().toString()
         )
     }
@@ -96,17 +99,21 @@ object SshKeyGenerator {
             ?.takeIf { it.isNotBlank() }
             ?: sshAlgoName(pubKey.algorithm)
         val pubB64 = Base64.getEncoder().encodeToString(pubBlob)
-        val suffix = if (comment.isNotBlank()) " ${comment.trim()}" else ""
+        val cleanComment = comment.trim()
+        val suffix = if (cleanComment.isNotEmpty()) " $cleanComment" else ""
+        val normType = normalizeKeyType(algoName)
 
         return SSHKeyRecord(
             id = UUID.randomUUID().toString(),
-            name = name.trim().ifBlank { "Imported Key" },
-            keyType = normalizeKeyType(algoName),
+            name = VaultCrudOps.sanitizeSshKeyName(name).ifEmpty {
+                VaultCrudOps.defaultGeneratedKeyName(normType, emptyList())
+            },
+            keyType = normType,
             fingerprint = sha256Fingerprint(pubBlob),
             publicKey = "$algoName $pubB64$suffix",
             privateKeyPem = trimmedPem,
             passphrase = passphrase,
-            comment = comment.trim(),
+            comment = cleanComment,
             createdAt = Instant.now().toString()
         )
     }

@@ -87,6 +87,15 @@ rm -rf -- "/etc/ssh/.gravityssh-bak.${'$'}{TOKEN}" 2>/dev/null || true
     fun buildInstallAuthorizedKeyCommand(cleanPubKey: String): String =
         "env LC_ALL=C sh -c ${SshPathUtils.shellQuote(INSTALL_AUTHORIZED_KEY_SCRIPT)} _ ${SshPathUtils.shellQuote(cleanPubKey)}"
 
+    fun buildPruneAuthorizedKeysCommand(cleanPubKey: String, token: String): String =
+        "env LC_ALL=C sh -c ${SshPathUtils.shellQuote(PRUNE_AUTHORIZED_KEYS_SCRIPT)} _ ${SshPathUtils.shellQuote(cleanPubKey)} ${SshPathUtils.shellQuote(token)}"
+
+    fun buildRestoreAuthorizedKeysCommand(token: String): String =
+        "env LC_ALL=C sh -c ${SshPathUtils.shellQuote(RESTORE_AUTHORIZED_KEYS_SCRIPT)} _ ${SshPathUtils.shellQuote(token)}"
+
+    fun buildCleanupAuthorizedKeysBackupCommand(token: String): String =
+        "env LC_ALL=C sh -c ${SshPathUtils.shellQuote(CLEANUP_AUTHORIZED_KEYS_BACKUP_SCRIPT)} _ ${SshPathUtils.shellQuote(token)}"
+
     fun buildRootWrapperCommand(
         rootScript: String,
         token: String,
@@ -167,6 +176,109 @@ fi
 printf '%s\n' "${'$'}pub" >> "${'$'}tmp" || exit 1
 chmod 600 -- "${'$'}tmp" && mv -f -- "${'$'}tmp" "${'$'}ak" || exit 1
 command -v restorecon >/dev/null 2>&1 && restorecon -Rv -- "${'$'}d" >/dev/null 2>&1 || true
+    """.trimIndent()
+
+    internal val PRUNE_AUTHORIZED_KEYS_SCRIPT = """
+exec </dev/null
+umask 077
+pub="${'$'}1"
+token="${'$'}2"
+[ -n "${'$'}pub" ] || exit 1
+case "${'$'}token" in ''|*[!0-9a-fA-F]*) exit 1 ;; esac
+d=~/.ssh
+ak="${'$'}d/authorized_keys"
+ak2="${'$'}d/authorized_keys2"
+bak="${'$'}d/.authorized_keys.gssh.bak.${'$'}token"
+bak2="${'$'}d/.authorized_keys2.gssh.bak.${'$'}token"
+[ -f "${'$'}ak" ] || exit 1
+mkdir -p -- "${'$'}d" && chmod 700 -- "${'$'}d" || exit 1
+lockdir=""
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"${'$'}d/.authorized_keys.gssh.lock"
+  i=0
+  while ! flock -n 9 2>/dev/null; do
+    [ "${'$'}i" -ge 100 ] && { echo "无法获取写锁" >&2; exit 1; }
+    if sleep 0.1 2>/dev/null; then i=$((i + 1)); else i=$((i + 10)); fi
+  done
+else
+  lockdir="${'$'}d/.authorized_keys.gssh.lockdir"
+  i=0
+  while ! mkdir -- "${'$'}lockdir" 2>/dev/null; do
+    [ "${'$'}i" -ge 100 ] && { echo "无法获取写锁" >&2; exit 1; }
+    if sleep 0.1 2>/dev/null; then i=$((i + 1)); else i=$((i + 10)); fi
+  done
+fi
+tmp="${'$'}d/.authorized_keys.gssh.tmp.${'$'}${'$'}"
+trap 'rm -f -- "${'$'}tmp"; [ -n "${'$'}lockdir" ] && rmdir -- "${'$'}lockdir" 2>/dev/null || true' EXIT INT TERM HUP
+cat -- "${'$'}ak" > "${'$'}bak" && chmod 600 -- "${'$'}bak" || exit 1
+printf '%s\n' "${'$'}pub" > "${'$'}tmp" && chmod 600 -- "${'$'}tmp" || { rm -f -- "${'$'}bak"; exit 1; }
+if [ -e "${'$'}ak2" ] || [ -L "${'$'}ak2" ]; then
+  mv -f -- "${'$'}ak2" "${'$'}bak2" || { rm -f -- "${'$'}bak"; exit 1; }
+fi
+if ! mv -f -- "${'$'}tmp" "${'$'}ak"; then
+  if [ -e "${'$'}bak2" ] || [ -L "${'$'}bak2" ]; then mv -f -- "${'$'}bak2" "${'$'}ak2" 2>/dev/null || true; fi
+  cat -- "${'$'}bak" > "${'$'}ak" 2>/dev/null || true
+  chmod 600 -- "${'$'}ak" 2>/dev/null || true
+  exit 1
+fi
+chmod 600 -- "${'$'}ak" || exit 1
+command -v restorecon >/dev/null 2>&1 && restorecon -Rv -- "${'$'}d" >/dev/null 2>&1 || true
+    """.trimIndent()
+
+    internal val RESTORE_AUTHORIZED_KEYS_SCRIPT = """
+exec </dev/null
+umask 077
+token="${'$'}1"
+case "${'$'}token" in ''|*[!0-9a-fA-F]*) exit 1 ;; esac
+d=~/.ssh
+[ -d "${'$'}d" ] || exit 0
+lockdir=""
+got_lockdir=0
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"${'$'}d/.authorized_keys.gssh.lock"
+  i=0
+  while ! flock -n 9 2>/dev/null; do
+    [ "${'$'}i" -ge 50 ] && break
+    if sleep 0.1 2>/dev/null; then i=$((i + 1)); else i=$((i + 10)); fi
+  done
+else
+  lockdir="${'$'}d/.authorized_keys.gssh.lockdir"
+  i=0
+  while ! mkdir -- "${'$'}lockdir" 2>/dev/null; do
+    [ "${'$'}i" -ge 50 ] && break
+    if sleep 0.1 2>/dev/null; then i=$((i + 1)); else i=$((i + 10)); fi
+  done
+  [ "${'$'}i" -lt 50 ] && got_lockdir=1
+fi
+rb="${'$'}d/.authorized_keys.gssh.rb.${'$'}${'$'}"
+trap 'rm -f -- "${'$'}rb"; [ "${'$'}got_lockdir" = "1" ] && [ -n "${'$'}lockdir" ] && rmdir -- "${'$'}lockdir" 2>/dev/null || true' EXIT INT TERM HUP
+ak="${'$'}d/authorized_keys"
+ak2="${'$'}d/authorized_keys2"
+bak="${'$'}d/.authorized_keys.gssh.bak.${'$'}token"
+bak2="${'$'}d/.authorized_keys2.gssh.bak.${'$'}token"
+rc=0
+if [ -f "${'$'}bak" ]; then
+  if cat -- "${'$'}bak" > "${'$'}rb" && chmod 600 -- "${'$'}rb" && mv -f -- "${'$'}rb" "${'$'}ak"; then
+    rm -f -- "${'$'}bak" 2>/dev/null || true
+  else
+    rm -f -- "${'$'}rb" 2>/dev/null || true
+    mv -f -- "${'$'}bak" "${'$'}ak" && chmod 600 -- "${'$'}ak" || rc=1
+  fi
+fi
+if [ -e "${'$'}bak2" ] || [ -L "${'$'}bak2" ]; then
+  mv -f -- "${'$'}bak2" "${'$'}ak2" || rc=1
+  [ -f "${'$'}ak2" ] && [ ! -L "${'$'}ak2" ] && chmod 600 -- "${'$'}ak2" 2>/dev/null || true
+fi
+command -v restorecon >/dev/null 2>&1 && restorecon -Rv -- "${'$'}d" >/dev/null 2>&1 || true
+exit "${'$'}rc"
+    """.trimIndent()
+
+    internal val CLEANUP_AUTHORIZED_KEYS_BACKUP_SCRIPT = """
+exec </dev/null
+TOKEN="${'$'}1"
+case "${'$'}TOKEN" in ''|*[!0-9a-fA-F]*) exit 0 ;; esac
+d=~/.ssh
+rm -f -- "${'$'}d/.authorized_keys.gssh.bak.${'$'}{TOKEN}" "${'$'}d/.authorized_keys2.gssh.bak.${'$'}{TOKEN}" 2>/dev/null || true
     """.trimIndent()
 
     private val PRIVILEGE_WRAPPER_SCRIPT = """
