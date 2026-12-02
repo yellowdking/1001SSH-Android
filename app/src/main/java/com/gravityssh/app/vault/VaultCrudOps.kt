@@ -24,7 +24,62 @@ internal object VaultCrudOps {
     const val MAX_KEEPALIVE_SECONDS = 600
     const val MIN_AUTO_LOCK_MINUTES = 0
     const val MAX_AUTO_LOCK_MINUTES = 1440
+    const val MAX_KEY_NAME_CHARS = 128
     val AUTO_LOCK_PRESET_MINUTES: List<Int> = listOf(0, 1, 5, 15, 30)
+
+    fun sanitizeSshKeyName(raw: String): String {
+        val stripped = buildString(raw.length) {
+            for (ch in raw) {
+                if (ch == '\u0000' || ch == '\r' || ch == '\n' || ch == '\u007F') continue
+                if (ch == '\t') {
+                    append(' ')
+                } else if (ch.code >= 0x20) {
+                    append(ch)
+                }
+            }
+        }.trim()
+        if (stripped.codePointCount(0, stripped.length) <= MAX_KEY_NAME_CHARS) {
+            return stripped
+        }
+        val endIdx = stripped.offsetByCodePoints(0, MAX_KEY_NAME_CHARS)
+        return stripped.substring(0, endIdx).trimEnd()
+    }
+
+    fun suggestImportedKeyName(rawFileName: String?): String {
+        if (rawFileName.isNullOrBlank()) return ""
+        val leaf = rawFileName
+            .replace('\\', '/')
+            .substringAfterLast('/')
+            .substringAfterLast(':')
+            .trim()
+        if (leaf.isEmpty() || leaf == "." || leaf == "..") return ""
+        val withoutExt = when {
+            leaf.endsWith(".pem", ignoreCase = true) && leaf.length > 4 -> leaf.dropLast(4)
+            leaf.endsWith(".key", ignoreCase = true) && leaf.length > 4 -> leaf.dropLast(4)
+            else -> leaf
+        }
+        val clean = sanitizeSshKeyName(withoutExt)
+        return if (clean == "." || clean == "..") "" else clean
+    }
+
+    fun defaultGeneratedKeyName(keyType: String, existingKeys: List<SSHKeyRecord>): String {
+        val norm = keyType.trim().lowercase()
+        val base = when {
+            norm.contains("ed25519") -> "ed25519"
+            norm == "rsa" || norm == "rsa4096" || norm == "rsa-4096" || norm == "ssh-rsa" -> "rsa4096"
+            norm.contains("ecdsa") -> "ecdsa"
+            norm.isNotEmpty() -> norm.replace(Regex("[^a-z0-9_-]"), "").ifEmpty { "ed25519" }
+            else -> "ed25519"
+        }
+        val usedLower = existingKeys.mapTo(HashSet(existingKeys.size)) { it.name.trim().lowercase() }
+        if (base.lowercase() !in usedLower) return base
+        var seq = 2
+        while (true) {
+            val candidate = "$base-$seq"
+            if (candidate.lowercase() !in usedLower) return candidate
+            seq++
+        }
+    }
 
     fun sanitizeSettings(settings: AppSettings): AppSettings {
         val clampedAutoLock = settings.autoLockMinutes.coerceIn(MIN_AUTO_LOCK_MINUTES, MAX_AUTO_LOCK_MINUTES)
@@ -206,12 +261,27 @@ internal object VaultCrudOps {
     fun upsertSshKey(data: VaultData, key: SSHKeyRecord): Pair<VaultData, SSHKeyRecord> {
         val now = Instant.now().toString()
         val id = key.id.ifBlank { UUID.randomUUID().toString() }
+        val cleanName = sanitizeSshKeyName(key.name).ifEmpty {
+            defaultGeneratedKeyName(key.keyType, data.sshKeys.filterNot { it.id == id })
+        }
         val norm = key.copy(
             id = id,
-            name = key.name.trim().ifBlank { "SSH Key" },
+            name = cleanName,
             createdAt = key.createdAt.ifBlank { now }
         )
         return data.copy(sshKeys = data.sshKeys.upsertById(norm) { it.id }) to norm
+    }
+
+    fun renameSshKey(data: VaultData, id: String, newName: String): Pair<VaultData, SSHKeyRecord> {
+        val cleanName = sanitizeSshKeyName(newName)
+        require(cleanName.isNotEmpty()) { "密钥名称不能为空" }
+        val targetId = id.trim()
+        require(targetId.isNotEmpty()) { "密钥不存在" }
+        val idx = data.sshKeys.indexOfFirst { it.id == targetId }
+        require(idx >= 0) { "密钥不存在" }
+        val updated = data.sshKeys[idx].copy(name = cleanName)
+        val nextKeys = data.sshKeys.toMutableList().apply { this[idx] = updated }
+        return data.copy(sshKeys = nextKeys) to updated
     }
 
     fun upsertShortcut(data: VaultData, shortcut: CommandShortcut): Pair<VaultData, CommandShortcut> {
