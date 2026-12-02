@@ -280,6 +280,29 @@ object AgIcons {
         }
     }
 
+    val Edit: ImageVector by lazy {
+        agIcon("Edit") {
+            moveTo(3f, 17.46f)
+            verticalLineToRelative(3.04f)
+            curveToRelative(0f, 0.28f, 0.22f, 0.5f, 0.5f, 0.5f)
+            horizontalLineToRelative(3.04f)
+            curveToRelative(0.13f, 0f, 0.26f, -0.05f, 0.35f, -0.15f)
+            lineTo(17.81f, 9.94f)
+            lineToRelative(-3.75f, -3.75f)
+            lineTo(3.15f, 17.1f)
+            curveToRelative(-0.1f, 0.1f, -0.15f, 0.22f, -0.15f, 0.36f)
+            close()
+            moveTo(20.71f, 7.04f)
+            curveToRelative(0.39f, -0.39f, 0.39f, -1.02f, 0f, -1.41f)
+            lineToRelative(-2.34f, -2.34f)
+            curveToRelative(-0.39f, -0.39f, -1.02f, -0.39f, -1.41f, 0f)
+            lineToRelative(-1.83f, 1.83f)
+            lineToRelative(3.75f, 3.75f)
+            lineToRelative(1.83f, -1.83f)
+            close()
+        }
+    }
+
     val FileUpload: ImageVector by lazy {
         agIcon("FileUpload") {
             moveTo(7.41f, 15f)
