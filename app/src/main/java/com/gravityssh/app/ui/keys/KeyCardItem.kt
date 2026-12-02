@@ -19,6 +19,7 @@ import com.gravityssh.app.ui.theme.*
 @Composable
 fun KeyCardItem(
     key: SSHKeyRecord,
+    onRename: () -> Unit,
     onCopy: () -> Unit,
     onDeploy: () -> Unit,
     onDelete: () -> Unit
@@ -38,6 +39,9 @@ fun KeyCardItem(
                 AgBadge(key.keyType.uppercase(), AgAccent)
             }
             Row {
+                IconButton(onClick = onRename, modifier = Modifier.size(34.dp)) {
+                    Icon(AgIcons.Edit, "重命名", tint = AgMuted, modifier = Modifier.size(18.dp))
+                }
                 IconButton(onClick = onCopy, modifier = Modifier.size(34.dp)) {
                     Icon(AgIcons.ContentCopy, "复制公钥", tint = AgCyan, modifier = Modifier.size(18.dp))
                 }
