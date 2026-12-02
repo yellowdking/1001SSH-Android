@@ -45,8 +45,19 @@ fun KeyVaultScreen(viewModel: AppViewModel, onBack: () -> Unit) {
 
     var showGenerate by rememberSaveable { mutableStateOf(false) }
     var showImport by rememberSaveable { mutableStateOf(false) }
-    var deployingKey by remember { mutableStateOf<SSHKeyRecord?>(null) }
-    var deletingKey by remember { mutableStateOf<SSHKeyRecord?>(null) }
+    var renamingKeyId by rememberSaveable { mutableStateOf<String?>(null) }
+    var deployingKeyId by rememberSaveable { mutableStateOf<String?>(null) }
+    var deletingKeyId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val renamingKey = remember(keys, renamingKeyId) {
+        renamingKeyId?.let { id -> keys.find { it.id == id } }
+    }
+    val deployingKey = remember(keys, deployingKeyId) {
+        deployingKeyId?.let { id -> keys.find { it.id == id } }
+    }
+    val deletingKey = remember(keys, deletingKeyId) {
+        deletingKeyId?.let { id -> keys.find { it.id == id } }
+    }
 
     Scaffold(
         containerColor = AgBg,
@@ -91,12 +102,13 @@ fun KeyVaultScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                 items(keys, key = { it.id }) { key ->
                     KeyCardItem(
                         key = key,
+                        onRename = { renamingKeyId = key.id },
                         onCopy = {
                             clipboard.setText(AnnotatedString(key.publicKey))
                             viewModel.showToast("已复制公钥")
                         },
-                        onDeploy = { deployingKey = key },
-                        onDelete = { deletingKey = key }
+                        onDeploy = { deployingKeyId = key.id },
+                        onDelete = { deletingKeyId = key.id }
                     )
                 }
             }
@@ -112,16 +124,23 @@ fun KeyVaultScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     if (showImport) {
         ImportKeyDialog(
             onImport = { n, p, pass, c, done -> viewModel.importKey(n, p, pass, c, done) },
-            onToast = viewModel::showToast,
+            onToast = { msg -> viewModel.showToast(msg) },
             onDismiss = { showImport = false }
+        )
+    }
+    renamingKey?.let { key ->
+        RenameKeyDialog(
+            key = key,
+            onRename = { newName, done -> viewModel.renameKey(key.id, newName, done) },
+            onDismiss = { renamingKeyId = null }
         )
     }
     deployingKey?.let { key ->
         DeployKeyDialog(
             key = key,
             servers = servers,
-            onDeploy = { targets, newPort -> viewModel.deployKey(key, targets, newPort) },
-            onDismiss = { deployingKey = null }
+            onDeploy = { targets, newPort, clearOldKeys -> viewModel.deployKey(key, targets, newPort, clearOldKeys) },
+            onDismiss = { deployingKeyId = null }
         )
     }
     deletingKey?.let { key ->
@@ -130,8 +149,8 @@ fun KeyVaultScreen(viewModel: AppViewModel, onBack: () -> Unit) {
             message = "确定删除密钥「${key.name}」？",
             confirmLabel = "删除",
             dangerous = true,
-            onConfirm = { viewModel.deleteKey(key.id); deletingKey = null },
-            onDismiss = { deletingKey = null }
+            onConfirm = { viewModel.deleteKey(key.id); deletingKeyId = null },
+            onDismiss = { deletingKeyId = null }
         )
     }
 }
