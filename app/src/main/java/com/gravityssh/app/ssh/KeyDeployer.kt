@@ -19,22 +19,82 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.Closeable
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.security.PublicKey
 
-class KeyDeployer(
-    private val connector: SshConnector,
+internal interface DeployRemoteSession : Closeable {
+    val peerHostKey: PublicKey?
+    suspend fun exec(cmd: String, timeoutSec: Long, stdinBytes: ByteArray? = null): ExecResult
+}
+
+internal interface DeployTransport {
+    suspend fun openSession(
+        server: ServerConfig,
+        allServers: List<ServerConfig>,
+        allKeys: List<SSHKeyRecord>,
+        expectedTargetHostKey: PublicKey? = null
+    ): DeployRemoteSession
+}
+
+private class SshConnectorDeployTransport(
+    private val connector: SshConnector
+) : DeployTransport {
+    override suspend fun openSession(
+        server: ServerConfig,
+        allServers: List<ServerConfig>,
+        allKeys: List<SSHKeyRecord>,
+        expectedTargetHostKey: PublicKey?
+    ): DeployRemoteSession {
+        val conn = connector.connect(
+            server = server,
+            allServers = allServers,
+            allKeys = allKeys,
+            expectedTargetHostKey = expectedTargetHostKey
+        )
+        return object : DeployRemoteSession {
+            override val peerHostKey: PublicKey?
+                get() = conn.peerHostKey
+
+            override suspend fun exec(cmd: String, timeoutSec: Long, stdinBytes: ByteArray?): ExecResult =
+                SshExecHelper.execCommand(
+                    client = conn.client,
+                    cmd = cmd,
+                    timeoutSec = timeoutSec,
+                    stdinBytes = stdinBytes
+                )
+
+            override fun close() {
+                conn.close()
+            }
+        }
+    }
+}
+
+class KeyDeployer internal constructor(
+    private val transport: DeployTransport,
     private val vaultRepository: VaultRepository,
     private val knownHostsManager: KnownHostsManager
 ) {
+    constructor(
+        connector: SshConnector,
+        vaultRepository: VaultRepository,
+        knownHostsManager: KnownHostsManager
+    ) : this(
+        transport = SshConnectorDeployTransport(connector),
+        vaultRepository = vaultRepository,
+        knownHostsManager = knownHostsManager
+    )
+
     suspend fun deployToServers(
         key: SSHKeyRecord,
         targets: List<ServerConfig>,
         allServers: List<ServerConfig>,
         allKeys: List<SSHKeyRecord>,
-        newPort: Int = 0
+        newPort: Int = 0,
+        clearOldKeys: Boolean = false
     ): List<KeyDeployResult> = withContext(Dispatchers.IO) {
         if (targets.isEmpty()) return@withContext emptyList()
         if (newPort != 0 && newPort !in 1..65535) {
@@ -70,7 +130,8 @@ class KeyDeployer(
                                 cleanPubKey = cleanPubKey,
                                 allServers = allServers,
                                 allKeys = effectiveKeys,
-                                newPort = newPort
+                                newPort = newPort,
+                                clearOldKeys = clearOldKeys
                             )
                         }
                     }
@@ -85,7 +146,8 @@ class KeyDeployer(
         cleanPubKey: String,
         allServers: List<ServerConfig>,
         allKeys: List<SSHKeyRecord>,
-        newPort: Int
+        newPort: Int,
+        clearOldKeys: Boolean
     ): KeyDeployResult {
         val oldPort = server.port.takeIf { it in 1..65535 } ?: 22
         val effectiveNewPort = if (newPort in 1..65535) newPort else 0
@@ -96,9 +158,9 @@ class KeyDeployer(
         val installCmd = SshHardeningScripts.buildInstallAuthorizedKeyCommand(cleanPubKey)
 
         return try {
-            connector.connect(server.copy(port = oldPort), allServers, allKeys).use { conn1 ->
-                // Step A: Install authorized_keys atomically while keeping conn1 open
-                val stepA = SshExecHelper.execCommand(conn1.client, installCmd, timeoutSec = 15L)
+            transport.openSession(server.copy(port = oldPort), allServers, allKeys).use { conn1 ->
+                // Step A: Install authorized_keys atomically while keeping conn1 open (old keys intact)
+                val stepA = conn1.exec(installCmd, timeoutSec = 15L)
                 if (stepA.exitCode != 0) {
                     val err = stepA.stderr.trim().ifEmpty { stepA.stdout.trim() }
                     return KeyDeployResult(server.id, server.name, false, err.ifEmpty { "写入公钥失败 (${stepA.exitCode})" })
@@ -135,8 +197,7 @@ class KeyDeployer(
                     )
                     val stdinBytes = if (hasPw) "${server.password}\n".toByteArray(Charsets.UTF_8) else null
                     return try {
-                        SshExecHelper.execCommand(
-                            client = conn1.client,
+                        conn1.exec(
                             cmd = wrapped,
                             timeoutSec = timeoutSec,
                             stdinBytes = stdinBytes
@@ -159,6 +220,48 @@ class KeyDeployer(
                     return KeyDeployResult(server.id, server.name, false, msg)
                 }
 
+                // Step D2 (only when clearOldKeys == true): atomically back up authorized_keys(+2) & prune to cleanPubKey
+                if (clearOldKeys) {
+                    val pruneCmd = SshHardeningScripts.buildPruneAuthorizedKeysCommand(cleanPubKey, token)
+                    val pruneRes = try {
+                        conn1.exec(pruneCmd, timeoutSec = 15L)
+                    } catch (e: Throwable) {
+                        val rbErr = withContext(NonCancellable) {
+                            rollbackHardeningAndKeys(
+                                restoreKeys = true,
+                                execRestoreKeys = {
+                                    conn1.exec(
+                                        SshHardeningScripts.buildRestoreAuthorizedKeysCommand(token),
+                                        timeoutSec = 15L
+                                    )
+                                },
+                                execRollbackSshd = {
+                                    execRootScript(SshHardeningScripts.ROLLBACK_HARDENING_SCRIPT, timeoutSec = 25L)
+                                }
+                            )
+                        }
+                        if (e is CancellationException) throw e
+                        return KeyDeployResult(server.id, server.name, false, formatPruneKeysFailureMessage(rbErr))
+                    }
+                    if (pruneRes.exitCode != 0) {
+                        val rbErr = withContext(NonCancellable) {
+                            rollbackHardeningAndKeys(
+                                restoreKeys = true,
+                                execRestoreKeys = {
+                                    conn1.exec(
+                                        SshHardeningScripts.buildRestoreAuthorizedKeysCommand(token),
+                                        timeoutSec = 15L
+                                    )
+                                },
+                                execRollbackSshd = {
+                                    execRootScript(SshHardeningScripts.ROLLBACK_HARDENING_SCRIPT, timeoutSec = 25L)
+                                }
+                            )
+                        }
+                        return KeyDeployResult(server.id, server.name, false, formatPruneKeysFailureMessage(rbErr))
+                    }
+                }
+
                 // Step E: Mandatory post-hardening live probe on finalPort + automatic NonCancellable rollback
                 val probe2Cfg = server.copy(
                     port = finalPort,
@@ -167,19 +270,25 @@ class KeyDeployer(
                     password = "",
                     timeoutSeconds = 8
                 )
-                val probe2Err = runPostHardeningProbeWithRetry(probe2Cfg, allServers, allKeys, peerHostKey)
+                val probe2Err = try {
+                    runPostHardeningProbeWithRetry(probe2Cfg, allServers, allKeys, peerHostKey)
+                } catch (t: Throwable) {
+                    t
+                }
                 if (probe2Err != null) {
                     val rollbackErr = withContext(NonCancellable) {
-                        try {
-                            val rb = execRootScript(SshHardeningScripts.ROLLBACK_HARDENING_SCRIPT, timeoutSec = 25L)
-                            if (rb.exitCode == 0) {
-                                null
-                            } else {
-                                rb.stderr.trim().ifEmpty { rb.stdout.trim() }.ifEmpty { "退出码 ${rb.exitCode}" }
+                        rollbackHardeningAndKeys(
+                            restoreKeys = clearOldKeys,
+                            execRestoreKeys = {
+                                conn1.exec(
+                                    SshHardeningScripts.buildRestoreAuthorizedKeysCommand(token),
+                                    timeoutSec = 15L
+                                )
+                            },
+                            execRollbackSshd = {
+                                execRootScript(SshHardeningScripts.ROLLBACK_HARDENING_SCRIPT, timeoutSec = 25L)
                             }
-                        } catch (t: Throwable) {
-                            t.message ?: t.javaClass.simpleName
-                        }
+                        )
                     }
                     if (probe2Err is CancellationException) {
                         throw probe2Err
@@ -188,8 +297,16 @@ class KeyDeployer(
                     return KeyDeployResult(server.id, server.name, false, failMsg)
                 }
 
-                // Cleanup backup directory best-effort over conn1 before closing
+                // Cleanup backups best-effort over conn1 before closing
                 runCatching { execRootScript(SshHardeningScripts.CLEANUP_HARDENING_SCRIPT, timeoutSec = 10L) }
+                if (clearOldKeys) {
+                    runCatching {
+                        conn1.exec(
+                            SshHardeningScripts.buildCleanupAuthorizedKeysBackupCommand(token),
+                            timeoutSec = 10L
+                        )
+                    }
+                }
             }
 
             // Step F: Sync known_hosts port & Vault ServerConfig (key-only + wipe password + new port)
@@ -197,7 +314,7 @@ class KeyDeployer(
                 runCatching { knownHostsManager.migrateHostPort(server.host, oldPort, finalPort) }
             }
             vaultRepository.applyHardenedKeyDeploy(server.id, key.id, effectiveNewPort)
-            val okMsg = if (effectiveNewPort > 0) "已部署 · 端口 $finalPort" else "已部署"
+            val okMsg = formatDeploySuccessMessage(effectiveNewPort, finalPort, clearOldKeys)
             KeyDeployResult(server.id, server.name, true, okMsg)
         } catch (e: CancellationException) {
             throw e
@@ -212,8 +329,8 @@ class KeyDeployer(
         allKeys: List<SSHKeyRecord>,
         expectedHostKey: PublicKey
     ) {
-        connector.connect(probeCfg, allServers, allKeys, expectedTargetHostKey = expectedHostKey).use { probeConn ->
-            val res = SshExecHelper.execCommand(probeConn.client, "true", timeoutSec = 5L)
+        transport.openSession(probeCfg, allServers, allKeys, expectedTargetHostKey = expectedHostKey).use { probeConn ->
+            val res = probeConn.exec("true", timeoutSec = 5L)
             if (res.exitCode != 0) {
                 throw IOException("会话校验返回退出码 ${res.exitCode}")
             }
@@ -251,6 +368,47 @@ class KeyDeployer(
         private const val MAX_CONCURRENT_DEPLOYS = 4
         private const val MAX_POST_PROBE_ATTEMPTS = 3
         private const val POST_PROBE_RETRY_DELAY_MS = 350L
+
+        internal suspend fun rollbackHardeningAndKeys(
+            restoreKeys: Boolean,
+            execRestoreKeys: suspend () -> ExecResult,
+            execRollbackSshd: suspend () -> ExecResult
+        ): String? {
+            val errs = ArrayList<String>(2)
+            if (restoreKeys) {
+                try {
+                    val rk = execRestoreKeys()
+                    if (rk.exitCode != 0) {
+                        errs.add(rk.stderr.trim().ifEmpty { rk.stdout.trim() }.ifEmpty { "恢复密钥退出码 ${rk.exitCode}" })
+                    }
+                } catch (t: Throwable) {
+                    errs.add(t.message ?: t.javaClass.simpleName)
+                }
+            }
+            try {
+                val rb = execRollbackSshd()
+                if (rb.exitCode != 0) {
+                    errs.add(rb.stderr.trim().ifEmpty { rb.stdout.trim() }.ifEmpty { "退出码 ${rb.exitCode}" })
+                }
+            } catch (t: Throwable) {
+                errs.add(t.message ?: t.javaClass.simpleName)
+            }
+            return if (errs.isEmpty()) null else errs.joinToString("; ")
+        }
+
+        internal fun formatDeploySuccessMessage(
+            effectiveNewPort: Int,
+            finalPort: Int,
+            clearOldKeys: Boolean
+        ): String = when {
+            effectiveNewPort > 0 && clearOldKeys -> "已部署 · 端口 $finalPort · 已清除旧密钥"
+            effectiveNewPort > 0 -> "已部署 · 端口 $finalPort"
+            clearOldKeys -> "已部署 · 已清除旧密钥"
+            else -> "已部署"
+        }
+
+        internal fun formatPruneKeysFailureMessage(rollbackErr: String?): String =
+            if (rollbackErr == null) "清理原有密钥失败，已回滚" else "清理原有密钥失败，回滚异常: $rollbackErr"
 
         internal fun isFastTransientConnectError(err: Throwable, elapsedMs: Long): Boolean {
             if (elapsedMs >= 3_500L) return false
