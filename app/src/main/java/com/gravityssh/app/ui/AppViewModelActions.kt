@@ -20,6 +20,7 @@ import com.gravityssh.app.ssh.SshKeyGenerator
 import com.gravityssh.app.sync.SyncConfig
 import com.gravityssh.app.terminal.TouchCursorMode
 import com.gravityssh.app.terminal.TouchSensitivity
+import com.gravityssh.app.vault.VaultCrudOps
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -81,16 +82,19 @@ fun AppViewModel.deleteServer(id: String) {
 
 fun AppViewModel.generateKey(type: String, name: String, comment: String, onResult: (Boolean) -> Unit) {
     viewModelScope.launch {
+        val cleanInputName = VaultCrudOps.sanitizeSshKeyName(name)
         val ok = runCatching {
-            val key = withContext(Dispatchers.Default) {
+            val generated = withContext(Dispatchers.Default) {
                 GravitySshApp.ensureBouncyCastleRegistered()
-                if (type == "rsa") SshKeyGenerator.generateRsa4096(name, comment)
-                else SshKeyGenerator.generateEd25519(name, comment)
+                if (type == "rsa") SshKeyGenerator.generateRsa4096(cleanInputName, comment)
+                else SshKeyGenerator.generateEd25519(cleanInputName, comment)
             }
-            withContext(Dispatchers.IO) { container.vaultRepository.saveSshKey(key) }
-            key
-        }.onSuccess { key ->
-            showToast("已生成密钥 ${key.name}")
+            withContext(Dispatchers.IO) {
+                val toSave = if (cleanInputName.isEmpty()) generated.copy(name = "") else generated
+                container.vaultRepository.saveSshKey(toSave)
+            }
+        }.onSuccess { saved ->
+            showToast("已生成密钥 ${saved.name}")
         }.onFailure {
             showToast("生成密钥失败: ${it.message}")
         }.isSuccess
@@ -100,19 +104,36 @@ fun AppViewModel.generateKey(type: String, name: String, comment: String, onResu
 
 fun AppViewModel.importKey(name: String, pem: String, passphrase: String, comment: String, onResult: (Boolean) -> Unit) {
     viewModelScope.launch {
+        val cleanInputName = VaultCrudOps.sanitizeSshKeyName(name)
         val ok = runCatching {
-            val key = withContext(Dispatchers.Default) {
+            val imported = withContext(Dispatchers.Default) {
                 GravitySshApp.ensureBouncyCastleRegistered()
-                SshKeyGenerator.importKey(name, pem, passphrase, comment)
+                SshKeyGenerator.importKey(cleanInputName, pem, passphrase, comment)
             }
-            withContext(Dispatchers.IO) { container.vaultRepository.saveSshKey(key) }
-            key
-        }.onSuccess { key ->
-            showToast("已导入密钥 ${key.name}")
+            withContext(Dispatchers.IO) {
+                val toSave = if (cleanInputName.isEmpty()) imported.copy(name = "") else imported
+                container.vaultRepository.saveSshKey(toSave)
+            }
+        }.onSuccess { saved ->
+            showToast("已导入密钥 ${saved.name}")
         }.onFailure {
             showToast("导入失败: ${it.message}")
         }.isSuccess
         onResult(ok)
+    }
+}
+
+fun AppViewModel.renameKey(id: String, newName: String, onResult: (Boolean) -> Unit = {}) {
+    viewModelScope.launch {
+        val res = withContext(Dispatchers.IO) {
+            runCatching { container.vaultRepository.renameSshKey(id, newName) }
+        }
+        res.onSuccess {
+            showToast("已重命名")
+        }.onFailure {
+            showToast(it.message ?: "重命名失败")
+        }
+        onResult(res.isSuccess)
     }
 }
 
@@ -132,11 +153,12 @@ suspend fun AppViewModel.testServerConnection(server: ServerConfig): Result<Stri
 suspend fun AppViewModel.deployKey(
     key: SSHKeyRecord,
     targets: List<ServerConfig>,
-    newPort: Int = 0
+    newPort: Int = 0,
+    clearOldKeys: Boolean = false
 ): List<KeyDeployResult> {
     withContext(Dispatchers.Default) { GravitySshApp.ensureBouncyCastleRegistered() }
     return vaultState.value.data.let {
-        container.keyDeployer.deployToServers(key, targets, it.servers, it.sshKeys, newPort)
+        container.keyDeployer.deployToServers(key, targets, it.servers, it.sshKeys, newPort, clearOldKeys)
     }
 }
 
