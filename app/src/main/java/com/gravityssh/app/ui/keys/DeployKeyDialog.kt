@@ -27,14 +27,15 @@ import kotlinx.coroutines.launch
 fun DeployKeyDialog(
     key: SSHKeyRecord,
     servers: List<ServerConfig>,
-    onDeploy: suspend (List<ServerConfig>, Int) -> List<KeyDeployResult>,
+    onDeploy: suspend (List<ServerConfig>, Int, Boolean) -> List<KeyDeployResult>,
     onDismiss: () -> Unit
 ) {
-    val selectedIds = remember { mutableStateListOf<String>() }
-    var changePort by rememberSaveable { mutableStateOf(false) }
-    var portText by rememberSaveable { mutableStateOf("") }
+    val selectedIds = remember(key.id) { mutableStateListOf<String>() }
+    var clearOldKeys by rememberSaveable(key.id) { mutableStateOf(false) }
+    var changePort by rememberSaveable(key.id) { mutableStateOf(false) }
+    var portText by rememberSaveable(key.id) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var results by remember { mutableStateOf<List<KeyDeployResult>>(emptyList()) }
+    var results by remember(key.id) { mutableStateOf<List<KeyDeployResult>>(emptyList()) }
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
 
@@ -89,6 +90,11 @@ fun DeployKeyDialog(
                     }
                     HorizontalDivider(color = AgBorder, modifier = Modifier.padding(vertical = 4.dp))
                     AgSwitchRow(
+                        label = "清除原有密钥",
+                        checked = clearOldKeys,
+                        enabled = !busy
+                    ) { clearOldKeys = it }
+                    AgSwitchRow(
                         label = "修改 SSH 端口",
                         checked = changePort,
                         enabled = !busy
@@ -112,11 +118,12 @@ fun DeployKeyDialog(
                     val targets = servers.filter { it.id in selectedIds }
                     if (targets.isEmpty() || !portValid) return@Button
                     val targetPort = effectiveNewPort
+                    val shouldClearOld = clearOldKeys
                     busy = true
                     results = emptyList()
                     scope.launch {
                         try {
-                            results = onDeploy(targets, targetPort)
+                            results = onDeploy(targets, targetPort, shouldClearOld)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Throwable) {
