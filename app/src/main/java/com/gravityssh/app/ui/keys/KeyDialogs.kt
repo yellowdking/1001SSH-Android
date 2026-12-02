@@ -1,6 +1,8 @@
 package com.gravityssh.app.ui.keys
 
+import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -14,16 +16,99 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.gravityssh.app.model.SSHKeyRecord
 import com.gravityssh.app.ui.components.AgFilterChip
 import com.gravityssh.app.ui.components.AgPasswordField
 import com.gravityssh.app.ui.components.AgTextField
 import com.gravityssh.app.ui.theme.*
+import com.gravityssh.app.vault.VaultCrudOps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
 private const val MAX_KEY_FILE_BYTES = 256 * 1024
+
+private fun readKeyFileAndSuggestName(context: Context, uri: Uri): Pair<String, String> {
+    var rawDisplayName: String? = null
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && !cursor.isNull(idx)) {
+                    rawDisplayName = cursor.getString(idx)
+                }
+            }
+        }
+    }
+    val suggestedName = VaultCrudOps.suggestImportedKeyName(rawDisplayName ?: uri.lastPathSegment)
+    val stream = context.contentResolver.openInputStream(uri)
+        ?: throw IllegalStateException("无法打开所选私钥文件")
+    val pemText = stream.use { input ->
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > MAX_KEY_FILE_BYTES) {
+                throw IllegalArgumentException("私钥文件过大（上限 256 KB）")
+            }
+            out.write(buf, 0, n)
+        }
+        out.toString(Charsets.UTF_8.name())
+    }
+    return pemText to suggestedName
+}
+
+@Composable
+fun RenameKeyDialog(
+    key: SSHKeyRecord,
+    onRename: (newName: String, onResult: (Boolean) -> Unit) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by rememberSaveable(key.id) { mutableStateOf(key.name) }
+    var busy by remember { mutableStateOf(false) }
+    val cleanName = VaultCrudOps.sanitizeSshKeyName(name)
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = AgPanel,
+        title = { Text("重命名密钥", color = AgText) },
+        text = {
+            AgTextField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = "密钥名称",
+                enabled = !busy
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (busy || cleanName.isEmpty()) return@Button
+                    busy = true
+                    onRename(cleanName) { ok ->
+                        busy = false
+                        if (ok) onDismiss()
+                    }
+                },
+                enabled = !busy && cleanName.isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = AgAccent)
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = Color.White)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(if (busy) "保存中..." else "保存", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("取消", color = AgMuted) }
+        }
+    )
+}
 
 @Composable
 fun GenerateKeyDialog(
@@ -32,7 +117,7 @@ fun GenerateKeyDialog(
 ) {
     var keyType by rememberSaveable { mutableStateOf("ed25519") }
     var name by rememberSaveable { mutableStateOf("") }
-    var comment by rememberSaveable { mutableStateOf("gravityssh-android") }
+    var comment by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -41,6 +126,13 @@ fun GenerateKeyDialog(
         title = { Text("生成密钥", color = AgText) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AgTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = "密钥名称",
+                    placeholder = "输入名称（留空自动命名）",
+                    enabled = !busy
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AgFilterChip(
                         selected = keyType == "ed25519",
@@ -55,8 +147,7 @@ fun GenerateKeyDialog(
                         enabled = !busy
                     )
                 }
-                AgTextField(name, { name = it }, "密钥名称", placeholder = "例如 生产主密钥", enabled = !busy)
-                AgTextField(comment, { comment = it }, "公钥注释", mono = true, enabled = !busy)
+                AgTextField(comment, { comment = it }, "公钥注释（可选）", mono = true, enabled = !busy)
             }
         },
         confirmButton = {
@@ -64,7 +155,7 @@ fun GenerateKeyDialog(
                 onClick = {
                     if (busy) return@Button
                     busy = true
-                    onGenerate(keyType, name.ifBlank { "${keyType.uppercase()} Key" }, comment) { ok ->
+                    onGenerate(keyType, name.trim(), comment) { ok ->
                         busy = false
                         if (ok) onDismiss()
                     }
@@ -105,26 +196,13 @@ fun ImportKeyDialog(
         scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val stream = context.contentResolver.openInputStream(uri)
-                        ?: throw IllegalStateException("无法打开所选私钥文件")
-                    stream.use { input ->
-                        val out = ByteArrayOutputStream()
-                        val buf = ByteArray(8192)
-                        var total = 0
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n <= 0) break
-                            total += n
-                            if (total > MAX_KEY_FILE_BYTES) {
-                                throw IllegalArgumentException("私钥文件过大（上限 256 KB）")
-                            }
-                            out.write(buf, 0, n)
-                        }
-                        out.toString(Charsets.UTF_8.name())
-                    }
+                    readKeyFileAndSuggestName(context, uri)
                 }
-            }.onSuccess { text ->
+            }.onSuccess { (text, suggestedName) ->
                 pem = text
+                if (name.isBlank() && suggestedName.isNotEmpty()) {
+                    name = suggestedName
+                }
             }.onFailure { err ->
                 onToast("读取私钥文件失败: ${err.message ?: "未知错误"}")
             }
@@ -150,7 +228,7 @@ fun ImportKeyDialog(
                     }
                     Text(if (readingFile) "读取中..." else "选择私钥文件", color = AgCyan)
                 }
-                AgTextField(name, { name = it }, "密钥名称", placeholder = "例如 阿里云密钥", enabled = !busy)
+                AgTextField(name, { name = it }, "密钥名称", placeholder = "输入名称（留空自动命名）", enabled = !busy)
                 AgTextField(pem, { pem = it }, "私钥内容", mono = true, singleLine = false, maxLines = 6, enabled = !busy)
                 AgPasswordField(passphrase, { passphrase = it }, "私钥口令（可选）", enabled = !busy)
                 AgTextField(comment, { comment = it }, "备注（可选）", mono = true, enabled = !busy)
@@ -161,7 +239,7 @@ fun ImportKeyDialog(
                 onClick = {
                     if (busy || readingFile) return@Button
                     busy = true
-                    onImport(name.ifBlank { "Imported Key" }, pem, passphrase, comment) { ok ->
+                    onImport(name.trim(), pem, passphrase, comment) { ok ->
                         busy = false
                         if (ok) onDismiss()
                     }
