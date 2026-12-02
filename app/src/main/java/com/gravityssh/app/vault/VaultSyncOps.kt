@@ -114,7 +114,12 @@ object VaultSyncOps {
                     val keepLocalMaterial = cur.privateKeyPem.isNotBlank()
                     inc.copy(
                         id = finalId,
-                        name = inc.name.ifBlank { cur.name }.ifBlank { "SSH Key" },
+                        name = inc.name.ifBlank { cur.name }.ifBlank {
+                            VaultCrudOps.defaultGeneratedKeyName(
+                                if (keepLocalMaterial && cur.keyType.isNotBlank()) cur.keyType else inc.keyType.ifBlank { cur.keyType },
+                                outKeys.filterIndexed { i, _ -> i != idx }
+                            )
+                        },
                         keyType = if (keepLocalMaterial && cur.keyType.isNotBlank()) cur.keyType else inc.keyType.ifBlank { cur.keyType },
                         fingerprint = if (keepLocalMaterial && cur.fingerprint.isNotBlank()) cur.fingerprint else inc.fingerprint.ifBlank { cur.fingerprint },
                         publicKey = if (keepLocalMaterial && cur.publicKey.isNotBlank()) cur.publicKey else inc.publicKey.ifBlank { cur.publicKey },
@@ -125,7 +130,12 @@ object VaultSyncOps {
                 } else {
                     inc.copy(
                         id = finalId,
-                        name = inc.name.ifBlank { cur.name }.ifBlank { "SSH Key" },
+                        name = inc.name.ifBlank { cur.name }.ifBlank {
+                            VaultCrudOps.defaultGeneratedKeyName(
+                                inc.keyType.ifBlank { cur.keyType },
+                                outKeys.filterIndexed { i, _ -> i != idx }
+                            )
+                        },
                         publicKey = inc.publicKey.ifBlank { cur.publicKey },
                         fingerprint = inc.fingerprint.ifBlank { cur.fingerprint },
                         createdAt = cur.createdAt.ifBlank { cur.createdAt }
@@ -138,7 +148,11 @@ object VaultSyncOps {
                     continue
                 }
                 if (origId.isNotBlank()) keyIdMap[origId] = inc.id
-                outKeys.add(inc.copy(name = inc.name.ifBlank { "SSH Key" }))
+                outKeys.add(
+                    inc.copy(
+                        name = inc.name.ifBlank { VaultCrudOps.defaultGeneratedKeyName(inc.keyType, outKeys) }
+                    )
+                )
                 keysAdded++
             }
         }
@@ -333,7 +347,7 @@ object VaultSyncOps {
         val id = origId.ifBlank { UUID.randomUUID().toString() }
         val clean = raw.copy(
             id = id,
-            name = raw.name.trim(),
+            name = VaultCrudOps.sanitizeSshKeyName(raw.name),
             keyType = raw.keyType.trim().ifBlank { "ed25519" },
             fingerprint = fingerprint,
             publicKey = publicKey,
@@ -438,7 +452,10 @@ object VaultSyncOps {
                 }
             }
             val finalId = if (seenIds.add(k.id)) k.id else UUID.randomUUID().toString().also { seenIds.add(it) }
-            val clean = k.copy(id = finalId, name = k.name.ifBlank { "SSH Key" })
+            val clean = k.copy(
+                id = finalId,
+                name = k.name.ifBlank { VaultCrudOps.defaultGeneratedKeyName(k.keyType, out) }
+            )
             validKeyIds.add(finalId)
             if (fpKey.isNotEmpty()) {
                 byFingerprint[fpKey] = finalId
