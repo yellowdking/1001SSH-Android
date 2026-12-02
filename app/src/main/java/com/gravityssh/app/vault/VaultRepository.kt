@@ -260,6 +260,7 @@ class VaultRepository(
         updated
     }
     fun saveSshKey(key: SSHKeyRecord): SSHKeyRecord = mutate { VaultCrudOps.upsertSshKey(it, key) }
+    fun renameSshKey(id: String, newName: String): SSHKeyRecord = mutate { VaultCrudOps.renameSshKey(it, id, newName) }
     fun deleteSshKey(id: String) = mutateUnit { it.copy(sshKeys = it.sshKeys.filterNot { k -> k.id == id }) }
     fun saveShortcut(shortcut: CommandShortcut): CommandShortcut = mutate { VaultCrudOps.upsertShortcut(it, shortcut) }
     fun deleteShortcut(id: String) = mutateUnit { it.copy(shortcuts = it.shortcuts.filterNot { s -> s.id == id }) }
