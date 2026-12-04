@@ -11,6 +11,9 @@ import com.gravityssh.app.model.SyncVaultState
 import com.gravityssh.app.model.VaultData
 import com.yellowdking.synctool.crypto.KeysAndAuth
 import com.yellowdking.synctool.envelope.CachedManifestEntry
+import com.yellowdking.synctool.envelope.DEFAULT_SEEN_MSG_MAX_ENTRIES
+import com.yellowdking.synctool.envelope.DEFAULT_SEEN_MSG_MIN_ENTRIES
+import com.yellowdking.synctool.envelope.DEFAULT_SEEN_MSG_RETENTION_DAYS
 import com.yellowdking.synctool.envelope.DeviceCard
 import com.yellowdking.synctool.envelope.Manifest
 import com.yellowdking.synctool.envelope.SenderInfo
@@ -282,6 +285,110 @@ class VaultAuditAndKeyStoreTest {
         ks.clearVolatileCaches()
         assertNull(ks.getCachedManifest("item-1"))
         assertNull(ks.getCheckpoint("recv", sampleManifest.msgId, 1))
+        peerDk.zero()
+        Unit
+    }
+
+    @Test
+    fun deviceCardV050FieldsAndMinSeenAtCacheEvictionRoundTrip(): Unit = runBlocking {
+        val file = File(tempFolder.root, "vault-v050-ks.gsv")
+        val kp = InMemoryMasterKeyProvider()
+        val repo = VaultRepository(file, VaultCrypto(kp))
+        repo.open()
+        assertTrue(repo.setMasterPassword("", "pw-v050").isSuccess)
+
+        val ks = VaultSyncKeyStore(repo)
+        val peerDk = KeysAndAuth.deriveDeviceKeys(ByteArray(32) { 0x5A })
+        val issuedAt = 1_765_000_000L
+        val sig = KeysAndAuth.signDeviceCard(peerDk.signSeed, peerDk.kemPubBytes, issuedAt)
+        val fullCard = DeviceCard(
+            deviceId = peerDk.deviceId,
+            label = "MacBook-Pro",
+            platform = "macos",
+            signPk = KeysAndAuth.b64uEncode(peerDk.signPub),
+            kemPk = KeysAndAuth.b64uEncode(peerDk.kemPubBytes),
+            issuedAt = issuedAt,
+            cardSig = KeysAndAuth.b64uEncode(sig),
+            relayOrigin = "https://43.155.231.14:54843",
+            relayId = KeysAndAuth.deriveRelayId("https://43.155.231.14:54843"),
+            mailboxId = "cc".repeat(16),
+            outboundDepositToken = "D".repeat(43),
+            inboundTokenId = "dt_0102030405060708",
+            inboundTokenHash = "e".repeat(64),
+            pairedAt = issuedAt + 20L,
+            revoked = true,
+            pendingTokenDelete = true,
+        )
+        ks.putDevice(fullCard)
+
+        // Verify v0.5.0 DeviceCard fields survive lock -> disk reload -> unlock 100% losslessly
+        val nowSec = System.currentTimeMillis() / 1000L
+        ks.markSeenMsgId("a".repeat(32), createdAt = nowSec - 10L, seenAt = nowSec - 10L)
+        assertEquals(nowSec - 10L, ks.minSeenAtCacheForTest)
+
+        repo.lockNow()
+        assertNull("lockNow must reset minSeenAtCache via onLockListener", ks.minSeenAtCacheForTest)
+
+        val repoReloaded = VaultRepository(file, VaultCrypto(kp))
+        repoReloaded.open()
+        assertTrue(repoReloaded.unlock("pw-v050").isSuccess)
+        val ksReloaded = VaultSyncKeyStore(repoReloaded)
+
+        val reloadedAll = ksReloaded.listAllDevices()
+        assertEquals(1, reloadedAll.size)
+        assertEquals(fullCard, reloadedAll.single())
+        assertTrue("Active listDevices() must exclude revoked tombstone", ksReloaded.listDevices().isEmpty())
+
+        // 1. Seed 4096 recent entries in one write, then verify O(1) minSeenAtCache population & fast-path retention
+        val recentBase = (0 until DEFAULT_SEEN_MSG_MIN_ENTRIES).map { idx ->
+            SeenMsgRecord(
+                msgId = String.format("%032x", idx),
+                createdAt = nowSec - 5000L + idx,
+                seenAt = nowSec - 5000L + idx,
+            )
+        }
+        repoReloaded.updateSyncState { it.copy(seenMsgIds = recentBase, replayWatermarkTs = 0L) }
+        ksReloaded.markSeenMsgId(String.format("%032x", 9000), createdAt = nowSec - 5L, seenAt = nowSec - 5L)
+        assertEquals(DEFAULT_SEEN_MSG_MIN_ENTRIES + 1, repoReloaded.readSyncState().seenMsgIds.size)
+        assertEquals(nowSec - 5000L, ksReloaded.minSeenAtCacheForTest)
+        assertEquals(0L, ksReloaded.getReplayWatermark())
+
+        // 2. Seed expired + recent entries (> 4096) and verify 30-day cutoff eviction & watermark advancement
+        val oldTs = nowSec - (DEFAULT_SEEN_MSG_RETENTION_DAYS + 2L) * 86_400L
+        val mixedEntries = listOf(
+            SeenMsgRecord(msgId = "ee".repeat(16), createdAt = oldTs + 11L, seenAt = oldTs),
+            SeenMsgRecord(msgId = "ef".repeat(16), createdAt = oldTs + 22L, seenAt = oldTs + 1L),
+        ) + recentBase
+        repoReloaded.updateSyncState { it.copy(seenMsgIds = mixedEntries, replayWatermarkTs = 0L) }
+        ksReloaded.markSeenMsgId(String.format("%032x", 9001), createdAt = nowSec - 2L, seenAt = nowSec - 2L)
+        assertFalse(ksReloaded.hasSeenMsgId("ee".repeat(16)))
+        assertFalse(ksReloaded.hasSeenMsgId("ef".repeat(16)))
+        assertEquals(DEFAULT_SEEN_MSG_MIN_ENTRIES + 1, repoReloaded.readSyncState().seenMsgIds.size)
+        assertEquals(oldTs + 22L, ksReloaded.getReplayWatermark())
+        assertEquals(nowSec - 5000L, ksReloaded.minSeenAtCacheForTest)
+
+        // 3. Seed DEFAULT_SEEN_MSG_MAX_ENTRIES (65,536) recent entries and test overMax == 1 O(N) victim eviction
+        val cappedEntries = (0 until DEFAULT_SEEN_MSG_MAX_ENTRIES).map { idx ->
+            SeenMsgRecord(
+                msgId = String.format("%032x", idx),
+                createdAt = nowSec - 100_000L + idx,
+                seenAt = nowSec - 100_000L + idx,
+            )
+        }
+        repoReloaded.updateSyncState { it.copy(seenMsgIds = cappedEntries, replayWatermarkTs = 0L) }
+        // Warm minSeenAtCache with an update to existing entry 1 -> triggers overMax==0 scan, then insert new entry -> overMax==1
+        ksReloaded.markSeenMsgId(String.format("%032x", 1), createdAt = nowSec - 99_999L, seenAt = nowSec - 99_999L)
+        assertEquals(nowSec - 100_000L, ksReloaded.minSeenAtCacheForTest)
+
+        ksReloaded.markSeenMsgId(String.format("%032x", DEFAULT_SEEN_MSG_MAX_ENTRIES + 1), createdAt = nowSec, seenAt = nowSec)
+        assertEquals(DEFAULT_SEEN_MSG_MAX_ENTRIES, repoReloaded.readSyncState().seenMsgIds.size)
+        assertFalse("Oldest entry 0 must be evicted at 65,536 hard cap", ksReloaded.hasSeenMsgId(String.format("%032x", 0)))
+        assertTrue(ksReloaded.hasSeenMsgId(String.format("%032x", 1)))
+        assertEquals(nowSec - 100_000L, ksReloaded.getReplayWatermark())
+        assertEquals(nowSec - 99_999L, ksReloaded.minSeenAtCacheForTest)
+
+        ksReloaded.clearVolatileCaches()
+        assertNull(ksReloaded.minSeenAtCacheForTest)
         peerDk.zero()
         Unit
     }
