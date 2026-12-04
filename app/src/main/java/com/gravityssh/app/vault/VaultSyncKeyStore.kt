@@ -3,6 +3,7 @@ package com.gravityssh.app.vault
 import com.gravityssh.app.model.SeenMsgRecord
 import com.yellowdking.synctool.crypto.KeysAndAuth
 import com.yellowdking.synctool.envelope.CachedManifestEntry
+import com.yellowdking.synctool.envelope.DEFAULT_SEEN_MSG_MAX_ENTRIES
 import com.yellowdking.synctool.envelope.DEFAULT_SEEN_MSG_MIN_ENTRIES
 import com.yellowdking.synctool.envelope.DEFAULT_SEEN_MSG_RETENTION_DAYS
 import com.yellowdking.synctool.envelope.DeviceCard
@@ -29,13 +30,27 @@ class VaultSyncKeyStore(
     private val cacheLock = Any()
     private val mutex = Mutex()
     private var cachedLocalMetaKey: ByteArray? = null
+    private var seenMapCache: LinkedHashMap<String, SeenMsgRecord>? = null
+    private var minSeenAtCache: Long? = null
+    private var minSeenAtRefList: List<SeenMsgRecord>? = null
     private val sealedManifestCache = LinkedHashMap<String, String>()
     private val sealedCheckpoints = LinkedHashMap<String, String>()
+
+    internal val minSeenAtCacheForTest: Long?
+        get() = synchronized(cacheLock) { minSeenAtCache }
+
+    init {
+        vaultRepository.addOnLockListener { clearVolatileCaches() }
+    }
 
     fun clearVolatileCaches() {
         synchronized(cacheLock) {
             KeysAndAuth.zeroBytes(cachedLocalMetaKey)
             cachedLocalMetaKey = null
+            seenMapCache?.clear()
+            seenMapCache = null
+            minSeenAtCache = null
+            minSeenAtRefList = null
             sealedManifestCache.clear()
             sealedCheckpoints.clear()
         }
@@ -225,29 +240,115 @@ class VaultSyncKeyStore(
 
     override suspend fun hasSeenMsgId(msgId: String): Boolean = mutex.withLock {
         val clean = msgId.trim().lowercase()
-        vaultRepository.readSyncState().seenMsgIds.any { it.msgId == clean }
+        val snap = vaultRepository.readSyncState()
+        synchronized(cacheLock) {
+            val cachedMap = seenMapCache
+            if (minSeenAtRefList === snap.seenMsgIds && cachedMap != null) {
+                return@withLock cachedMap.containsKey(clean)
+            }
+        }
+        snap.seenMsgIds.any { it.msgId == clean }
     }
 
     override suspend fun markSeenMsgId(msgId: String, createdAt: Long, seenAt: Long) = mutex.withLock {
         val clean = msgId.trim().lowercase()
         if (clean.isEmpty()) return@withLock
+        var committedMap: LinkedHashMap<String, SeenMsgRecord>? = null
+        var committedMinSeenAt: Long? = null
+        var committedRefList: List<SeenMsgRecord>? = null
         vaultRepository.updateSyncState { cur ->
-            val map = LinkedHashMap<String, SeenMsgRecord>(cur.seenMsgIds.size + 1)
-            for (rec in cur.seenMsgIds) {
-                if (rec.msgId.isNotEmpty()) {
-                    map[rec.msgId.lowercase()] = rec
+            val (map, initialMin) = synchronized(cacheLock) {
+                val existingMap = seenMapCache
+                if (minSeenAtRefList === cur.seenMsgIds && existingMap != null) {
+                    val prevMin = minSeenAtCache
+                    seenMapCache = null
+                    minSeenAtCache = null
+                    minSeenAtRefList = null
+                    existingMap to prevMin
+                } else {
+                    val built = LinkedHashMap<String, SeenMsgRecord>(cur.seenMsgIds.size + 1)
+                    for (rec in cur.seenMsgIds) {
+                        if (rec.msgId.isNotEmpty()) {
+                            built[rec.msgId.lowercase()] = rec
+                        }
+                    }
+                    built to null
                 }
             }
+            var cachedMin = initialMin
+            val prev = map[clean]
             map[clean] = SeenMsgRecord(msgId = clean, createdAt = createdAt, seenAt = seenAt)
+            if (prev != null && cachedMin != null && prev.seenAt == cachedMin && seenAt > cachedMin) {
+                cachedMin = null
+            } else if (map.size == 1) {
+                cachedMin = seenAt
+            } else if (cachedMin != null && seenAt < cachedMin) {
+                cachedMin = seenAt
+            }
 
             var nextWatermark = cur.replayWatermarkTs
             if (map.size > DEFAULT_SEEN_MSG_MIN_ENTRIES) {
                 val nowSec = System.currentTimeMillis() / 1000L
                 val cutoff = nowSec - DEFAULT_SEEN_MSG_RETENTION_DAYS * 86_400L
-                val sorted = map.values.sortedBy { it.seenAt }
-                for (entry in sorted) {
-                    if (map.size <= DEFAULT_SEEN_MSG_MIN_ENTRIES) break
-                    if (entry.seenAt < cutoff) {
+                val overMax = map.size - DEFAULT_SEEN_MSG_MAX_ENTRIES
+                var handledFast = false
+                if (overMax <= 0) {
+                    if (cachedMin == null) {
+                        for (e in map.values) {
+                            if (cachedMin == null || e.seenAt < cachedMin) {
+                                cachedMin = e.seenAt
+                            }
+                        }
+                    }
+                    if (cachedMin != null && cachedMin >= cutoff) {
+                        handledFast = true
+                    }
+                } else if (overMax == 1 && cachedMin != null && cachedMin >= cutoff) {
+                    var victim: SeenMsgRecord? = null
+                    var secondSeenAt: Long? = null
+                    for (e in map.values) {
+                        val v = victim
+                        if (v == null) {
+                            victim = e
+                            continue
+                        }
+                        val smaller = when {
+                            e.seenAt != v.seenAt -> e.seenAt < v.seenAt
+                            e.createdAt != v.createdAt -> e.createdAt < v.createdAt
+                            else -> e.msgId < v.msgId
+                        }
+                        if (smaller) {
+                            if (secondSeenAt == null || v.seenAt < secondSeenAt) secondSeenAt = v.seenAt
+                            victim = e
+                        } else if (secondSeenAt == null || e.seenAt < secondSeenAt) {
+                            secondSeenAt = e.seenAt
+                        }
+                    }
+                    if (victim != null) {
+                        map.remove(victim.msgId)
+                        if (victim.createdAt > nextWatermark) {
+                            nextWatermark = victim.createdAt
+                        }
+                    }
+                    cachedMin = secondSeenAt
+                    handledFast = true
+                }
+
+                if (!handledFast) {
+                    val sorted = map.values.sortedWith(
+                        compareBy<SeenMsgRecord>({ it.seenAt }, { it.createdAt }, { it.msgId })
+                    )
+                    cachedMin = null
+                    for (entry in sorted) {
+                        val needCapEvict = map.size > DEFAULT_SEEN_MSG_MAX_ENTRIES
+                        if (!needCapEvict && map.size <= DEFAULT_SEEN_MSG_MIN_ENTRIES) {
+                            cachedMin = entry.seenAt
+                            break
+                        }
+                        if (!needCapEvict && entry.seenAt >= cutoff) {
+                            cachedMin = entry.seenAt
+                            break
+                        }
                         map.remove(entry.msgId)
                         if (entry.createdAt > nextWatermark) {
                             nextWatermark = entry.createdAt
@@ -255,10 +356,20 @@ class VaultSyncKeyStore(
                     }
                 }
             }
+
+            val nextList = map.values.toList()
+            committedMap = map
+            committedMinSeenAt = cachedMin
+            committedRefList = nextList
             cur.copy(
-                seenMsgIds = map.values.toList(),
+                seenMsgIds = nextList,
                 replayWatermarkTs = nextWatermark
             )
+        }
+        synchronized(cacheLock) {
+            seenMapCache = committedMap
+            minSeenAtCache = committedMinSeenAt
+            minSeenAtRefList = committedRefList
         }
         Unit
     }
