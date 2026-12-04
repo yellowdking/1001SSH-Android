@@ -13,6 +13,7 @@ import kotlinx.serialization.Serializable
 
 const val DEFAULT_SEEN_MSG_RETENTION_DAYS: Long = 30L
 const val DEFAULT_SEEN_MSG_MIN_ENTRIES: Int = 4096
+const val DEFAULT_SEEN_MSG_MAX_ENTRIES: Int = 65_536
 
 @Serializable
 data class DeviceCard(
@@ -194,6 +195,7 @@ class MemoryKeyStore(initialSeed: ByteArray? = null) : KeyStore {
     private val devices = LinkedHashMap<String, DeviceCard>()
     private val pendingTokenDeletes = LinkedHashSet<String>()
     private val seenMsgs = LinkedHashMap<String, SeenMsgEntry>()
+    private var minSeenAtCache: Long? = null
     private var replayWatermarkTs: Long = 0L
     private val sealedManifestCache = LinkedHashMap<String, String>()
     private val sealedCheckpoints = LinkedHashMap<String, String>()
@@ -296,21 +298,87 @@ class MemoryKeyStore(initialSeed: ByteArray? = null) : KeyStore {
 
     override suspend fun markSeenMsgId(msgId: String, createdAt: Long, seenAt: Long) = mutex.withLock {
         val id = msgId.trim().lowercase()
+        val prev = seenMsgs[id]
         seenMsgs[id] = SeenMsgEntry(msgId = id, createdAt = createdAt, seenAt = seenAt)
-        if (seenMsgs.size > DEFAULT_SEEN_MSG_MIN_ENTRIES) {
-            val nowSec = System.currentTimeMillis() / 1000L
-            val cutoff = nowSec - DEFAULT_SEEN_MSG_RETENTION_DAYS * 86_400L
-            val sorted = seenMsgs.values.sortedBy { it.seenAt }
-            for (entry in sorted) {
-                if (seenMsgs.size <= DEFAULT_SEEN_MSG_MIN_ENTRIES) break
-                if (entry.seenAt < cutoff) {
-                    seenMsgs.remove(entry.msgId)
-                    if (entry.createdAt > replayWatermarkTs) {
-                        replayWatermarkTs = entry.createdAt
+        val curMin = minSeenAtCache
+        if (prev != null && curMin != null && prev.seenAt == curMin && seenAt > curMin) {
+            minSeenAtCache = null
+        } else if (seenMsgs.size == 1) {
+            minSeenAtCache = seenAt
+        } else if (curMin != null && seenAt < curMin) {
+            minSeenAtCache = seenAt
+        }
+        if (seenMsgs.size <= DEFAULT_SEEN_MSG_MIN_ENTRIES) return@withLock
+
+        val nowSec = System.currentTimeMillis() / 1000L
+        val cutoff = nowSec - DEFAULT_SEEN_MSG_RETENTION_DAYS * 86_400L
+        val overMax = seenMsgs.size - DEFAULT_SEEN_MSG_MAX_ENTRIES
+        if (overMax <= 0) {
+            var m = minSeenAtCache
+            if (m == null) {
+                for (e in seenMsgs.values) {
+                    if (m == null || e.seenAt < m) m = e.seenAt
+                }
+                minSeenAtCache = m
+            }
+            if (m != null && m >= cutoff) return@withLock
+        } else if (overMax == 1) {
+            val m = minSeenAtCache
+            if (m != null && m >= cutoff) {
+                var victim: SeenMsgEntry? = null
+                var secondSeenAt: Long? = null
+                for (e in seenMsgs.values) {
+                    val v = victim
+                    if (v == null) {
+                        victim = e
+                        continue
+                    }
+                    val smaller = when {
+                        e.seenAt != v.seenAt -> e.seenAt < v.seenAt
+                        e.createdAt != v.createdAt -> e.createdAt < v.createdAt
+                        else -> e.msgId < v.msgId
+                    }
+                    if (smaller) {
+                        if (secondSeenAt == null || v.seenAt < secondSeenAt) secondSeenAt = v.seenAt
+                        victim = e
+                    } else if (secondSeenAt == null || e.seenAt < secondSeenAt) {
+                        secondSeenAt = e.seenAt
                     }
                 }
+                if (victim != null) {
+                    seenMsgs.remove(victim.msgId)
+                    if (victim.createdAt > replayWatermarkTs) replayWatermarkTs = victim.createdAt
+                }
+                minSeenAtCache = secondSeenAt
+                return@withLock
             }
         }
+
+        val sorted = seenMsgs.values.sortedWith(
+            compareBy<SeenMsgEntry>({ it.seenAt }, { it.createdAt }, { it.msgId })
+        )
+        minSeenAtCache = null
+        for (entry in sorted) {
+            val needCapEvict = seenMsgs.size > DEFAULT_SEEN_MSG_MAX_ENTRIES
+            if (!needCapEvict && seenMsgs.size <= DEFAULT_SEEN_MSG_MIN_ENTRIES) {
+                minSeenAtCache = entry.seenAt
+                break
+            }
+            if (!needCapEvict && entry.seenAt >= cutoff) {
+                minSeenAtCache = entry.seenAt
+                break
+            }
+            seenMsgs.remove(entry.msgId)
+            if (entry.createdAt > replayWatermarkTs) {
+                replayWatermarkTs = entry.createdAt
+            }
+        }
+    }
+
+    fun zero() {
+        KeysAndAuth.zeroBytes(masterSeed, localMetaKey)
+        masterSeed = null
+        localMetaKey = null
     }
 
     override suspend fun getReplayWatermark(): Long = mutex.withLock { replayWatermarkTs }
