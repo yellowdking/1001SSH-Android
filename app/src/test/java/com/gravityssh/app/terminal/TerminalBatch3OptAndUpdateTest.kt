@@ -101,55 +101,92 @@ class TerminalBatch3OptAndUpdateTest {
 
     @Test
     fun updateCheckerCheckLatestHandlesReleaseAssetsRedirectsAndRejections() = runTest {
-        // SemVer comparison edge cases
+        // SemVer comparison edge cases & major v2.0.0 transition
         assertEquals(0, UpdateChecker.compareSemver("v1.1.4+build99", "1.1.4"))
         assertTrue(UpdateChecker.compareSemver("1.1.4-alpha.1", "1.1.4-alpha.2") < 0)
         assertTrue(UpdateChecker.compareSemver("1.1.4-alpha.2", "1.1.4-beta") < 0)
         assertTrue(UpdateChecker.compareSemver("1.1.4", "1.1.4-rc.1") > 0)
         assertTrue(UpdateChecker.compareSemver("1.2", "1.1.9") > 0)
+        assertTrue(UpdateChecker.compareSemver("2.0.0", "1.4.1") > 0)
+        assertTrue(UpdateChecker.compareSemver("v2.0.0", "1.4.1") > 0)
+        assertTrue(UpdateChecker.compareSemver("1.4.1", "2.0.0") < 0)
+        assertEquals(0, UpdateChecker.compareSemver("2.0.0", "2.0.0"))
+        assertEquals(0, UpdateChecker.compareSemver("v2.0.0", "2.0.0"))
+        assertTrue(UpdateChecker.compareSemver("2.0.1", "2.0.0") > 0)
+        assertTrue(UpdateChecker.compareSemver("2.0.0", "2.0.1") < 0)
+        assertTrue(UpdateChecker.compareSemver("10.0.0", "2.0.0") > 0)
+        assertTrue(UpdateChecker.compareSemver("2.0.0", "10.0.0") < 0)
+        assertTrue(UpdateChecker.compareSemver("2.0.0-rc.1", "2.0.0") < 0)
+        assertTrue(UpdateChecker.compareSemver("2.0.0-rc.1", "1.4.1") > 0)
 
-        val validJson = """
+        val validV200Json = """
             {
-              "tag_name": "v1.2.0",
-              "html_url": "https://github.com/yellowdking/GravitySSH-Android/releases/tag/v1.2.0",
-              "body": "Release notes",
-              "published_at": "2026-11-28T00:00:00Z",
+              "tag_name": "v2.0.0",
+              "html_url": "https://github.com/yellowdking/GravitySSH-Android/releases/tag/v2.0.0",
+              "body": "Unified GravitySSH v2.0.0 release",
+              "published_at": "2026-12-04T00:00:00Z",
               "assets": [
                 {
+                  "name": "SHA256SUMS.txt",
+                  "browser_download_url": "https://github.com/yellowdking/GravitySSH-Android/releases/download/v2.0.0/SHA256SUMS.txt"
+                },
+                {
                   "name": "evil-release.apk",
-                  "browser_download_url": "https://github.com/attacker/GravitySSH-Android/releases/download/v1.2.0/evil-release.apk"
+                  "browser_download_url": "https://github.com/attacker/GravitySSH-Android/releases/download/v2.0.0/evil-release.apk"
                 },
                 {
-                  "name": "GravitySSH-Android-v1.2.0-debug.apk",
-                  "browser_download_url": "https://github.com/yellowdking/GravitySSH-Android/releases/download/v1.2.0/GravitySSH-Android-v1.2.0-debug.apk"
+                  "name": "GravitySSH-Android-v2.0.0-debug.apk",
+                  "browser_download_url": "https://github.com/yellowdking/GravitySSH-Android/releases/download/v2.0.0/GravitySSH-Android-v2.0.0-debug.apk"
                 },
                 {
-                  "name": "GravitySSH-Android-v1.2.0-release.apk",
-                  "browser_download_url": "https://github.com/yellowdking/GravitySSH-Android/releases/download/v1.2.0/GravitySSH-Android-v1.2.0-release.apk"
+                  "name": "GravitySSH-Android-v2.0.0-release.apk",
+                  "browser_download_url": "https://github.com/yellowdking/GravitySSH-Android/releases/download/v2.0.0/GravitySSH-Android-v2.0.0-release.apk"
                 }
               ]
             }
         """.trimIndent()
 
-        // 1. Trusted redirect followed + prefers trusted -release.apk over untrusted or debug apk
+        // 1. 1.4.1 -> v2.0.0 upgrade: trusted redirect followed + prefers trusted -release.apk + sends User-Agent
         val visited = ArrayList<String>()
-        val okChecker = object : UpdateChecker("1.1.4") {
+        val userAgents = ArrayList<String>()
+        val okChecker = object : UpdateChecker("1.4.1") {
             override suspend fun executeFetch(req: Request): FetchResult {
                 visited.add(req.url.toString())
+                userAgents.add(req.header("User-Agent").orEmpty())
                 return if (visited.size == 1) {
                     FetchResult(302, "https://api.github.com/repositories/42/releases/latest", "")
                 } else {
-                    FetchResult(200, null, validJson)
+                    FetchResult(200, null, validV200Json)
                 }
             }
         }
         val res = okChecker.checkLatest()
         assertEquals(2, visited.size)
-        assertEquals("1.2.0", res.latestVersion)
+        assertEquals(listOf("GravitySSH-Android/1.4.1", "GravitySSH-Android/1.4.1"), userAgents)
+        assertEquals("1.4.1", res.currentVersion)
+        assertEquals("2.0.0", res.latestVersion)
         assertTrue(res.hasUpdate)
         assertEquals(
-            "https://github.com/yellowdking/GravitySSH-Android/releases/download/v1.2.0/GravitySSH-Android-v1.2.0-release.apk",
+            "https://github.com/yellowdking/GravitySSH-Android/releases/download/v2.0.0/GravitySSH-Android-v2.0.0-release.apk",
             res.downloadUrl
+        )
+
+        // 1b. 2.0.0 == v2.0.0 already up-to-date check
+        var v200Ua = ""
+        val currentV200Checker = object : UpdateChecker("2.0.0") {
+            override suspend fun executeFetch(req: Request): FetchResult {
+                v200Ua = req.header("User-Agent").orEmpty()
+                return FetchResult(200, null, validV200Json)
+            }
+        }
+        val upToDateRes = currentV200Checker.checkLatest()
+        assertEquals("GravitySSH-Android/2.0.0", v200Ua)
+        assertEquals("2.0.0", upToDateRes.currentVersion)
+        assertEquals("2.0.0", upToDateRes.latestVersion)
+        assertFalse(upToDateRes.hasUpdate)
+        assertEquals(
+            "https://github.com/yellowdking/GravitySSH-Android/releases/download/v2.0.0/GravitySSH-Android-v2.0.0-release.apk",
+            upToDateRes.downloadUrl
         )
 
         // 2. Untrusted redirect host rejected
