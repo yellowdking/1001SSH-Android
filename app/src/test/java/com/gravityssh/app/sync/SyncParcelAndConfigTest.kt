@@ -106,11 +106,16 @@ class SyncParcelAndConfigTest {
         assertEquals("版本不兼容，请将两端升级至最新版本", verErrMsg)
         assertFalse(verErrMsg.contains("协议"))
 
-        // Audit all 33 ErrorCode constants + unknown code for strict minimalist Chinese copy & secret redaction
-        val allCodes = ErrorCode::class.java.declaredFields
+        // Audit all 35 ErrorCode constants + unknown code for strict minimalist Chinese copy & secret redaction
+        val knownCodes = ErrorCode::class.java.declaredFields
             .filter { it.type == String::class.java && java.lang.reflect.Modifier.isStatic(it.modifiers) }
-            .map { it.get(null) as String } + "ERR_UNKNOWN_FUTURE_CODE"
-        assertTrue("Expected >= 33 ErrorCode constants, got ${allCodes.size}", allCodes.size >= 34)
+            .map { it.get(null) as String }
+        val allCodes = knownCodes + "ERR_UNKNOWN_FUTURE_CODE"
+        assertTrue("Expected >= 35 ErrorCode constants, got ${knownCodes.size}", knownCodes.size >= 35)
+        for (code in knownCodes) {
+            val mapped = SyncConfig.toFriendlyException(SyncError(code, rawMessage = "raw $customUri")).message.orEmpty()
+            assertFalse("Unmapped ErrorCode $code fell through to generic fallback", mapped == "同步失败，请稍后重试")
+        }
         for (code in allCodes) {
             val mapped = SyncConfig.toFriendlyException(SyncError(code, rawMessage = "raw $customUri")).message.orEmpty()
             assertTrue("Empty friendly message for $code", mapped.isNotBlank())
