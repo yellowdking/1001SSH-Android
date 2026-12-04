@@ -139,8 +139,13 @@ class SyncServiceE2ETest {
         val envBin = System.getenv("SYNCTOOL_RELAY_BIN")?.trim()?.takeIf { it.isNotEmpty() }
         if (envBin != null && File(envBin).isFile) return File(envBin)
 
-        val synctoolDir = File("../synctool").canonicalFile
-        if (!File(synctoolDir, "cmd/synctool-relay/main.go").isFile) return null
+        val synctoolDir = listOf(
+            File("../synctool"),
+            File("../../synctool"),
+            File("C:/Users/me/.gemini/antigravity/scratch/synctool"),
+        ).mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+            .firstOrNull { File(it, "cmd/synctool-relay/main.go").isFile }
+            ?: return null
 
         val goCandidates = listOf(
             File("C:/Users/me/AppData/Local/GravitySSHTools/go/bin/go.exe"),
