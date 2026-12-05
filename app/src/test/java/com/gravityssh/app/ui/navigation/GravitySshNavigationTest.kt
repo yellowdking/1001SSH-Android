@@ -1,5 +1,6 @@
 package com.gravityssh.app.ui.navigation
 
+import com.gravityssh.app.ui.servers.shouldShowServerEditorBottomBar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -279,6 +280,81 @@ class GravitySshNavigationTest {
     }
 
     @Test
+    fun fullScreenEditorAndSftpOverlaysHideBottomBarAndRemountCleanly() {
+        val nav = SimulatedNavController()
+        val onSelectTab: (String) -> Unit = { route -> nav.navigateTopLevelTab(route) }
+        var slotTable: SimulatedBottomBarSlotTable? = SimulatedBottomBarSlotTable(onSelectTab)
+
+        // 1. Opening "新建主机" / "编辑主机" on `servers` hides GravityBottomBar so it never covers or shrinks the sheet
+        assertEquals(Routes.SERVERS, nav.currentRoute)
+        assertFalse(shouldHideBottomBar(Routes.SERVERS, imeCoversBottomBar = false, fullScreenOverlayOpen = false))
+        assertTrue(shouldHideBottomBar(Routes.SERVERS, imeCoversBottomBar = false, fullScreenOverlayOpen = true))
+        assertTrue(shouldHideBottomBar(Routes.SERVERS, imeCoversBottomBar = true, fullScreenOverlayOpen = true))
+        slotTable = null
+
+        // Closing ServerEditorSheet remounts GravityBottomBar cleanly with working tab switches
+        assertFalse(shouldHideBottomBar(Routes.SERVERS, imeCoversBottomBar = false, fullScreenOverlayOpen = false))
+        slotTable = SimulatedBottomBarSlotTable(onSelectTab)
+        slotTable.tap(Routes.TERMINAL)
+        slotTable.recompose(onSelectTab)
+        assertEquals(Routes.TERMINAL, nav.currentRoute)
+
+        // 2. Opening SftpSheet on `terminal` hides GravityBottomBar even when IME is closed
+        assertFalse(shouldHideBottomBar(Routes.TERMINAL, imeCoversBottomBar = false, fullScreenOverlayOpen = false))
+        assertTrue(shouldHideBottomBar(Routes.TERMINAL, imeCoversBottomBar = false, fullScreenOverlayOpen = true))
+        slotTable = null
+
+        // Closing SftpSheet remounts GravityBottomBar cleanly
+        assertFalse(shouldHideBottomBar(Routes.TERMINAL, imeCoversBottomBar = false, fullScreenOverlayOpen = false))
+        slotTable = SimulatedBottomBarSlotTable(onSelectTab)
+        slotTable.tap(Routes.SERVERS)
+        slotTable.recompose(onSelectTab)
+        assertEquals(Routes.SERVERS, nav.currentRoute)
+
+        // 3. ServerEditorSheet sticky bottom "测试连接" action bar visibility policy
+        assertTrue(shouldShowServerEditorBottomBar(imeVisible = false, screenHeightDp = 780))
+        assertTrue(shouldShowServerEditorBottomBar(imeVisible = true, screenHeightDp = 780))
+        assertTrue(shouldShowServerEditorBottomBar(imeVisible = true, screenHeightDp = 640))
+        assertTrue(shouldShowServerEditorBottomBar(imeVisible = true, screenHeightDp = 480))
+        assertTrue(shouldShowServerEditorBottomBar(imeVisible = false, screenHeightDp = 360))
+        assertFalse(shouldShowServerEditorBottomBar(imeVisible = true, screenHeightDp = 479))
+        assertFalse(shouldShowServerEditorBottomBar(imeVisible = true, screenHeightDp = 360))
+    }
+
+    @Test
+    fun fullScreenSheetsUseSafeDrawingAndFlowRowWithoutSecondaryDialogWindow() {
+        val uiDir = sequenceOf(
+            File("src/main/java/com/gravityssh/app/ui"),
+            File("app/src/main/java/com/gravityssh/app/ui")
+        ).firstOrNull { it.isDirectory }
+            ?: error("Could not locate com/gravityssh/app/ui source directory from ${File(".").absolutePath}")
+
+        val fullScreenSheetFiles = listOf(
+            File(uiDir, "servers/ServerEditorSheet.kt"),
+            File(uiDir, "sftp/SftpSheet.kt"),
+            File(uiDir, "sftp/SftpEditorDialog.kt")
+        )
+        for (sheetFile in fullScreenSheetFiles) {
+            assertTrue("Missing ${sheetFile.path}", sheetFile.isFile)
+            val src = sheetFile.readText()
+            assertFalse(
+                "${sheetFile.name} must not use secondary Compose Dialog window (b/391393405 clipping)",
+                src.contains("androidx.compose.ui.window.Dialog") || Regex("""\bDialog\s*\(""").containsMatchIn(src)
+            )
+            assertTrue("${sheetFile.name} must apply WindowInsets.safeDrawing", src.contains("WindowInsets.safeDrawing"))
+            assertTrue("${sheetFile.name} must register BackHandler", src.contains("BackHandler"))
+        }
+
+        val basicTabText = File(uiDir, "servers/ServerBasicTab.kt").readText()
+        assertTrue("ServerBasicTab must wrap option chips & color swatches via FlowRow", basicTabText.contains("FlowRow("))
+        assertFalse("ServerBasicTab must not hide options off-screen via horizontalScroll", basicTabText.contains("horizontalScroll"))
+
+        val securitySectionText = File(uiDir, "settings/SettingsSecuritySection.kt").readText()
+        assertTrue("SettingsSecuritySection auto-lock chips must wrap via FlowRow", securitySectionText.contains("FlowRow("))
+        assertFalse("SettingsSecuritySection must not hide chips via horizontalScroll", securitySectionText.contains("horizontalScroll"))
+    }
+
+    @Test
     fun uiSourceTreeHasZeroComposableLocalFunctionReferencesAndValidVersion() {
         val uiDir = sequenceOf(
             File("src/main/java/com/gravityssh/app/ui"),
@@ -331,10 +407,10 @@ class GravitySshNavigationTest {
         val versionFile = sequenceOf(File("../VERSION"), File("VERSION")).firstOrNull { it.isFile }
             ?: error("Could not locate root VERSION file")
         val versionName = versionFile.readText().trim()
-        assertEquals("2.0.0", versionName)
+        assertEquals("2.0.1", versionName)
         val parts = versionName.substringBefore('+').substringBefore('-').split('.').map { it.toInt() }
         assertEquals(3, parts.size)
         val versionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
-        assertEquals(20000, versionCode)
+        assertEquals(20001, versionCode)
     }
 }
