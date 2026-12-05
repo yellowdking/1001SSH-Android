@@ -47,7 +47,7 @@ def sha256_file(path: Path) -> str:
 def download(url: str, dest: Path) -> None:
     require_https(url)
     opener = urllib.request.build_opener(HttpsOnlyRedirectHandler)
-    req = urllib.request.Request(url, headers={"User-Agent": "GravitySSH-Android/2.0.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "GravitySSH-Android/2.0.1"})
     with opener.open(req, timeout=60) as resp, dest.open("wb") as out:
         require_https(resp.geturl())
         while True:
