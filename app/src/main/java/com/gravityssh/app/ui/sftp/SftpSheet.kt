@@ -1,18 +1,20 @@
 package com.gravityssh.app.ui.sftp
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gravityssh.app.model.*
 import com.gravityssh.app.ui.AppViewModel
@@ -136,13 +138,16 @@ fun SftpSheet(viewModel: AppViewModel, session: SessionTab, onDismiss: () -> Uni
         false
     }
 
-    Dialog(
-        onDismissRequest = {
-            if (!handleBack()) onDismiss()
-        },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    BackHandler(enabled = editingFile == null) {
+        if (!handleBack()) onDismiss()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        Surface(modifier = Modifier.fillMaxSize().imePadding(), color = AgBg) {
+        Surface(modifier = Modifier.fillMaxSize(), color = AgBg) {
             SftpBrowserContent(
                 serverName = session.serverName,
                 currentPath = currentPath,
@@ -168,36 +173,36 @@ fun SftpSheet(viewModel: AppViewModel, session: SessionTab, onDismiss: () -> Uni
                 onDismiss = onDismiss
             )
         }
-    }
 
-    SftpOverlays(
-        viewModel = viewModel,
-        sessionId = sid,
-        currentPath = currentPath,
-        sftp = sftp,
-        showMkdir = showMkdir,
-        selectedEntry = selectedEntry,
-        renamingEntry = renamingEntry,
-        deletingEntry = deletingEntry,
-        deletingBusy = deletingBusy,
-        editingFile = editingFile,
-        onDismissMkdir = { showMkdir = false },
-        onDismissSelected = { selectedEntry = null },
-        onStartRename = { selectedEntry = null; renamingEntry = it },
-        onDismissRename = { renamingEntry = null },
-        onStartDelete = { selectedEntry = null; deletingEntry = it },
-        onDismissDelete = { deletingEntry = null },
-        onSetDeleteBusy = { deletingBusy = it },
-        onOpenEditor = { editingFile = it },
-        onDismissEditor = { editingFile = null },
-        onStartDownload = { entry ->
-            selectedEntry = null
-            viewModel.setPendingSftpDownloadTarget(sid, entry.path, entry.name)
-            savedDownloadPath = entry.path
-            savedDownloadName = entry.name
-            downloadLauncher.launch(entry.name)
-        },
-        onReload = { reload(currentPath) },
-        onToast = viewModel::showToast
-    )
+        SftpOverlays(
+            viewModel = viewModel,
+            sessionId = sid,
+            currentPath = currentPath,
+            sftp = sftp,
+            showMkdir = showMkdir,
+            selectedEntry = selectedEntry,
+            renamingEntry = renamingEntry,
+            deletingEntry = deletingEntry,
+            deletingBusy = deletingBusy,
+            editingFile = editingFile,
+            onDismissMkdir = { showMkdir = false },
+            onDismissSelected = { selectedEntry = null },
+            onStartRename = { selectedEntry = null; renamingEntry = it },
+            onDismissRename = { renamingEntry = null },
+            onStartDelete = { selectedEntry = null; deletingEntry = it },
+            onDismissDelete = { deletingEntry = null },
+            onSetDeleteBusy = { deletingBusy = it },
+            onOpenEditor = { editingFile = it },
+            onDismissEditor = { editingFile = null },
+            onStartDownload = { entry ->
+                selectedEntry = null
+                viewModel.setPendingSftpDownloadTarget(sid, entry.path, entry.name)
+                savedDownloadPath = entry.path
+                savedDownloadName = entry.name
+                downloadLauncher.launch(entry.name)
+            },
+            onReload = { reload(currentPath) },
+            onToast = viewModel::showToast
+        )
+    }
 }

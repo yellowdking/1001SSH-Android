@@ -1,5 +1,6 @@
 package com.gravityssh.app.ui.sftp
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -7,12 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -45,8 +48,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.gravityssh.app.model.RemoteFileContent
 import com.gravityssh.app.ui.components.AgConfirmDialog
 import com.gravityssh.app.ui.theme.AgAccent
@@ -82,98 +83,102 @@ fun SftpEditorDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = requestClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(modifier = Modifier.fillMaxSize().imePadding(), color = AgBg) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(AgSurface)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = file.path.substringAfterLast('/') + if (hasChanges) " *" else "",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = AgText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = file.path,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = MonoFontFamily,
-                            color = AgMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = requestClose, enabled = !saving) {
-                            Text("关闭", color = AgMuted)
-                        }
-                        Button(
-                            onClick = {
-                                saving = true
-                                val snapshotText = editorState.text.toString()
-                                scope.launch {
-                                    try {
-                                        onSave(snapshotText)
-                                    } finally {
-                                        saving = false
-                                    }
-                                }
-                            },
-                            enabled = !saving,
-                            colors = ButtonDefaults.buttonColors(containerColor = AgAccent),
-                            shape = RoundedCornerShape(9.dp)
-                        ) {
-                            if (saving) {
-                                CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = Color.White)
-                                Spacer(Modifier.width(6.dp))
-                            }
-                            Text(if (saving) "保存中" else "保存", color = Color.White)
-                        }
-                    }
-                }
+    BackHandler(enabled = !confirmDiscard) {
+        requestClose()
+    }
 
-                val boxShape = RoundedCornerShape(10.dp)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(10.dp)
-                        .clip(boxShape)
-                        .background(AgInputBg, boxShape)
-                        .border(1.dp, AgBorder, boxShape)
-                ) {
-                    BasicTextField(
-                        state = editorState,
-                        enabled = !saving,
-                        textStyle = TextStyle(
-                            fontFamily = MonoFontFamily,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            color = AgText
-                        ),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.None,
-                            autoCorrectEnabled = false,
-                            keyboardType = KeyboardType.Text
-                        ),
-                        lineLimits = TextFieldLineLimits.MultiLine(),
-                        cursorBrush = SolidColor(AgAccent),
-                        scrollState = editorScrollState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp)
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+        color = AgBg
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AgSurface)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = file.path.substringAfterLast('/') + if (hasChanges) " *" else "",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = AgText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = file.path,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFontFamily,
+                        color = AgMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = requestClose, enabled = !saving) {
+                        Text("关闭", color = AgMuted)
+                    }
+                    Button(
+                        onClick = {
+                            saving = true
+                            val snapshotText = editorState.text.toString()
+                            scope.launch {
+                                try {
+                                    onSave(snapshotText)
+                                } finally {
+                                    saving = false
+                                }
+                            }
+                        },
+                        enabled = !saving,
+                        colors = ButtonDefaults.buttonColors(containerColor = AgAccent),
+                        shape = RoundedCornerShape(9.dp)
+                    ) {
+                        if (saving) {
+                            CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = Color.White)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(if (saving) "保存中" else "保存", color = Color.White)
+                    }
+                }
+            }
+
+            val boxShape = RoundedCornerShape(10.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(10.dp)
+                    .clip(boxShape)
+                    .background(AgInputBg, boxShape)
+                    .border(1.dp, AgBorder, boxShape)
+            ) {
+                BasicTextField(
+                    state = editorState,
+                    enabled = !saving,
+                    textStyle = TextStyle(
+                        fontFamily = MonoFontFamily,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = AgText
+                    ),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Text
+                    ),
+                    lineLimits = TextFieldLineLimits.MultiLine(),
+                    cursorBrush = SolidColor(AgAccent),
+                    scrollState = editorScrollState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp)
+                )
             }
         }
     }
