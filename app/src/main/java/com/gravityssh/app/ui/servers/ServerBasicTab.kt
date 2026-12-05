@@ -3,9 +3,7 @@ package com.gravityssh.app.ui.servers
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -23,6 +21,7 @@ import com.gravityssh.app.ui.components.AgPasswordField
 import com.gravityssh.app.ui.components.AgTextField
 import com.gravityssh.app.ui.theme.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ServerBasicTab(
     draft: ServerConfig,
@@ -47,27 +46,41 @@ fun ServerBasicTab(
     }
     AgTextField(draft.username, { onChange(draft.copy(username = it)) }, "用户名", mono = true)
 
-    Text("颜色标识", style = MaterialTheme.typography.labelMedium, color = AgMuted)
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ServerColorOptions.forEach { hex ->
-            val selected = draft.color.equals(hex, ignoreCase = true)
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(parseHexColor(hex))
-                    .border(if (selected) 2.5.dp else 0.dp, Color.White, CircleShape)
-                    .clickable { onChange(draft.copy(color = hex)) }
-            )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text("颜色标识", style = MaterialTheme.typography.labelMedium, color = AgMuted)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ServerColorOptions.forEach { hex ->
+                val selected = draft.color.equals(hex, ignoreCase = true)
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(parseHexColor(hex))
+                        .border(if (selected) 2.5.dp else 0.dp, Color.White, CircleShape)
+                        .clickable { onChange(draft.copy(color = hex)) }
+                )
+            }
         }
     }
 
-    Text("认证方式", style = MaterialTheme.typography.labelMedium, color = AgMuted)
-    ServerChipRow(
-        options = listOf(AuthType.PASSWORD to "密码", AuthType.KEY to "密钥", AuthType.BOTH to "密钥+密码"),
-        selected = draft.authType,
-        onSelect = { onChange(draft.copy(authType = it)) }
-    )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text("认证方式", style = MaterialTheme.typography.labelMedium, color = AgMuted)
+        ServerChipRow(
+            options = listOf(AuthType.PASSWORD to "密码", AuthType.KEY to "密钥", AuthType.BOTH to "密钥+密码"),
+            selected = draft.authType,
+            onSelect = { onChange(draft.copy(authType = it)) }
+        )
+    }
 
     if (draft.authType == AuthType.PASSWORD || draft.authType == AuthType.BOTH) {
         AgPasswordField(
@@ -83,19 +96,26 @@ fun ServerBasicTab(
 
 @Composable
 internal fun KeySelectorRow(label: String, keys: List<SSHKeyRecord>, selectedId: String, onSelect: (String) -> Unit) {
-    Text(label, style = MaterialTheme.typography.labelMedium, color = AgMuted)
-    if (keys.isEmpty()) {
-        Text("暂无密钥", style = MaterialTheme.typography.bodySmall, color = AgMuted)
-    } else {
-        ServerChipRow(keys.map { it.id to it.name }, selectedId, onSelect)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = AgMuted)
+        if (keys.isEmpty()) {
+            Text("暂无密钥", style = MaterialTheme.typography.bodySmall, color = AgMuted)
+        } else {
+            ServerChipRow(keys.map { it.id to it.name }, selectedId, onSelect)
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ServerChipRow(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         options.forEach { (id, label) ->
             AgFilterChip(

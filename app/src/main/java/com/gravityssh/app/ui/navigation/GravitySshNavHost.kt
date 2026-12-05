@@ -58,46 +58,6 @@ import com.gravityssh.app.ui.tools.ToolsScreen
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-object Routes {
-    const val SERVERS = "servers"
-    const val TERMINAL = "terminal"
-    const val KEYS = "keys"
-    const val TOOLS = "tools"
-    const val SETTINGS = "settings"
-    const val SYNC = "sync"
-}
-
-internal fun isSettingsSubRoute(route: String?): Boolean =
-    route == Routes.SYNC || route == Routes.KEYS || route == Routes.TOOLS
-
-internal fun shouldHideBottomBar(currentRoute: String, imeCoversBottomBar: Boolean): Boolean =
-    isSettingsSubRoute(currentRoute) || (currentRoute == Routes.TERMINAL && imeCoversBottomBar)
-
-internal fun resolveCurrentRoute(
-    backStackRoute: String?,
-    liveDestinationRoute: String?
-): String = backStackRoute ?: liveDestinationRoute ?: Routes.SERVERS
-
-internal inline fun executeTopLevelTabNavigation(
-    targetRoute: String,
-    hasStartDestination: () -> Boolean,
-    currentRoute: () -> String?,
-    popSubRouteDiscardState: (subRoute: String) -> Boolean,
-    popToServersSaveState: () -> Boolean,
-    navigateSaveAndRestoreState: (route: String) -> Unit
-) {
-    if (!hasStartDestination()) return
-    val curRoute = currentRoute()
-    if (curRoute != null && isSettingsSubRoute(curRoute)) {
-        popSubRouteDiscardState(curRoute)
-    }
-    if (currentRoute() == targetRoute) return
-    if (targetRoute == Routes.SERVERS && popToServersSaveState()) {
-        return
-    }
-    navigateSaveAndRestoreState(targetRoute)
-}
-
 internal fun NavHostController.navigateTopLevelTab(route: String) {
     val startDest = runCatching { graph.findStartDestination() }.getOrNull() ?: return
     executeTopLevelTabNavigation(
@@ -245,7 +205,16 @@ private fun GravityUnlockedContent(
             imeBottom >= threshold
         }
     }
-    val hideBottomBar = shouldHideBottomBar(currentRoute, imeCoversBottomBar)
+    var serversOverlayOpen by remember { mutableStateOf(false) }
+    var terminalOverlayOpen by remember { mutableStateOf(false) }
+    val fullScreenOverlayOpen =
+        (currentRoute == Routes.SERVERS && serversOverlayOpen) ||
+            (currentRoute == Routes.TERMINAL && terminalOverlayOpen)
+    val hideBottomBar = shouldHideBottomBar(
+        currentRoute = currentRoute,
+        imeCoversBottomBar = imeCoversBottomBar,
+        fullScreenOverlayOpen = fullScreenOverlayOpen
+    )
 
     LaunchedEffect(hideBottomBar) {
         if (hideBottomBar) onBottomBarHeightChange(0.dp)
@@ -294,13 +263,15 @@ private fun GravityUnlockedContent(
                         onConnectAndOpenTerminal = { server ->
                             viewModel.openServerSession(server)
                             onSelectTab(Routes.TERMINAL)
-                        }
+                        },
+                        onOverlayOpenChange = { serversOverlayOpen = it }
                     )
                 }
                 composable(Routes.TERMINAL) {
                     TerminalWorkspaceScreen(
                         viewModel = viewModel,
-                        onJumpToServers = { onSelectTab(Routes.SERVERS) }
+                        onJumpToServers = { onSelectTab(Routes.SERVERS) },
+                        onOverlayOpenChange = { terminalOverlayOpen = it }
                     )
                 }
                 composable(Routes.KEYS) {
