@@ -49,7 +49,11 @@ private fun resolveActiveTabMeta(tabs: List<SessionTab>, activeId: String?): Act
     }
 
 @Composable
-fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit) {
+fun TerminalWorkspaceScreen(
+    viewModel: AppViewModel,
+    onJumpToServers: () -> Unit,
+    onOverlayOpenChange: (Boolean) -> Unit = {}
+) {
     val vm = viewModel
     val cfg by remember(vm) {
         vm.vaultState.map { it.data.settings }.distinctUntilChanged()
@@ -99,10 +103,22 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
     var off by remember(sid) { mutableIntStateOf(0) }
     var dis by remember(sid) { mutableStateOf<String?>(null) }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            onOverlayOpenChange(false)
+        }
+    }
+
     val ctrl = tab?.let { mgr.getTerminalController(it.sessionId) }
     if (tab == null || ctrl == null) {
+        SideEffect {
+            onOverlayOpenChange(false)
+        }
         EmptyTerminalPlaceholder(onJumpToServers)
         return
+    }
+    SideEffect {
+        onOverlayOpenChange(sf)
     }
     val activeTab = tab!!
     val activeSid = activeTab.sessionId
@@ -229,7 +245,11 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
             onToggleKeyboard = toggleKeyboard,
             onCycleTouchMode = vm::cycleTouchCursorMode,
             onCycleTouchSensitivity = vm::cycleTouchCursorSensitivity,
-            onOpenSftp = { sf = true },
+            onOpenSftp = {
+                keyboard?.hide()
+                sf = true
+                onOverlayOpenChange(true)
+            },
             onOpenShortcuts = { dt = 0 },
             onOpenHistory = { dt = 2 },
             onPaste = { requestClipboardPaste(clip.getText()?.text.orEmpty(), cfg.pasteGuardEnabled, bk, vm::showToast, deliverPaste) { r, i -> ps = r to i } },
@@ -291,7 +311,10 @@ fun TerminalWorkspaceScreen(viewModel: AppViewModel, onJumpToServers: () -> Unit
         showSftp = sf,
         quickDrawerTab = dt,
         pendingPaste = ps,
-        onDismissSftp = { sf = false },
+        onDismissSftp = {
+            sf = false
+            onOverlayOpenChange(false)
+        },
         onRunScript = { cmd, ex -> mgr.runScript(activeSid, cmd, ex); dt = null },
         onRunShortcut = { sc ->
             vm.incrementShortcutUse(sc.id)

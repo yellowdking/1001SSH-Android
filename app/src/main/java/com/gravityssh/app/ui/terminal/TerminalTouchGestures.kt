@@ -14,24 +14,6 @@ internal const val TERM_PAD_Y = 4f
 private suspend fun AwaitPointerEventScope.nextPos(id: PointerId) =
     awaitPointerEvent().also { it.changes.forEach { c -> c.consume() } }.changes.firstOrNull { it.id == id && it.pressed }?.position
 
-internal fun dispatchTouchScrollSteps(
-    stepsUp: Int,
-    isAltScreen: Boolean,
-    currentScrollOffset: Int,
-    scrollbackSize: Int,
-    row: Int,
-    col: Int,
-    onScrollOffsetChange: (Int) -> Unit,
-    onAltScreenScroll: (linesUp: Int, row: Int, col: Int) -> Unit
-) {
-    if (stepsUp == 0) return
-    if (isAltScreen) {
-        onAltScreenScroll(stepsUp, row, col)
-    } else {
-        onScrollOffsetChange((currentScrollOffset + stepsUp).coerceIn(0, scrollbackSize))
-    }
-}
-
 internal suspend fun PointerInputScope.detectTerminalMouseWheel(
     getIsAltScreen: () -> Boolean,
     getCellW: () -> Float,
