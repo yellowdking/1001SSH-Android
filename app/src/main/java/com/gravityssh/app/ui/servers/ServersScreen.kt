@@ -3,6 +3,7 @@ package com.gravityssh.app.ui.servers
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -33,7 +34,8 @@ private data class ServersVaultSlice(
 @Composable
 fun ServersScreen(
     viewModel: AppViewModel,
-    onConnectAndOpenTerminal: (ServerConfig) -> Unit
+    onConnectAndOpenTerminal: (ServerConfig) -> Unit,
+    onOverlayOpenChange: (Boolean) -> Unit = {}
 ) {
     val slice by remember(viewModel) {
         viewModel.vaultState
@@ -57,6 +59,7 @@ fun ServersScreen(
     val servers = slice.servers
     val keys = slice.keys
 
+    val listState = rememberLazyListState()
     var query by rememberSaveable { mutableStateOf("") }
     var editingServerOpen by rememberSaveable { mutableStateOf(false) }
     var editingServerId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -68,11 +71,33 @@ fun ServersScreen(
         val id = editingServerId
         if (id.isNullOrBlank()) ServerConfig() else servers.find { it.id == id }
     }
+    val editorVisible = editingServer != null
+
+    SideEffect {
+        onOverlayOpenChange(editorVisible)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            onOverlayOpenChange(false)
+        }
+    }
     LaunchedEffect(editingServerOpen, editingServerId, servers) {
         if (editingServerOpen && !editingServerId.isNullOrBlank() && servers.none { it.id == editingServerId }) {
             editingServerOpen = false
             editingServerId = null
+            onOverlayOpenChange(false)
         }
+    }
+
+    val openEditor: (String?) -> Unit = { id ->
+        editingServerId = id
+        editingServerOpen = true
+        onOverlayOpenChange(true)
+    }
+    val closeEditor: () -> Unit = {
+        editingServerOpen = false
+        editingServerId = null
+        onOverlayOpenChange(false)
     }
 
     val filtered = remember(servers, query) {
@@ -84,6 +109,22 @@ fun ServersScreen(
         }
     }
     val grouped = remember(filtered) { filtered.groupBy { it.group.ifBlank { "默认分组" } }.toSortedMap() }
+
+    if (editingServer != null) {
+        ServerEditorSheet(
+            initial = editingServer,
+            allServers = servers,
+            allKeys = keys,
+            onSave = {
+                viewModel.saveServer(it)
+                closeEditor()
+            },
+            onTest = { viewModel.testServerConnection(it) },
+            onClearHostCache = { h, p -> viewModel.clearHostKnownKey(h, p) },
+            onDismiss = closeEditor
+        )
+        return
+    }
 
     Scaffold(
         containerColor = AgBg,
@@ -105,10 +146,7 @@ fun ServersScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = {
-                    editingServerId = null
-                    editingServerOpen = true
-                },
+                onClick = { openEditor(null) },
                 containerColor = AgAccent,
                 contentColor = Color.White,
                 shape = RoundedCornerShape(16.dp)
@@ -126,14 +164,15 @@ fun ServersScreen(
                     subtitle = "",
                     actionLabel = if (servers.isEmpty()) "新建主机" else null,
                     onAction = if (servers.isEmpty()) {
-                        {
-                            editingServerId = null
-                            editingServerOpen = true
-                        }
+                        { openEditor(null) }
                     } else null
                 )
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 84.dp)) {
+                LazyColumn(
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 84.dp)
+                ) {
                     grouped.forEach { (groupName, list) ->
                         item(key = "hdr_$groupName") {
                             Text("$groupName (${list.size})", style = MaterialTheme.typography.labelMedium, color = AgMuted, modifier = Modifier.padding(top = 6.dp, bottom = 2.dp))
@@ -142,10 +181,7 @@ fun ServersScreen(
                             ServerCardItem(
                                 server = server,
                                 onConnect = { onConnectAndOpenTerminal(server) },
-                                onEdit = {
-                                    editingServerId = server.id
-                                    editingServerOpen = true
-                                },
+                                onEdit = { openEditor(server.id) },
                                 onDelete = { deletingServer = server }
                             )
                         }
@@ -155,22 +191,6 @@ fun ServersScreen(
         }
     }
 
-    editingServer?.let { server ->
-        ServerEditorSheet(
-            server, servers, keys,
-            onSave = {
-                viewModel.saveServer(it)
-                editingServerOpen = false
-                editingServerId = null
-            },
-            onTest = { viewModel.testServerConnection(it) },
-            onClearHostCache = { h, p -> viewModel.clearHostKnownKey(h, p) },
-            onDismiss = {
-                editingServerOpen = false
-                editingServerId = null
-            }
-        )
-    }
     deletingServer?.let { t ->
         AgConfirmDialog("删除主机", "确定删除「${t.name} (${t.host}:${t.port})」？", "删除", dangerous = true, onConfirm = {
             viewModel.deleteServer(t.id); deletingServer = null

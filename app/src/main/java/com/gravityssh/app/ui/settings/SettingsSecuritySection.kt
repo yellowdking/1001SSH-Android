@@ -1,9 +1,7 @@
 package com.gravityssh.app.ui.settings
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
@@ -47,6 +45,7 @@ private val AUTO_LOCK_OPTIONS = listOf(
     30 to "30分钟"
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsSecuritySection(viewModel: AppViewModel) {
     val context = LocalContext.current
@@ -141,11 +140,10 @@ fun SettingsSecuritySection(viewModel: AppViewModel) {
             color = if (lockActive) AgText else AgMuted
         )
         Spacer(Modifier.height(4.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             AUTO_LOCK_OPTIONS.forEach { (minutes, label) ->
                 AgFilterChip(

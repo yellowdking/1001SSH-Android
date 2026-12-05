@@ -22,11 +22,16 @@ fun ServerProxyTab(
     onChange: (ServerConfig) -> Unit
 ) {
     val p = draft.proxy
-    Text("代理协议", style = MaterialTheme.typography.labelMedium, color = AgMuted)
-    ServerChipRow(
-        listOf(ProxyType.NONE to "直连", ProxyType.SOCKS5 to "SOCKS5", ProxyType.HTTP to "HTTP"),
-        p.type
-    ) { onChange(draft.copy(proxy = p.copy(type = it))) }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text("代理协议", style = MaterialTheme.typography.labelMedium, color = AgMuted)
+        ServerChipRow(
+            listOf(ProxyType.NONE to "直连", ProxyType.SOCKS5 to "SOCKS5", ProxyType.HTTP to "HTTP"),
+            p.type
+        ) { onChange(draft.copy(proxy = p.copy(type = it))) }
+    }
     if (p.type != ProxyType.NONE) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AgTextField(p.host, { onChange(draft.copy(proxy = p.copy(host = it))) }, "代理地址", mono = true, modifier = Modifier.weight(2f))
@@ -55,20 +60,30 @@ fun ServerJumpTab(
     onChange: (ServerConfig) -> Unit
 ) {
     val j = draft.jumpHost
-    Text("跳板机模式", style = MaterialTheme.typography.labelMedium, color = AgMuted)
-    ServerChipRow(
-        listOf(JumpMode.NONE to "不使用", JumpMode.SERVER to "已有主机", JumpMode.CUSTOM to "自定义跳板"),
-        j.mode
-    ) { onChange(draft.copy(jumpHost = j.copy(mode = it))) }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text("跳板机模式", style = MaterialTheme.typography.labelMedium, color = AgMuted)
+        ServerChipRow(
+            listOf(JumpMode.NONE to "不使用", JumpMode.SERVER to "已有主机", JumpMode.CUSTOM to "自定义跳板"),
+            j.mode
+        ) { onChange(draft.copy(jumpHost = j.copy(mode = it))) }
+    }
     when (j.mode) {
         JumpMode.SERVER -> {
             val candidates = allServers.filter {
                 it.id != draft.id && !VaultCrudOps.wouldCreateJumpCycle(draft.id, it.id, allServers)
             }
-            Text("选择堡垒机", style = MaterialTheme.typography.labelMedium, color = AgMuted)
-            if (candidates.isEmpty()) Text("暂无其他可选主机", style = MaterialTheme.typography.bodySmall, color = AgMuted)
-            else ServerChipRow(candidates.map { it.id to "${it.name} (${it.host})" }, j.serverId) {
-                onChange(draft.copy(jumpHost = j.copy(serverId = it)))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text("选择堡垒机", style = MaterialTheme.typography.labelMedium, color = AgMuted)
+                if (candidates.isEmpty()) Text("暂无其他可选主机", style = MaterialTheme.typography.bodySmall, color = AgMuted)
+                else ServerChipRow(candidates.map { it.id to "${it.name} (${it.host})" }, j.serverId) {
+                    onChange(draft.copy(jumpHost = j.copy(serverId = it)))
+                }
             }
         }
         JumpMode.CUSTOM -> {
@@ -85,8 +100,14 @@ fun ServerJumpTab(
                 )
             }
             AgTextField(j.username, { onChange(draft.copy(jumpHost = j.copy(username = it))) }, "跳板用户名", mono = true)
-            ServerChipRow(listOf(AuthType.PASSWORD to "密码", AuthType.KEY to "密钥", AuthType.BOTH to "两者"), j.authType) {
-                onChange(draft.copy(jumpHost = j.copy(authType = it)))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text("认证方式", style = MaterialTheme.typography.labelMedium, color = AgMuted)
+                ServerChipRow(listOf(AuthType.PASSWORD to "密码", AuthType.KEY to "密钥", AuthType.BOTH to "密钥+密码"), j.authType) {
+                    onChange(draft.copy(jumpHost = j.copy(authType = it)))
+                }
             }
             if (j.authType != AuthType.KEY) {
                 AgPasswordField(j.password, { onChange(draft.copy(jumpHost = j.copy(password = it))) }, "跳板密码")
