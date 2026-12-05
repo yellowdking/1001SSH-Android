@@ -110,6 +110,7 @@ fun RenameKeyDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GenerateKeyDialog(
     onGenerate: (type: String, name: String, comment: String, onResult: (Boolean) -> Unit) -> Unit,
@@ -125,7 +126,10 @@ fun GenerateKeyDialog(
         containerColor = AgPanel,
         title = { Text("生成密钥", color = AgText) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 AgTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -133,7 +137,11 @@ fun GenerateKeyDialog(
                     placeholder = "输入名称（留空自动命名）",
                     enabled = !busy
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     AgFilterChip(
                         selected = keyType == "ed25519",
                         onClick = { if (!busy) keyType = "ed25519" },

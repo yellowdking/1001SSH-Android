@@ -29,9 +29,6 @@ private val BOTTOM_TABS = listOf(
     NavTab(Routes.SETTINGS, "设置", Icons.Rounded.Settings)
 )
 
-internal fun isTopLevelTabSelected(currentRoute: String, tabRoute: String): Boolean =
-    currentRoute == tabRoute || (tabRoute == Routes.SETTINGS && isSettingsSubRoute(currentRoute))
-
 @Composable
 fun GravityBottomBar(
     currentRoute: String,
