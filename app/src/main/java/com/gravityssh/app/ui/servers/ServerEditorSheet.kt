@@ -1,5 +1,6 @@
 package com.gravityssh.app.ui.servers
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -13,9 +14,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.gravityssh.app.model.AuthType
 import com.gravityssh.app.model.JumpHostConfig
 import com.gravityssh.app.model.JumpMode
@@ -295,122 +297,175 @@ fun ServerEditorSheet(
         )
     }
 
-    Dialog(onDismissRequest = requestDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.fillMaxSize().imePadding(), color = AgBg) {
-            Column(modifier = Modifier.fillMaxSize()) {
+    val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val showBottomActionBar = shouldShowServerEditorBottomBar(
+        imeVisible = imeVisible,
+        screenHeightDp = configuration.screenHeightDp
+    )
+
+    BackHandler(enabled = !confirmDiscard) {
+        requestDismiss()
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+        color = AgBg
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AgSurface)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (initial.id.isBlank()) "新建主机" else "编辑主机",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = AgText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth().background(AgSurface).padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(if (initial.id.isBlank()) "新建主机" else "编辑主机", style = MaterialTheme.typography.titleLarge, color = AgText)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = requestDismiss) { Text("取消", color = AgMuted) }
-                        Button(
-                            onClick = { buildValidatedServer()?.let(onSave) },
-                            enabled = draft.host.isNotBlank(),
-                            colors = ButtonDefaults.buttonColors(containerColor = AgAccent),
-                            shape = RoundedCornerShape(10.dp)
-                        ) { Text("保存", color = Color.White) }
-                    }
+                    TextButton(onClick = requestDismiss) { Text("取消", color = AgMuted) }
+                    Button(
+                        onClick = { buildValidatedServer()?.let(onSave) },
+                        enabled = draft.host.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = AgAccent),
+                        shape = RoundedCornerShape(10.dp)
+                    ) { Text("保存", color = Color.White) }
                 }
-                TabRow(
-                    selectedTabIndex = tabIndex,
-                    containerColor = AgSurface,
-                    contentColor = AgAccent,
-                    indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[tabIndex]), color = AgAccent) }
-                ) {
-                    tabs.forEachIndexed { i, title ->
-                        Tab(selected = tabIndex == i, onClick = { tabIndex = i }, text = { Text(title, color = if (tabIndex == i) AgText else AgMuted) })
-                    }
-                }
-                Column(
-                    modifier = Modifier.weight(1f).verticalScroll(scrollState).padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(11.dp)
-                ) {
-                    when (tabIndex) {
-                        0 -> ServerBasicTab(
-                            draft = draft,
-                            portText = portText,
-                            keys = allKeys,
-                            onPortTextChange = { raw ->
-                                val digits = raw.filter(Char::isDigit).take(5)
-                                portText = digits
-                                testResult = null
-                                validationError = null
-                                digits.toIntOrNull()?.takeIf { it in 1..65535 }?.let { port = it }
-                            },
-                            onChange = updateDraft
-                        )
-                        1 -> ServerProxyTab(
-                            draft = draft,
-                            proxyPortText = proxyPortText,
-                            onProxyPortTextChange = { raw ->
-                                val digits = raw.filter(Char::isDigit).take(5)
-                                proxyPortText = digits
-                                testResult = null
-                                validationError = null
-                                proxyPort = digits.toIntOrNull() ?: 0
-                            },
-                            onChange = updateDraft
-                        )
-                        2 -> ServerJumpTab(
-                            draft = draft,
-                            jumpPortText = jumpPortText,
-                            allServers = allServers,
-                            keys = allKeys,
-                            onJumpPortTextChange = { raw ->
-                                val digits = raw.filter(Char::isDigit).take(5)
-                                jumpPortText = digits
-                                testResult = null
-                                validationError = null
-                                digits.toIntOrNull()?.takeIf { it in 1..65535 }?.let {
-                                    jumpPort = it
-                                }
-                            },
-                            onChange = updateDraft
-                        )
-                        3 -> ServerAdvancedTab(
-                            draft = draft,
-                            timeoutText = timeoutText,
-                            keepAliveText = keepAliveText,
-                            onTimeoutTextChange = { raw ->
-                                val digits = raw.filter(Char::isDigit).take(3)
-                                timeoutText = digits
-                                testResult = null
-                                validationError = null
-                                digits.toIntOrNull()?.let { timeoutSeconds = it }
-                            },
-                            onKeepAliveTextChange = { raw ->
-                                val digits = raw.filter(Char::isDigit).take(3)
-                                keepAliveText = digits
-                                testResult = null
-                                validationError = null
-                                digits.toIntOrNull()?.let { keepAliveSeconds = it }
-                            },
-                            onChange = updateDraft,
-                            onClearHostCache = {
-                                if (draft.host.isNotBlank()) {
-                                    val p = portText.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: draft.port
-                                    onClearHostCache(draft.host.trim(), p)
-                                }
-                            }
-                        )
-                    }
-                }
-                if (validationError != null || testResult != null) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().background(AgPanel).padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        validationError?.let { AgStatusBanner(message = it, color = AgDanger) }
-                        testResult?.let { (ok, msg) ->
-                            AgStatusBanner(message = msg, color = if (ok) AgSuccess else AgDanger)
+            }
+            TabRow(
+                selectedTabIndex = tabIndex,
+                containerColor = AgSurface,
+                contentColor = AgAccent,
+                indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[tabIndex]), color = AgAccent) }
+            ) {
+                tabs.forEachIndexed { i, title ->
+                    Tab(
+                        selected = tabIndex == i,
+                        onClick = { tabIndex = i },
+                        text = {
+                            Text(
+                                text = title,
+                                color = if (tabIndex == i) AgText else AgMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(scrollState)
+                    .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when (tabIndex) {
+                    0 -> ServerBasicTab(
+                        draft = draft,
+                        portText = portText,
+                        keys = allKeys,
+                        onPortTextChange = { raw ->
+                            val digits = raw.filter(Char::isDigit).take(5)
+                            portText = digits
+                            testResult = null
+                            validationError = null
+                            digits.toIntOrNull()?.takeIf { it in 1..65535 }?.let { port = it }
+                        },
+                        onChange = updateDraft
+                    )
+                    1 -> ServerProxyTab(
+                        draft = draft,
+                        proxyPortText = proxyPortText,
+                        onProxyPortTextChange = { raw ->
+                            val digits = raw.filter(Char::isDigit).take(5)
+                            proxyPortText = digits
+                            testResult = null
+                            validationError = null
+                            proxyPort = digits.toIntOrNull() ?: 0
+                        },
+                        onChange = updateDraft
+                    )
+                    2 -> ServerJumpTab(
+                        draft = draft,
+                        jumpPortText = jumpPortText,
+                        allServers = allServers,
+                        keys = allKeys,
+                        onJumpPortTextChange = { raw ->
+                            val digits = raw.filter(Char::isDigit).take(5)
+                            jumpPortText = digits
+                            testResult = null
+                            validationError = null
+                            digits.toIntOrNull()?.takeIf { it in 1..65535 }?.let {
+                                jumpPort = it
+                            }
+                        },
+                        onChange = updateDraft
+                    )
+                    3 -> ServerAdvancedTab(
+                        draft = draft,
+                        timeoutText = timeoutText,
+                        keepAliveText = keepAliveText,
+                        onTimeoutTextChange = { raw ->
+                            val digits = raw.filter(Char::isDigit).take(3)
+                            timeoutText = digits
+                            testResult = null
+                            validationError = null
+                            digits.toIntOrNull()?.let { timeoutSeconds = it }
+                        },
+                        onKeepAliveTextChange = { raw ->
+                            val digits = raw.filter(Char::isDigit).take(3)
+                            keepAliveText = digits
+                            testResult = null
+                            validationError = null
+                            digits.toIntOrNull()?.let { keepAliveSeconds = it }
+                        },
+                        onChange = updateDraft,
+                        onClearHostCache = {
+                            if (draft.host.isNotBlank()) {
+                                val p = portText.trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: draft.port
+                                onClearHostCache(draft.host.trim(), p)
+                            }
+                        }
+                    )
+                }
+            }
+            if (validationError != null || testResult != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(AgPanel)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    validationError?.let { AgStatusBanner(message = it, color = AgDanger) }
+                    testResult?.let { (ok, msg) ->
+                        AgStatusBanner(message = msg, color = if (ok) AgSuccess else AgDanger)
                     }
                 }
+            }
+            if (showBottomActionBar) {
                 HorizontalDivider(color = AgBorder)
-                Row(modifier = Modifier.fillMaxWidth().background(AgPanel).padding(12.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(AgPanel)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
                     OutlinedButton(
                         onClick = {
                             if (testing) return@OutlinedButton
