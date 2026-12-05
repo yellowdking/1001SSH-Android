@@ -29,38 +29,6 @@ private data class QuickDrawerVaultSlice(
     val history: List<CommandRecord>
 )
 
-private val BRACKETED_PASTE_SEQ_RE = Regex("(?:\\u001B\\[|\\u009B)20[01]~")
-
-internal fun formatPastePayload(text: String, bracketedPaste: Boolean): String {
-    var clean = PasteGuard.sanitizePasteText(text)
-    // Defense-in-depth loop-strip against nested ESC/C1 bracketed-paste breakout payloads
-    while (BRACKETED_PASTE_SEQ_RE.containsMatchIn(clean)) {
-        clean = clean.replace(BRACKETED_PASTE_SEQ_RE, "")
-    }
-    if (clean.isEmpty()) return ""
-    // Convert LF -> CR before wrapping bracketed paste so raw TTY editors (e.g. nano) never see 0x0A (^J Justify)
-    val crNormalized = clean.replace("\n", "\r")
-    return if (bracketedPaste) "\u001B[200~$crNormalized\u001B[201~" else crNormalized
-}
-
-internal fun requestClipboardPaste(
-    clip: String,
-    guardEnabled: Boolean,
-    bracketedPaste: Boolean,
-    onEmptyToast: (String) -> Unit,
-    onDeliver: (String) -> Unit,
-    onConfirmNeeded: (String, PasteInspection) -> Unit
-) {
-    if (clip.isEmpty()) {
-        onEmptyToast("剪贴板为空")
-    } else if (guardEnabled) {
-        val insp = PasteGuard.inspect(clip, bracketedPaste)
-        if (insp.needsConfirm) onConfirmNeeded(clip, insp) else onDeliver(clip)
-    } else {
-        onDeliver(clip)
-    }
-}
-
 @Composable
 internal fun EmptyTerminalPlaceholder(onJumpToServers: () -> Unit) {
     Box(Modifier.fillMaxSize().background(AgBg), contentAlignment = Alignment.Center) {
