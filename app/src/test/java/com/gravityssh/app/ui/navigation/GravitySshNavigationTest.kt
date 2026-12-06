@@ -1,11 +1,16 @@
 package com.gravityssh.app.ui.navigation
 
+import com.gravityssh.app.model.SyncRelayStatusUi
 import com.gravityssh.app.ui.runCatchingNonCancel
 import com.gravityssh.app.ui.sanitizeUploadDisplayName
 import com.gravityssh.app.ui.servers.shouldShowServerEditorBottomBar
+import com.gravityssh.app.ui.sync.advanceRelayUnlockTap
 import com.gravityssh.app.ui.sync.computeQrScannerPreviewHeightDp
+import com.gravityssh.app.ui.sync.formatCustomRelayResetLabel
 import com.gravityssh.app.ui.sync.formatEpochSecShort
+import com.gravityssh.app.ui.sync.formatSettingsRelaySubtitle
 import com.gravityssh.app.ui.sync.formatSyncBytes
+import com.gravityssh.app.ui.sync.formatSyncRelayCardSubtitle
 import com.gravityssh.app.ui.sync.formatSyncRoomCode
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
@@ -448,11 +453,88 @@ class GravitySshNavigationTest {
         val versionFile = sequenceOf(File("../VERSION"), File("VERSION")).firstOrNull { it.isFile }
             ?: error("Could not locate root VERSION file")
         val versionName = versionFile.readText().trim()
-        assertEquals("2.0.2", versionName)
+        assertEquals("2.0.3", versionName)
         val parts = versionName.substringBefore('+').substringBefore('-').split('.').map { it.toInt() }
         assertEquals(3, parts.size)
         val versionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
-        assertEquals(20002, versionCode)
+        assertEquals(20003, versionCode)
+
+        val relayCardText = File(uiDir, "sync/SyncRelayCard.kt").readText()
+        assertTrue(relayCardText.contains("启用官方中继"))
+        assertTrue(relayCardText.contains("indication = null"))
+        assertTrue(relayCardText.contains("WindowInsets.safeDrawing"))
+        assertTrue(relayCardText.contains("imePadding()"))
+        assertFalse(Regex("""\brememberSaveable\s*\(""").containsMatchIn(relayCardText))
+    }
+
+    @Test
+    fun relayUnlockSevenTapWindowTimeoutAndMinimalistCopyPolicies() {
+        var count = 0
+        var lastAt = 0L
+
+        // Taps 1..6 within 3000ms intervals increment without triggering
+        for (expected in 1..6) {
+            val now = expected * 500L
+            val (nextCount, triggered) = advanceRelayUnlockTap(count, lastAt, now)
+            assertEquals(expected, nextCount)
+            assertFalse(triggered)
+            count = nextCount
+            lastAt = now
+        }
+
+        // Wait 3001ms (> 3000ms window) -> resets sequence to tap 1 instead of triggering
+        val afterTimeout = lastAt + 3_001L
+        val (resetCount, timedOutTrigger) = advanceRelayUnlockTap(count, lastAt, afterTimeout)
+        assertEquals(1, resetCount)
+        assertFalse(timedOutTrigger)
+        count = resetCount
+        lastAt = afterTimeout
+
+        // Taps 2..6 at exact 3000ms boundary stay within window
+        for (expected in 2..6) {
+            val now = lastAt + 3_000L
+            val (nextCount, triggered) = advanceRelayUnlockTap(count, lastAt, now)
+            assertEquals(expected, nextCount)
+            assertFalse(triggered)
+            count = nextCount
+            lastAt = now
+        }
+
+        // 7th tap triggers unlock dialog and resets counter to 0
+        val seventhAt = lastAt + 400L
+        val (afterTriggerCount, triggered) = advanceRelayUnlockTap(count, lastAt, seventhAt)
+        assertEquals(0, afterTriggerCount)
+        assertTrue(triggered)
+
+        // Subsequent tap starts fresh at 1
+        val (freshCount, freshTriggered) = advanceRelayUnlockTap(afterTriggerCount, seventhAt, seventhAt + 100L)
+        assertEquals(1, freshCount)
+        assertFalse(freshTriggered)
+
+        // Clock rollback resets safely to 1
+        val (rollbackCount, rollbackTriggered) = advanceRelayUnlockTap(4, 5_000L, 4_999L)
+        assertEquals(1, rollbackCount)
+        assertFalse(rollbackTriggered)
+
+        // Minimalist relay copy across SettingsScreen & SyncRelayCard
+        assertEquals("未配置中继", formatSettingsRelaySubtitle("disabled"))
+        assertEquals("官方默认中继", formatSettingsRelaySubtitle("default"))
+        assertEquals("自定义中继", formatSettingsRelaySubtitle("custom"))
+
+        assertEquals("未配置中继", formatSyncRelayCardSubtitle(SyncRelayStatusUi(mode = "disabled")))
+        assertEquals("官方默认中继", formatSyncRelayCardSubtitle(SyncRelayStatusUi(mode = "default")))
+        assertEquals(
+            "https://198.51.100.9:54843",
+            formatSyncRelayCardSubtitle(
+                SyncRelayStatusUi(
+                    mode = "custom",
+                    endpoint = "https://198.51.100.9:54843",
+                    redactedUri = "synctool://relay?v=1&u=https%3A%2F%2F198.51.100.9%3A54843#[REDACTED]"
+                )
+            )
+        )
+        assertEquals("清除自定义中继", formatCustomRelayResetLabel(officialUnlocked = false))
+        assertEquals("恢复官方默认中继", formatCustomRelayResetLabel(officialUnlocked = true))
     }
 
     @Test
