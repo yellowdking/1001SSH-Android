@@ -11,6 +11,9 @@ import com.yellowdking.synctool.envelope.ManifestCodec
 import com.yellowdking.synctool.envelope.PairBindPayload
 import com.yellowdking.synctool.envelope.SyncError
 import java.nio.charset.StandardCharsets
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 
 internal suspend fun SyncClient.decodeM2OrBurn(
@@ -241,6 +244,11 @@ internal suspend fun SyncClient.verifyAndSavePeerBind(
     if (prevCard != null && prevCard.inboundTokenId.isNotEmpty() && prevCard.inboundTokenId != inboundTokenId) {
         try {
             deleteRelayDepositTokenStrict(st, prevCard.inboundTokenId)
+        } catch (ce: CancellationException) {
+            withContext(NonCancellable) {
+                keyStore.addPendingTokenDelete(prevCard.inboundTokenId)
+            }
+            throw ce
         } catch (_: Throwable) {
             keyStore.addPendingTokenDelete(prevCard.inboundTokenId)
         }
