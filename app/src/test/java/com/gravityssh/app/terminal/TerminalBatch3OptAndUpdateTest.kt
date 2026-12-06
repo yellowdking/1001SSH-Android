@@ -221,6 +221,57 @@ class TerminalBatch3OptAndUpdateTest {
         assertTrue(runCatching { errorChecker.checkLatest() }.exceptionOrNull() is IOException)
     }
 
+    @Test
+    fun bulkScrollUpAndDownPreserveCowSnapshotsScrollbackCapAndAltScreenFastPath() {
+        // 1. Multi-line CSI 3 S scrollUp with capped maxScrollback = 2
+        val buf = TerminalBuffer(initialCols = 16, initialRows = 5, maxScrollback = 2)
+        val parser = AnsiParser(buf)
+        parser.feed("L0\r\nL1\r\nL2\r\nL3\r\nL4")
+        val snapBefore = buf.snapshot()
+
+        parser.feed("\u001B[3S") // scroll up 3 lines: L0 evicted, L1 & L2 retained in scrollback, L3->0, L4->1
+        val snapAfterUp = buf.snapshot()
+        assertEquals("L3", rowText(snapAfterUp.lines[0]))
+        assertEquals("L4", rowText(snapAfterUp.lines[1]))
+        assertEquals("", rowText(snapAfterUp.lines[2]))
+        assertEquals("", rowText(snapAfterUp.lines[4]))
+        assertSame("Clean shifted row L3 must reuse cached snapshot", snapBefore.lines[3], snapAfterUp.lines[0])
+        assertSame("Clean shifted row L4 must reuse cached snapshot", snapBefore.lines[4], snapAfterUp.lines[1])
+        assertEquals(2, snapAfterUp.scrollbackSize)
+
+        val sbSnap = buf.snapshot(scrollOffset = 2)
+        assertEquals("L1", rowText(sbSnap.lines[0]))
+        assertEquals("L2", rowText(sbSnap.lines[1]))
+
+        // 2. Multi-line CSI 2 T scrollDown within DECSTBM scroll region [rows 2..4] (1-based) = indices 1..3
+        parser.feed("\u001B[1;1HTopKeep\u001B[2;1HMidA\u001B[3;1HMidB\u001B[4;1HMidC\u001B[5;1HBotKeep")
+        val snapPreRegion = buf.snapshot()
+        parser.feed("\u001B[2;4r\u001B[2T\u001B[r")
+        val snapPostRegion = buf.snapshot()
+        assertEquals("TopKeep", rowText(snapPostRegion.lines[0]))
+        assertEquals("", rowText(snapPostRegion.lines[1]))
+        assertEquals("", rowText(snapPostRegion.lines[2]))
+        assertEquals("MidA", rowText(snapPostRegion.lines[3]))
+        assertEquals("BotKeep", rowText(snapPostRegion.lines[4]))
+        assertSame(snapPreRegion.lines[0], snapPostRegion.lines[0])
+        assertSame(snapPreRegion.lines[1], snapPostRegion.lines[3])
+        assertSame(snapPreRegion.lines[4], snapPostRegion.lines[4])
+
+        // 3. Oversized CSI 99 S clears entire viewport without bounds error
+        parser.feed("\u001B[99S")
+        val cleared = buf.snapshot()
+        for (r in 0 until 5) assertEquals("", rowText(cleared.lines[r]))
+
+        // 4. Alt-screen enter fast-path skips non-DECSET ANSI while catching standard & combined DECSET
+        assertFalse(TerminalModes.containsAltScreenEnter("plain text without escape"))
+        assertFalse(TerminalModes.containsAltScreenEnter("\u001B[38;5;196mERROR\u001B[0m \u001B[2J"))
+        assertFalse(TerminalModes.containsAltScreenEnter("\u001B[?25l\u001B[?2004h"))
+        assertTrue(TerminalModes.containsAltScreenEnter("\u001B[?1049h"))
+        assertTrue(TerminalModes.containsAltScreenEnter("\u001B[?1047h"))
+        assertTrue(TerminalModes.containsAltScreenEnter("\u001B[?47h"))
+        assertTrue(TerminalModes.containsAltScreenEnter("\u001B[?1;1049h"))
+    }
+
     private fun rowText(row: Array<TerminalCell>): String {
         val sb = StringBuilder(row.size)
         for (cell in row) cell.appendTo(sb)
