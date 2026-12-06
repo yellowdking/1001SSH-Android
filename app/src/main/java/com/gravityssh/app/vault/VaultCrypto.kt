@@ -27,6 +27,11 @@ class CachedPasswordKey internal constructor(
         return saltBytes.copyOf()
     }
 
+    internal fun keyCopy(): ByteArray {
+        check(!cleared) { "CachedPasswordKey has been cleared" }
+        return rawKey.copyOf()
+    }
+
     internal fun secretKey(): SecretKey {
         check(!cleared) { "CachedPasswordKey has been cleared" }
         return SecretKeySpec(rawKey, "AES")
