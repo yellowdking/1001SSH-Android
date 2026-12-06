@@ -75,7 +75,7 @@ internal object TerminalModes {
         rawText.contains("\u001B[?1049h") ||
             rawText.contains("\u001B[?1047h") ||
             rawText.contains("\u001B[?47h") ||
-            ('\u001B' in rawText && ALT_SCREEN_ENTER_RE.containsMatchIn(rawText))
+            (rawText.contains("\u001B[?") && ALT_SCREEN_ENTER_RE.containsMatchIn(rawText))
 
     private fun rowMatchesNano(row: Array<TerminalCell>): Boolean =
         rowContainsAscii(row, "GNU nano", ignoreCase = true) ||
