@@ -22,6 +22,7 @@ import com.gravityssh.app.ui.components.AgPasswordField
 import com.gravityssh.app.ui.components.AgTextField
 import com.gravityssh.app.ui.theme.*
 import com.gravityssh.app.vault.VaultCrudOps
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -202,19 +203,21 @@ fun ImportKeyDialog(
         if (uri == null || readingFile || busy) return@rememberLauncherForActivityResult
         readingFile = true
         scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
+            try {
+                val (text, suggestedName) = withContext(Dispatchers.IO) {
                     readKeyFileAndSuggestName(context, uri)
                 }
-            }.onSuccess { (text, suggestedName) ->
                 pem = text
                 if (name.isBlank() && suggestedName.isNotEmpty()) {
                     name = suggestedName
                 }
-            }.onFailure { err ->
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
                 onToast("读取私钥文件失败: ${err.message ?: "未知错误"}")
+            } finally {
+                readingFile = false
             }
-            readingFile = false
         }
     }
 
