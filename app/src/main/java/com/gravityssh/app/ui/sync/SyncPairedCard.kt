@@ -283,6 +283,7 @@ private fun PairedDeviceItemRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BindNewDevicePanel(
     isCustomRelay: Boolean,
@@ -299,7 +300,10 @@ private fun BindNewDevicePanel(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("发起绑定", style = MaterialTheme.typography.titleSmall, color = AgText)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             AgFilterChip(
                 selected = offerMode == 1,
                 onClick = { offerMode = 1 },
