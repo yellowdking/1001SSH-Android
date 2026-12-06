@@ -171,7 +171,7 @@ class HardeningAndVectors07Test {
 
         val pin1 = "a".repeat(64)
         val pin2 = "b".repeat(64)
-        val relayUri = "synctool://relay?v=1&u=https%3A%2F%2F43.155.231.14%3A54843&pin=${pin1.uppercase()},$pin2#k=${"K".repeat(43)}"
+        val relayUri = "synctool://relay?v=1&u=https%3A%2F%2F62.234.66.51%3A36125&pin=${pin1.uppercase()},$pin2#k=${"K".repeat(43)}"
         val parsedRelay = SyncUri.parseRelayUri(relayUri)
         assertEquals(listOf(pin1, pin2), parsedRelay.spkiPins)
         assertEquals(pin1, parsedRelay.spkiPin)
@@ -182,7 +182,7 @@ class HardeningAndVectors07Test {
             roomId = "K7M9P2XQ",
             mode = 1,
             purpose = "pair",
-            endpoint = "https://43.155.231.14:54843",
+            endpoint = "https://62.234.66.51:36125",
             spkiPins = listOf(pin1, pin2),
             oobSecret = ByteArray(16) { 0x55 },
             accessKey = "A".repeat(43),
