@@ -1,5 +1,7 @@
 package com.gravityssh.app.ui.sync
 
+import com.gravityssh.app.model.SyncRelayStatusUi
+import com.gravityssh.app.sync.SyncConfig
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -7,6 +9,41 @@ import java.util.Locale
 
 private val SHORT_EPOCH_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.US)
+
+internal fun advanceRelayUnlockTap(
+    prevCount: Int,
+    prevAtMs: Long,
+    nowAtMs: Long,
+    windowMs: Long = 3000L,
+    targetTaps: Int = 7
+): Pair<Int, Boolean> {
+    val required = targetTaps.coerceAtLeast(1)
+    val withinWindow = prevCount > 0 && (nowAtMs - prevAtMs) in 0L..windowMs
+    val nextCount = if (withinWindow) prevCount + 1 else 1
+    return if (nextCount >= required) {
+        0 to true
+    } else {
+        nextCount to false
+    }
+}
+
+internal fun formatSettingsRelaySubtitle(mode: String): String = when (mode) {
+    "custom" -> "自定义中继"
+    "default" -> "官方默认中继"
+    else -> "未配置中继"
+}
+
+internal fun formatSyncRelayCardSubtitle(relay: SyncRelayStatusUi): String = when (relay.mode) {
+    "custom" -> SyncConfig.redactUri(relay.endpoint)
+        .substringBefore('#')
+        .ifBlank { relay.redactedUri.substringBefore('#') }
+        .ifBlank { "自定义中继" }
+    "default" -> "官方默认中继"
+    else -> "未配置中继"
+}
+
+internal fun formatCustomRelayResetLabel(officialUnlocked: Boolean): String =
+    if (officialUnlocked) "恢复官方默认中继" else "清除自定义中继"
 
 internal fun computeQrScannerPreviewHeightDp(screenHeightDp: Int): Int =
     (screenHeightDp * 52 / 100).coerceIn(180, 300)

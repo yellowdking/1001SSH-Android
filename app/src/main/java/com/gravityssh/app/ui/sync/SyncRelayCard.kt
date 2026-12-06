@@ -1,11 +1,16 @@
 package com.gravityssh.app.ui.sync
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Warning
@@ -17,6 +22,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -34,6 +40,7 @@ import com.gravityssh.app.ui.components.AgTextField
 import com.gravityssh.app.ui.saveCustomSyncRelay
 import com.gravityssh.app.ui.testSyncRelay
 import com.gravityssh.app.ui.theme.*
+import com.gravityssh.app.ui.unlockOfficialSyncRelay
 import com.gravityssh.app.ui.updateSyncDeviceLabel
 
 private const val SELF_HOST_DOCKER_SNIPPET =
@@ -48,16 +55,7 @@ fun SyncRelayCard(
     val clipboard = LocalClipboardManager.current
     val relay = state.relay
     val isCustom = relay.mode == "custom"
-    val safeRedactedDisplay = remember(relay) {
-        if (isCustom) {
-            SyncConfig.redactUri(relay.endpoint)
-                .substringBefore('#')
-                .ifBlank { relay.redactedUri.substringBefore('#') }
-                .ifBlank { "自定义中继" }
-        } else {
-            "官方默认中继"
-        }
-    }
+    val safeRedactedDisplay = remember(relay) { formatSyncRelayCardSubtitle(relay) }
 
     // Secret-bearing synctool://relay?...#k=... input MUST stay in volatile remember (NEVER rememberSaveable!)
     var customUriInput by remember { mutableStateOf("") }
@@ -66,6 +64,10 @@ fun SyncRelayCard(
     var showSelfHostGuide by remember { mutableStateOf(false) }
     var showRelayScanner by remember { mutableStateOf(false) }
     var showLabelDialog by remember { mutableStateOf(false) }
+    var showUnlockDialog by remember { mutableStateOf(false) }
+    var unlockTapCount by remember(relay.mode) { mutableIntStateOf(0) }
+    var unlockLastTapMs by remember(relay.mode) { mutableLongStateOf(0L) }
+    val headerInteractionSource = remember { MutableInteractionSource() }
     var localPingError by remember(relay.relayId, relay.mode) { mutableStateOf<String?>(null) }
     var localPingResult by remember(relay.relayId, relay.mode) { mutableStateOf<SyncPingResultUi?>(null) }
 
@@ -81,7 +83,25 @@ fun SyncRelayCard(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(
+                        interactionSource = headerInteractionSource,
+                        indication = null,
+                        enabled = relay.mode != "default"
+                    ) {
+                        val nowMs = SystemClock.elapsedRealtime()
+                        val (nextCount, triggered) = advanceRelayUnlockTap(
+                            prevCount = unlockTapCount,
+                            prevAtMs = unlockLastTapMs,
+                            nowAtMs = nowMs
+                        )
+                        unlockTapCount = nextCount
+                        unlockLastTapMs = nowMs
+                        if (triggered) {
+                            showUnlockDialog = true
+                        }
+                    }
             ) {
                 Icon(AgIcons.Dns, contentDescription = null, tint = AgCyan, modifier = Modifier.size(18.dp))
                 Column {
@@ -261,7 +281,11 @@ fun SyncRelayCard(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("恢复官方默认中继", color = AgWarning, fontSize = 12.sp)
+                    Text(
+                        formatCustomRelayResetLabel(relay.officialUnlocked),
+                        color = AgWarning,
+                        fontSize = 12.sp
+                    )
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -350,6 +374,106 @@ fun SyncRelayCard(
             onDismiss = { showLabelDialog = false }
         )
     }
+
+    if (showUnlockDialog) {
+        OfficialRelayUnlockDialog(
+            onSubmit = { inputCode, onDone ->
+                viewModel.unlockOfficialSyncRelay(inputCode) { res ->
+                    if (res.isSuccess) {
+                        customUriInput = ""
+                        uriVisible = false
+                        localPingError = null
+                        localPingResult = null
+                    }
+                    onDone(res)
+                }
+            },
+            onDismiss = { showUnlockDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun OfficialRelayUnlockDialog(
+    onSubmit: (code: String, onDone: (Result<Unit>) -> Unit) -> Unit,
+    onDismiss: () -> Unit
+) {
+    // Volatile remember state only (NEVER rememberSaveable)
+    var code by remember { mutableStateOf("") }
+    var codeVisible by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    val submitUnlock: () -> Unit = unlock@{
+        if (busy || code.trim().isEmpty()) return@unlock
+        busy = true
+        errorText = null
+        onSubmit(code) { res ->
+            busy = false
+            res.onSuccess {
+                onDismiss()
+            }.onFailure { err ->
+                errorText = err.message ?: "口令错误"
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        modifier = Modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .imePadding(),
+        containerColor = AgPanel,
+        title = { Text("启用官方中继", color = AgText) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AgTextField(
+                    value = code,
+                    onValueChange = {
+                        code = it
+                        errorText = null
+                    },
+                    label = "口令",
+                    enabled = !busy,
+                    visualTransformation = if (codeVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submitUnlock() }),
+                    trailingIcon = {
+                        IconButton(onClick = { codeVisible = !codeVisible }, enabled = !busy) {
+                            Icon(
+                                imageVector = if (codeVisible) AgIcons.VisibilityOff else AgIcons.Visibility,
+                                contentDescription = if (codeVisible) "隐藏" else "显示",
+                                tint = AgMuted
+                            )
+                        }
+                    }
+                )
+                errorText?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = AgDanger)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = submitUnlock,
+                enabled = code.trim().isNotEmpty() && !busy,
+                colors = ButtonDefaults.buttonColors(containerColor = AgAccent)
+            ) {
+                Text("确定", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) {
+                Text("取消", color = AgMuted)
+            }
+        }
+    )
 }
 
 @Composable
