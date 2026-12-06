@@ -1,6 +1,7 @@
 package com.gravityssh.app.ssh
 
 import com.gravityssh.app.model.ProxyConfig
+import com.gravityssh.app.vault.CryptoUtils
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -35,15 +36,22 @@ internal object ProxyHandshakes {
             0x02 -> {
                 val u = proxy.username.toByteArray(Charsets.UTF_8)
                 val p = proxy.password.toByteArray(Charsets.UTF_8)
-                if (u.size > 255 || p.size > 255) throw IOException("SOCKS5 凭据过长")
-                val authReq = ByteArray(3 + u.size + p.size)
-                authReq[0] = 0x01
-                authReq[1] = u.size.toByte()
-                System.arraycopy(u, 0, authReq, 2, u.size)
-                authReq[2 + u.size] = p.size.toByte()
-                System.arraycopy(p, 0, authReq, 3 + u.size, p.size)
-                out.write(authReq)
-                out.flush()
+                var authReq: ByteArray? = null
+                try {
+                    if (u.size > 255 || p.size > 255) throw IOException("SOCKS5 凭据过长")
+                    authReq = ByteArray(3 + u.size + p.size)
+                    authReq[0] = 0x01
+                    authReq[1] = u.size.toByte()
+                    System.arraycopy(u, 0, authReq, 2, u.size)
+                    authReq[2 + u.size] = p.size.toByte()
+                    System.arraycopy(p, 0, authReq, 3 + u.size, p.size)
+                    out.write(authReq)
+                    out.flush()
+                } finally {
+                    CryptoUtils.zero(u)
+                    CryptoUtils.zero(p)
+                    CryptoUtils.zero(authReq)
+                }
                 if (readExact(input, 2, deadlineNs, setSoTimeout)[1].toInt() != 0x00) {
                     throw IOException("SOCKS5 代理鉴权失败")
                 }
@@ -81,17 +89,44 @@ internal object ProxyHandshakes {
         } else {
             "$cleanHost:$targetPort"
         }
-        val sb = StringBuilder()
-            .append("CONNECT $hostHeader HTTP/1.1\r\n")
-            .append("Host: $hostHeader\r\n")
+        val headBytes = "CONNECT $hostHeader HTTP/1.1\r\nHost: $hostHeader\r\n".toByteArray(Charsets.US_ASCII)
+        val tailBytes = "Proxy-Connection: Keep-Alive\r\n\r\n".toByteArray(Charsets.US_ASCII)
         if (proxy.username.isNotEmpty() || proxy.password.isNotEmpty()) {
-            val token = Base64.getEncoder()
-                .encodeToString("${proxy.username}:${proxy.password}".toByteArray(Charsets.UTF_8))
-            sb.append("Proxy-Authorization: Basic $token\r\n")
+            val uBytes = proxy.username.toByteArray(Charsets.UTF_8)
+            val pBytes = proxy.password.toByteArray(Charsets.UTF_8)
+            val rawCreds = ByteArray(uBytes.size + 1 + pBytes.size)
+            var b64Creds: ByteArray? = null
+            var reqBytes: ByteArray? = null
+            try {
+                System.arraycopy(uBytes, 0, rawCreds, 0, uBytes.size)
+                rawCreds[uBytes.size] = ':'.code.toByte()
+                System.arraycopy(pBytes, 0, rawCreds, uBytes.size + 1, pBytes.size)
+                b64Creds = Base64.getEncoder().encode(rawCreds)
+                val authPrefix = "Proxy-Authorization: Basic ".toByteArray(Charsets.US_ASCII)
+                val crlf = "\r\n".toByteArray(Charsets.US_ASCII)
+                reqBytes = ByteArray(headBytes.size + authPrefix.size + b64Creds.size + crlf.size + tailBytes.size)
+                var pos = 0
+                System.arraycopy(headBytes, 0, reqBytes, pos, headBytes.size); pos += headBytes.size
+                System.arraycopy(authPrefix, 0, reqBytes, pos, authPrefix.size); pos += authPrefix.size
+                System.arraycopy(b64Creds, 0, reqBytes, pos, b64Creds.size); pos += b64Creds.size
+                System.arraycopy(crlf, 0, reqBytes, pos, crlf.size); pos += crlf.size
+                System.arraycopy(tailBytes, 0, reqBytes, pos, tailBytes.size)
+                out.write(reqBytes)
+                out.flush()
+            } finally {
+                CryptoUtils.zero(uBytes)
+                CryptoUtils.zero(pBytes)
+                CryptoUtils.zero(rawCreds)
+                CryptoUtils.zero(b64Creds)
+                CryptoUtils.zero(reqBytes)
+            }
+        } else {
+            val reqBytes = ByteArray(headBytes.size + tailBytes.size)
+            System.arraycopy(headBytes, 0, reqBytes, 0, headBytes.size)
+            System.arraycopy(tailBytes, 0, reqBytes, headBytes.size, tailBytes.size)
+            out.write(reqBytes)
+            out.flush()
         }
-        sb.append("Proxy-Connection: Keep-Alive\r\n\r\n")
-        out.write(sb.toString().toByteArray(Charsets.US_ASCII))
-        out.flush()
 
         var totalBytes = 0
         val (statusLine, statusBytes) = readAsciiLine(

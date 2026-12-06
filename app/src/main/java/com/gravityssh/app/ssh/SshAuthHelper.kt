@@ -6,6 +6,7 @@ import com.gravityssh.app.model.JumpMode
 import com.gravityssh.app.model.ProxyConfig
 import com.gravityssh.app.model.SSHKeyRecord
 import com.gravityssh.app.model.ServerConfig
+import com.gravityssh.app.vault.CryptoUtils
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.connection.channel.direct.DirectConnection
 import net.schmizz.sshj.userauth.password.PasswordUtils
@@ -55,9 +56,14 @@ internal object SshAuthHelper {
         val keyRecord = allKeys.find { it.id == server.sshKeyId }
         val tryKey = {
             val rec = keyRecord ?: throw IOException("未找到绑定的 SSH 密钥")
-            val finder = if (rec.passphrase.isNotEmpty()) PasswordUtils.createOneOff(rec.passphrase.toCharArray()) else null
-            val provider = client.loadKeys(rec.privateKeyPem, null, finder)
-            client.authPublickey(user, provider)
+            val pwChars = if (rec.passphrase.isNotEmpty()) rec.passphrase.toCharArray() else null
+            try {
+                val finder = pwChars?.let { PasswordUtils.createOneOff(it) }
+                val provider = client.loadKeys(rec.privateKeyPem, null, finder)
+                client.authPublickey(user, provider)
+            } finally {
+                CryptoUtils.zero(pwChars)
+            }
         }
         val tryPassword = {
             if (server.password.isEmpty()) throw IOException("密码不能为空")
