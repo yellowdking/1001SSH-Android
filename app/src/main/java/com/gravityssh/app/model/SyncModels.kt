@@ -52,14 +52,15 @@ data class SyncImportSummary(
 )
 
 data class SyncRelayStatusUi(
-    val mode: String = "default",
+    val mode: String = "disabled",
     val endpoint: String = "",
     val redactedUri: String = "",
     val relayId: String = "",
-    val tlsMode: String = "spki_pin",
+    val tlsMode: String = "",
     val spkiPinShort: String = "",
     val certExpiresAt: String = "",
-    val certRotateRecommended: Boolean = false
+    val certRotateRecommended: Boolean = false,
+    val officialUnlocked: Boolean = false
 )
 
 data class SyncPingResultUi(
