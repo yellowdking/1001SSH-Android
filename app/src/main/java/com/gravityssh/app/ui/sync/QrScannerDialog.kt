@@ -23,7 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -93,11 +95,15 @@ fun QrScannerDialog(
         if (!hasPermission) permissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val previewHeight = computeQrScannerPreviewHeightDp(screenHeightDp).dp
+    val reticleSize = (previewHeight - 48.dp).coerceIn(132.dp, 216.dp)
+
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             modifier = Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .fillMaxWidth(0.92f)
-                .imePadding()
                 .clip(RoundedCornerShape(18.dp))
                 .background(AgPanel)
                 .verticalScroll(rememberScrollState())
@@ -109,7 +115,14 @@ fun QrScannerDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(title, style = MaterialTheme.typography.titleLarge, color = AgText)
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = AgText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 TextButton(onClick = onDismiss) { Text("关闭", color = AgMuted) }
             }
             Spacer(Modifier.height(10.dp))
@@ -117,7 +130,7 @@ fun QrScannerDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp)
+                        .height(previewHeight)
                         .clip(RoundedCornerShape(14.dp))
                         .background(AgBg),
                     contentAlignment = Alignment.Center
@@ -127,7 +140,7 @@ fun QrScannerDialog(
                         onInvalidQr = { invalidQr = true },
                         onScanned = onResult
                     )
-                    Box(modifier = Modifier.size(216.dp).border(2.dp, AgCyan, RoundedCornerShape(14.dp)))
+                    Box(modifier = Modifier.size(reticleSize).border(2.dp, AgCyan, RoundedCornerShape(14.dp)))
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
