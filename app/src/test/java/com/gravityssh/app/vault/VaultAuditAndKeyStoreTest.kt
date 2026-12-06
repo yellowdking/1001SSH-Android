@@ -180,7 +180,7 @@ class VaultAuditAndKeyStoreTest {
         // 1. Stale legacy v1 bare URL is cleared to "" and syncState.customRelayUri stays ""
         val staleFile = File(tempFolder.root, "vault-stale-relay.gsv")
         val staleVault = VaultData(
-            settings = AppSettings(syncRelayUrl = "https://43.155.231.14:54843#spki=${"a".repeat(64)}")
+            settings = AppSettings(syncRelayUrl = "https://198.51.100.43:54843#spki=${"a".repeat(64)}")
         )
         staleFile.writeBytes(crypto.seal(AppJson.json.encodeToString(staleVault).toByteArray(Charsets.UTF_8)))
 
@@ -229,8 +229,8 @@ class VaultAuditAndKeyStoreTest {
             kemPk = KeysAndAuth.b64uEncode(peerDk.kemPubBytes),
             issuedAt = issuedAt,
             cardSig = KeysAndAuth.b64uEncode(sig),
-            relayOrigin = "https://43.155.231.14:54843",
-            relayId = KeysAndAuth.deriveRelayId("https://43.155.231.14:54843"),
+            relayOrigin = "https://62.234.66.51:36125",
+            relayId = KeysAndAuth.deriveRelayId("https://62.234.66.51:36125"),
             pairedAt = issuedAt + 10L
         )
         ks.putDevice(card)
@@ -309,8 +309,8 @@ class VaultAuditAndKeyStoreTest {
             kemPk = KeysAndAuth.b64uEncode(peerDk.kemPubBytes),
             issuedAt = issuedAt,
             cardSig = KeysAndAuth.b64uEncode(sig),
-            relayOrigin = "https://43.155.231.14:54843",
-            relayId = KeysAndAuth.deriveRelayId("https://43.155.231.14:54843"),
+            relayOrigin = "https://62.234.66.51:36125",
+            relayId = KeysAndAuth.deriveRelayId("https://62.234.66.51:36125"),
             mailboxId = "cc".repeat(16),
             outboundDepositToken = "D".repeat(43),
             inboundTokenId = "dt_0102030405060708",
