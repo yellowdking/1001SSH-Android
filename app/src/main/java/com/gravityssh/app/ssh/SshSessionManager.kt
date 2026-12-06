@@ -40,6 +40,12 @@ class SshSessionManager(
         runScript(sid, cmd, autoExecute = true)
     }
 
+    init {
+        vaultRepository.addOnLockListener {
+            sessions.values.forEach { it.scrubCredentials() }
+        }
+    }
+
     fun selectSession(sessionId: String) {
         if (sessions.containsKey(sessionId)) {
             _activeSessionId.value = sessionId
@@ -109,6 +115,7 @@ class SshSessionManager(
         invalidateDirCache(sessionId)
         sessions.remove(sessionId)?.let { m ->
             m.closed = true
+            m.scrubCredentials()
             m.generation.incrementAndGet()
             m.cancelJobs(includeConnect = true)
             scope.launch {
