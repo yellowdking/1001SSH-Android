@@ -1,8 +1,12 @@
 package com.gravityssh.app.ssh
 
+import com.gravityssh.app.model.JumpHostConfig
+import com.gravityssh.app.model.JumpMode
 import com.gravityssh.app.model.ProxyConfig
 import com.gravityssh.app.model.ProxyType
 import com.gravityssh.app.model.SFTPFileEntry
+import com.gravityssh.app.model.ServerConfig
+import com.gravityssh.app.terminal.TerminalSessionController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -164,5 +168,75 @@ class SshBatch1SecurityAndCacheTest {
         cache.onCoalescedWait = null
         assertEquals(listOf("fresh.log"), waiterResult.map { it.name })
         assertTrue(attempts.get() >= 2)
+    }
+
+    @Test
+    fun managedSessionScrubsCredentialsAndAuthProxyWireFormatsRemainExact() {
+        val initialServer = ServerConfig(
+            id = "srv-scrub",
+            name = "Prod",
+            host = "10.0.0.8",
+            port = 2222,
+            username = "ubuntu",
+            password = "main-secret-password",
+            proxy = ProxyConfig(type = ProxyType.SOCKS5, host = "127.0.0.1", port = 1080, username = "pxu", password = "proxy-secret-password"),
+            jumpHost = JumpHostConfig(mode = JumpMode.CUSTOM, host = "10.0.0.1", username = "jump", password = "jump-secret-password")
+        )
+        val managed = ManagedSession(
+            sessionId = "sid-scrub",
+            server = initialServer,
+            terminal = TerminalSessionController(sessionId = "sid-scrub", initialCols = 80, initialRows = 24)
+        )
+        managed.scrubCredentials()
+        assertEquals("", managed.server.password)
+        assertEquals("", managed.server.proxy.password)
+        assertEquals("", managed.server.jumpHost.password)
+        assertEquals("10.0.0.8", managed.server.host)
+        assertEquals("pxu", managed.server.proxy.username)
+        assertEquals("jump", managed.server.jumpHost.username)
+
+        // HTTP CONNECT with Basic auth produces exact RFC 7617 header without leaking malformed bytes
+        val authProxy = ProxyConfig(type = ProxyType.HTTP, host = "127.0.0.1", port = 8080, username = "user", password = "pass")
+        val httpOut = ByteArrayOutputStream()
+        ProxyHandshakes.httpConnect(
+            ByteArrayInputStream("HTTP/1.1 200 OK\r\n\r\n".toByteArray(Charsets.US_ASCII)),
+            httpOut,
+            authProxy,
+            "target.internal",
+            22
+        )
+        val wireHttp = httpOut.toString(Charsets.US_ASCII.name())
+        assertTrue(wireHttp.startsWith("CONNECT target.internal:22 HTTP/1.1\r\nHost: target.internal:22\r\n"))
+        assertTrue(wireHttp.contains("Proxy-Authorization: Basic dXNlcjpwYXNz\r\n"))
+        assertTrue(wireHttp.endsWith("Proxy-Connection: Keep-Alive\r\n\r\n"))
+
+        // SOCKS5 username/password auth (method 0x02) + domain connect
+        val socksResp = byteArrayOf(
+            0x05, 0x02, // select username/password
+            0x01, 0x00, // auth success
+            0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0x00, 0x16 // connect reply OK
+        )
+        val socksOut = ByteArrayOutputStream()
+        ProxyHandshakes.socks5(
+            ByteArrayInputStream(socksResp),
+            socksOut,
+            ProxyConfig(type = ProxyType.SOCKS5, host = "127.0.0.1", port = 1080, username = "u1", password = "p2"),
+            "host.test",
+            22
+        )
+        val socksSent = socksOut.toByteArray()
+        // Greeting (4B: 05 02 00 02) + Subnegotiation (01 02 'u' '1' 02 'p' '2' = 7B)
+        assertEquals(0x05, socksSent[0].toInt())
+        assertEquals(0x02, socksSent[3].toInt())
+        assertEquals(0x01, socksSent[4].toInt())
+        assertEquals(2, socksSent[5].toInt())
+        assertEquals('u'.code, socksSent[6].toInt())
+        assertEquals('2'.code, socksSent[10].toInt())
+
+        // Generated Ed25519 key PEM stays valid after raw private-key byte zeroing
+        val generated = SshKeyGenerator.generateEd25519("audit-ed", "sec@test")
+        val imported = SshKeyGenerator.importKey("reimported", generated.privateKeyPem, comment = "sec@test")
+        assertEquals(generated.fingerprint, imported.fingerprint)
+        assertEquals(generated.publicKey, imported.publicKey)
     }
 }
