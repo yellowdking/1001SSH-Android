@@ -414,4 +414,55 @@ class VaultAuditAndKeyStoreTest {
         assertTrue(runCatching { cached.secretKey() }.exceptionOrNull() is IllegalStateException)
         CryptoUtils.zero(copy2)
     }
+
+    @Test
+    fun officialRelayUnlockedDefaultsFalsePersistsEncryptedWipesOnLockAndResetsOnVaultReset(): Unit {
+        val kp = InMemoryMasterKeyProvider()
+        val crypto = VaultCrypto(kp)
+
+        // 1. Existing pre-v2.0.3 vault JSON without "officialRelayUnlocked" deserializes to false
+        val legacyFile = File(tempFolder.root, "vault-pre203.gsv")
+        val legacyJson = """{"version":2,"syncState":{"localDeviceLabel":"OldPhone"}}"""
+        legacyFile.writeBytes(crypto.seal(legacyJson.toByteArray(Charsets.UTF_8), password = "pw-legacy"))
+        val legacyRepo = VaultRepository(legacyFile, crypto)
+        legacyRepo.open()
+        val legacyKs = VaultSyncKeyStore(legacyRepo)
+        assertFalse("Locked vault must report officialRelayUnlocked = false", legacyKs.isOfficialRelayUnlocked())
+        assertTrue(legacyRepo.unlock("pw-legacy").isSuccess)
+        assertFalse("Pre-v2.0.3 vault must default officialRelayUnlocked = false", legacyKs.isOfficialRelayUnlocked())
+        assertFalse(legacyRepo.readSyncState().officialRelayUnlocked)
+
+        // 2. Unlocking official relay persists encrypted inside vault.gsv, wipes from RAM on lockNow(), restores on unlock()
+        legacyKs.setOfficialRelayUnlocked(true)
+        assertTrue(legacyKs.isOfficialRelayUnlocked())
+        assertTrue(legacyRepo.readSyncState().officialRelayUnlocked)
+
+        // MERGE and OVERWRITE imports must preserve officialRelayUnlocked = true, and exportBundle must not leak it
+        legacyRepo.importSyncBundle(SyncBundle(schemaVersion = 1), SyncImportMode.MERGE)
+        assertTrue(legacyKs.isOfficialRelayUnlocked())
+        legacyRepo.importSyncBundle(SyncBundle(schemaVersion = 1), SyncImportMode.OVERWRITE)
+        assertTrue(legacyKs.isOfficialRelayUnlocked())
+        val exportedJson = AppJson.json.encodeToString(legacyRepo.exportSyncBundle("OldPhone"))
+        assertFalse(exportedJson.contains("officialRelayUnlocked"))
+
+        // Lock wipes decrypted state from RAM
+        legacyRepo.lockNow()
+        assertTrue(legacyRepo.state.value.lockState.locked)
+        assertFalse(legacyRepo.state.value.data.syncState.officialRelayUnlocked)
+        assertFalse(legacyKs.isOfficialRelayUnlocked())
+
+        // Reopen from disk & unlock restores officialRelayUnlocked = true
+        val reopenedRepo = VaultRepository(legacyFile, crypto)
+        reopenedRepo.open()
+        val reopenedKs = VaultSyncKeyStore(reopenedRepo)
+        assertFalse(reopenedKs.isOfficialRelayUnlocked())
+        assertTrue(reopenedRepo.unlock("pw-legacy").isSuccess)
+        assertTrue(reopenedKs.isOfficialRelayUnlocked())
+
+        // 3. Corrupt vault reset resets officialRelayUnlocked back to false
+        legacyFile.writeBytes(byteArrayOf(0x00, 0x01, 0x02))
+        assertTrue(reopenedRepo.resetCorruptedVault().isSuccess)
+        assertFalse(reopenedKs.isOfficialRelayUnlocked())
+        assertFalse(reopenedRepo.readSyncState().officialRelayUnlocked)
+    }
 }
