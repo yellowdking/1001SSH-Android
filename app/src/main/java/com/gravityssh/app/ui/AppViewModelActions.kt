@@ -26,6 +26,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
@@ -66,7 +67,7 @@ fun AppViewModel.setMasterPassword(current: String, next: String, onResult: (Res
 
 fun AppViewModel.saveServer(server: ServerConfig) {
     viewModelScope.launch(Dispatchers.IO) {
-        runCatching { container.vaultRepository.saveServer(server) }
+        runCatchingNonCancel { container.vaultRepository.saveServer(server) }
             .onSuccess { showToast("已保存主机 ${it.name}") }
             .onFailure { showToast("保存失败: ${it.message}") }
     }
@@ -74,7 +75,7 @@ fun AppViewModel.saveServer(server: ServerConfig) {
 
 fun AppViewModel.deleteServer(id: String) {
     viewModelScope.launch(Dispatchers.IO) {
-        runCatching { container.vaultRepository.deleteServer(id) }
+        runCatchingNonCancel { container.vaultRepository.deleteServer(id) }
             .onSuccess { showToast("已删除主机") }
             .onFailure { showToast("删除失败: ${it.message}") }
     }
@@ -83,7 +84,7 @@ fun AppViewModel.deleteServer(id: String) {
 fun AppViewModel.generateKey(type: String, name: String, comment: String, onResult: (Boolean) -> Unit) {
     viewModelScope.launch {
         val cleanInputName = VaultCrudOps.sanitizeSshKeyName(name)
-        val ok = runCatching {
+        val ok = runCatchingNonCancel {
             val generated = withContext(Dispatchers.Default) {
                 GravitySshApp.ensureBouncyCastleRegistered()
                 if (type == "rsa") SshKeyGenerator.generateRsa4096(cleanInputName, comment)
@@ -105,7 +106,7 @@ fun AppViewModel.generateKey(type: String, name: String, comment: String, onResu
 fun AppViewModel.importKey(name: String, pem: String, passphrase: String, comment: String, onResult: (Boolean) -> Unit) {
     viewModelScope.launch {
         val cleanInputName = VaultCrudOps.sanitizeSshKeyName(name)
-        val ok = runCatching {
+        val ok = runCatchingNonCancel {
             val imported = withContext(Dispatchers.Default) {
                 GravitySshApp.ensureBouncyCastleRegistered()
                 SshKeyGenerator.importKey(cleanInputName, pem, passphrase, comment)
@@ -126,7 +127,7 @@ fun AppViewModel.importKey(name: String, pem: String, passphrase: String, commen
 fun AppViewModel.renameKey(id: String, newName: String, onResult: (Boolean) -> Unit = {}) {
     viewModelScope.launch {
         val res = withContext(Dispatchers.IO) {
-            runCatching { container.vaultRepository.renameSshKey(id, newName) }
+            runCatchingNonCancel { container.vaultRepository.renameSshKey(id, newName) }
         }
         res.onSuccess {
             showToast("已重命名")
@@ -139,7 +140,7 @@ fun AppViewModel.renameKey(id: String, newName: String, onResult: (Boolean) -> U
 
 fun AppViewModel.deleteKey(id: String) {
     viewModelScope.launch(Dispatchers.IO) {
-        runCatching { container.vaultRepository.deleteSshKey(id) }
+        runCatchingNonCancel { container.vaultRepository.deleteSshKey(id) }
             .onSuccess { showToast("已删除密钥") }
             .onFailure { showToast("删除失败: ${it.message}") }
     }
@@ -164,7 +165,7 @@ suspend fun AppViewModel.deployKey(
 
 fun AppViewModel.saveShortcut(sc: CommandShortcut) {
     viewModelScope.launch(Dispatchers.IO) {
-        runCatching { container.vaultRepository.saveShortcut(sc) }
+        runCatchingNonCancel { container.vaultRepository.saveShortcut(sc) }
             .onSuccess { showToast("已保存快捷命令 ${it.name}") }
             .onFailure { showToast("保存失败: ${it.message}") }
     }
@@ -172,7 +173,7 @@ fun AppViewModel.saveShortcut(sc: CommandShortcut) {
 
 fun AppViewModel.deleteShortcut(id: String) {
     viewModelScope.launch(Dispatchers.IO) {
-        runCatching { container.vaultRepository.deleteShortcut(id) }
+        runCatchingNonCancel { container.vaultRepository.deleteShortcut(id) }
             .onSuccess { showToast("已删除快捷命令") }
             .onFailure { showToast("删除失败: ${it.message}") }
     }
@@ -181,7 +182,7 @@ fun AppViewModel.deleteShortcut(id: String) {
 fun AppViewModel.incrementShortcutUse(id: String) {
     if (id.isBlank()) return
     viewModelScope.launch(Dispatchers.IO) {
-        runCatching { container.vaultRepository.incrementShortcutUse(id) }
+        runCatchingNonCancel { container.vaultRepository.incrementShortcutUse(id) }
     }
 }
 
@@ -200,7 +201,7 @@ fun AppViewModel.runCommandInActive(command: String, autoExecute: Boolean = true
 
 fun AppViewModel.saveTemplate(tpl: BuiltinTemplate) {
     viewModelScope.launch(Dispatchers.IO) {
-        runCatching { container.vaultRepository.saveTemplate(tpl) }
+        runCatchingNonCancel { container.vaultRepository.saveTemplate(tpl) }
             .onSuccess { showToast("已保存运维模板 ${it.name}") }
             .onFailure { showToast("保存失败: ${it.message}") }
     }
@@ -208,7 +209,7 @@ fun AppViewModel.saveTemplate(tpl: BuiltinTemplate) {
 
 fun AppViewModel.deleteTemplate(id: String) {
     viewModelScope.launch(Dispatchers.IO) {
-        runCatching { container.vaultRepository.deleteTemplate(id) }
+        runCatchingNonCancel { container.vaultRepository.deleteTemplate(id) }
             .onSuccess { showToast("已删除运维模板") }
             .onFailure { showToast("删除失败: ${it.message}") }
     }
@@ -216,7 +217,7 @@ fun AppViewModel.deleteTemplate(id: String) {
 
 fun AppViewModel.loadPresetTemplates() {
     viewModelScope.launch(Dispatchers.IO) {
-        runCatching { container.vaultRepository.loadPresetTemplates() }
+        runCatchingNonCancel { container.vaultRepository.loadPresetTemplates() }
             .onSuccess { showToast("预置模板加载完成：新增 ${it.added} 项，跳过 ${it.skipped} 项") }
             .onFailure { showToast("加载失败: ${it.message}") }
     }
@@ -224,7 +225,7 @@ fun AppViewModel.loadPresetTemplates() {
 
 fun AppViewModel.clearHistory() {
     viewModelScope.launch(Dispatchers.IO) {
-        runCatching { container.vaultRepository.clearHistory() }
+        runCatchingNonCancel { container.vaultRepository.clearHistory() }
             .onSuccess { showToast("已清空命令历史") }
             .onFailure { showToast("清空失败: ${it.message}") }
     }
@@ -235,7 +236,7 @@ fun AppViewModel.updateSettings(
     transform: (AppSettings) -> AppSettings
 ) {
     viewModelScope.launch(Dispatchers.IO) {
-        runCatching { container.vaultRepository.updateSettings(transform) }
+        runCatchingNonCancel { container.vaultRepository.updateSettings(transform) }
             .onSuccess { onSuccess?.invoke() }
             .onFailure { showToast("更新设置失败: ${it.message}") }
     }
@@ -247,7 +248,7 @@ fun AppViewModel.setBiometricLockEnabled(
 ) {
     viewModelScope.launch {
         val res = withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingNonCancel {
                 val saved = container.vaultRepository.updateSettings {
                     it.copy(biometricLockEnabled = enabled)
                 }
@@ -299,7 +300,7 @@ fun AppViewModel.saveCustomSyncRelay(
         val res = container.syncService.saveCustomRelayUri(trimmed)
         res.onSuccess { status ->
             if (trimmed.isEmpty() || status.mode != "custom") {
-                showToast("已恢复默认官方中继")
+                showToast("已恢复官方默认中继")
             } else {
                 val safeDisplay = SyncConfig.redactUri(status.endpoint)
                     .substringBefore('#')
@@ -362,9 +363,8 @@ fun AppViewModel.sendSyncToPairedDevice(
     deliveryMode: String = "auto",
     onResult: (Result<Unit>) -> Unit = {}
 ) {
-    if (_syncActionBusy.value) return
+    if (!_syncActionBusy.compareAndSet(false, true)) return
     viewModelScope.launch {
-        _syncActionBusy.value = true
         try {
             val res = container.syncService.sendToPairedDevice(deviceId, deliveryMode)
             res.onSuccess {
@@ -384,9 +384,8 @@ fun AppViewModel.applySyncInboxItem(
     importMode: String,
     onResult: (Result<SyncImportSummary>) -> Unit = {}
 ) {
-    if (_syncActionBusy.value) return
+    if (!_syncActionBusy.compareAndSet(false, true)) return
     viewModelScope.launch {
-        _syncActionBusy.value = true
         try {
             val res = container.syncService.applyInboxItem(itemId, importMode)
             res.onSuccess { summary ->
@@ -406,9 +405,8 @@ fun AppViewModel.dismissSyncInboxItem(
     itemId: String,
     onResult: (Result<Unit>) -> Unit = {}
 ) {
-    if (_syncActionBusy.value) return
+    if (!_syncActionBusy.compareAndSet(false, true)) return
     viewModelScope.launch {
-        _syncActionBusy.value = true
         try {
             val res = container.syncService.dismissInboxItem(itemId)
             res.onSuccess { showToast("已删除") }
@@ -424,9 +422,8 @@ fun AppViewModel.revokeSyncPairedDevice(
     deviceId: String,
     onResult: (Result<Unit>) -> Unit = {}
 ) {
-    if (_syncActionBusy.value) return
+    if (!_syncActionBusy.compareAndSet(false, true)) return
     viewModelScope.launch {
-        _syncActionBusy.value = true
         try {
             val res = container.syncService.revokePairedDevice(deviceId)
             res.onSuccess { showToast("已解除配对") }
@@ -478,9 +475,8 @@ fun AppViewModel.applySyncPendingPreview(
     importMode: String,
     onResult: (Result<SyncImportSummary>) -> Unit = {}
 ) {
-    if (_syncActionBusy.value) return
+    if (!_syncActionBusy.compareAndSet(false, true)) return
     viewModelScope.launch {
-        _syncActionBusy.value = true
         try {
             val res = container.syncService.applyPendingPreview(importMode)
             res.onSuccess { summary ->
@@ -684,6 +680,17 @@ fun AppViewModel.startSftpDownload(
 
 fun AppViewModel.cancelSftpTransfer(sessionId: String) {
     sftpTransferJobs[sessionId]?.cancel()
+}
+
+suspend fun AppViewModel.writeSftpTextFile(
+    sessionId: String,
+    remotePath: String,
+    content: String
+) {
+    viewModelScope.async {
+        container.sftpService.writeTextFile(sessionId, remotePath, content)
+    }.await()
+    _sftpMutatedTick.update { it + 1 }
 }
 
 fun AppViewModel.runSftpOp(
