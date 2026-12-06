@@ -169,7 +169,7 @@ internal class SshSessionWorker(
             val home = runCatching { sftp.canonicalize(".") }.getOrNull().orEmpty().ifBlank { "/" }
             var adopted = false
             synchronized(managed.sftpLock) {
-                if (!managed.closed && managed.generation.get() != gen && managed.conn?.client === client && managed.sftpClient == null) {
+                if (!managed.closed && managed.generation.get() == gen && managed.conn?.client === client && managed.sftpClient == null) {
                     managed.sftpClient = sftp
                     adopted = true
                 }
