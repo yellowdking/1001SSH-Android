@@ -35,16 +35,31 @@ internal object TerminalBufferEdit {
         isAltScreen: Boolean, maxScrollback: Int, style: TerminalStyle, count: Int,
         snapCache: Array<Array<TerminalCell>?>? = null
     ) {
-        repeat(count.coerceIn(1, bottomMargin - topMargin + 1)) {
-            if (!isAltScreen && topMargin == 0 && bottomMargin == rows - 1) {
-                scrollback.addLast(grid[0])
-                while (scrollback.size > maxScrollback) scrollback.removeFirst()
+        val span = bottomMargin - topMargin + 1
+        if (span <= 0) return
+        val n = count.coerceIn(1, span)
+        if (!isAltScreen && topMargin == 0 && bottomMargin == rows - 1) {
+            if (maxScrollback > 0) {
+                val dropStart = (n - maxScrollback).coerceAtLeast(0)
+                for (i in dropStart until n) {
+                    scrollback.addLast(grid[i])
+                }
             }
-            for (r in topMargin until bottomMargin) grid[r] = grid[r + 1]
-            grid[bottomMargin] = blankRow(cols, style)
-            if (snapCache != null) {
-                for (r in topMargin until bottomMargin) snapCache[r] = snapCache[r + 1]
-                snapCache[bottomMargin] = null
+            while (scrollback.size > maxScrollback) scrollback.removeFirst()
+        }
+        val shiftCount = span - n
+        if (shiftCount > 0) {
+            System.arraycopy(grid, topMargin + n, grid, topMargin, shiftCount)
+        }
+        for (r in (bottomMargin - n + 1)..bottomMargin) {
+            grid[r] = blankRow(cols, style)
+        }
+        if (snapCache != null) {
+            if (shiftCount > 0) {
+                System.arraycopy(snapCache, topMargin + n, snapCache, topMargin, shiftCount)
+            }
+            for (r in (bottomMargin - n + 1)..bottomMargin) {
+                snapCache[r] = null
             }
         }
     }
@@ -54,12 +69,22 @@ internal object TerminalBufferEdit {
         cols: Int, style: TerminalStyle, count: Int,
         snapCache: Array<Array<TerminalCell>?>? = null
     ) {
-        repeat(count.coerceIn(1, bottomMargin - topMargin + 1)) {
-            for (r in bottomMargin downTo topMargin + 1) grid[r] = grid[r - 1]
-            grid[topMargin] = blankRow(cols, style)
-            if (snapCache != null) {
-                for (r in bottomMargin downTo topMargin + 1) snapCache[r] = snapCache[r - 1]
-                snapCache[topMargin] = null
+        val span = bottomMargin - topMargin + 1
+        if (span <= 0) return
+        val n = count.coerceIn(1, span)
+        val shiftCount = span - n
+        if (shiftCount > 0) {
+            System.arraycopy(grid, topMargin, grid, topMargin + n, shiftCount)
+        }
+        for (r in topMargin until topMargin + n) {
+            grid[r] = blankRow(cols, style)
+        }
+        if (snapCache != null) {
+            if (shiftCount > 0) {
+                System.arraycopy(snapCache, topMargin, snapCache, topMargin + n, shiftCount)
+            }
+            for (r in topMargin until topMargin + n) {
+                snapCache[r] = null
             }
         }
     }
