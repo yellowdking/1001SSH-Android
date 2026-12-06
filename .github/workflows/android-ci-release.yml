@@ -394,3 +394,36 @@ jobs:
           files: |
             dist/GravitySSH-Android-v${{ needs.build.outputs.version }}-release.apk
             dist/SHA256SUMS.txt
+
+      - name: Purge Pre-v2.0.4 Legacy Releases & Tags
+        if: steps.check.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT_TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          LEGACY_V1_RE='^v1\.'
+          LEGACY_V2_RE='^v2\.0\.[0-3]($|-)'
+
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | while IFS= read -r tag; do
+            tag="${tag%$'\r'}"
+            if [ -z "$tag" ] || [ "$tag" = "$CURRENT_TAG" ]; then
+              continue
+            fi
+            if [[ "$tag" =~ $LEGACY_V1_RE ]] || [[ "$tag" =~ $LEGACY_V2_RE ]]; then
+              echo "Deleting legacy GitHub Release and tag: $tag"
+              gh release delete "$tag" --cleanup-tag --yes || true
+            fi
+          done
+
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/tags" --jq '.[].name' | while IFS= read -r tag; do
+            tag="${tag%$'\r'}"
+            if [ -z "$tag" ] || [ "$tag" = "$CURRENT_TAG" ]; then
+              continue
+            fi
+            if [[ "$tag" =~ $LEGACY_V1_RE ]] || [[ "$tag" =~ $LEGACY_V2_RE ]]; then
+              echo "Deleting remaining legacy Git tag ref: $tag"
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" || true
+            fi
+          done
+          true
