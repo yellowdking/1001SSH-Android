@@ -159,6 +159,23 @@ class VaultSyncKeyStore(
         Unit
     }
 
+    fun isOfficialRelayUnlocked(): Boolean =
+        vaultRepository.readSyncStateOrNull()?.officialRelayUnlocked ?: false
+
+    fun setOfficialRelayUnlocked(unlocked: Boolean) {
+        vaultRepository.updateSyncState { cur ->
+            if (cur.officialRelayUnlocked == unlocked) cur else cur.copy(officialRelayUnlocked = unlocked)
+        }
+    }
+
+    fun setCustomRelay(rawUri: String?) {
+        val clean = rawUri?.trim().orEmpty()
+        val canonical = if (clean.isEmpty()) "" else SyncUri.formatRelayUri(SyncUri.parseRelayUri(clean))
+        vaultRepository.updateSyncState { cur ->
+            if (cur.customRelayUri == canonical) cur else cur.copy(customRelayUri = canonical)
+        }
+    }
+
     private fun getDefaultRelayProfileLocked(): RelayProfile? {
         val raw = vaultRepository.readSyncState().customRelayUri.trim()
         if (raw.isEmpty()) return null
