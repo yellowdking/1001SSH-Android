@@ -1,6 +1,13 @@
 package com.gravityssh.app.ui.navigation
 
+import com.gravityssh.app.ui.runCatchingNonCancel
+import com.gravityssh.app.ui.sanitizeUploadDisplayName
 import com.gravityssh.app.ui.servers.shouldShowServerEditorBottomBar
+import com.gravityssh.app.ui.sync.computeQrScannerPreviewHeightDp
+import com.gravityssh.app.ui.sync.formatEpochSecShort
+import com.gravityssh.app.ui.sync.formatSyncBytes
+import com.gravityssh.app.ui.sync.formatSyncRoomCode
+import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -352,6 +359,32 @@ class GravitySshNavigationTest {
         val securitySectionText = File(uiDir, "settings/SettingsSecuritySection.kt").readText()
         assertTrue("SettingsSecuritySection auto-lock chips must wrap via FlowRow", securitySectionText.contains("FlowRow("))
         assertFalse("SettingsSecuritySection must not hide chips via horizontalScroll", securitySectionText.contains("horizontalScroll"))
+
+        val touchCursorCardText = File(uiDir, "settings/SettingsTouchCursorCard.kt").readText()
+        assertTrue("SettingsTouchCursorCard mode & sensitivity chips must wrap via FlowRow", touchCursorCardText.contains("FlowRow("))
+
+        val lockScreenText = File(uiDir, "lock/VaultLockScreen.kt").readText()
+        assertTrue("VaultLockScreen must apply WindowInsets.safeDrawing", lockScreenText.contains("WindowInsets.safeDrawing"))
+
+        val qrDialogText = File(uiDir, "sync/QrScannerDialog.kt").readText()
+        assertTrue("QrScannerDialog must apply WindowInsets.safeDrawing", qrDialogText.contains("WindowInsets.safeDrawing"))
+
+        val sasDialogText = File(uiDir, "sync/SyncSasDialogs.kt").readText()
+        assertTrue("SyncSasDialogs must apply WindowInsets.safeDrawing", sasDialogText.contains("WindowInsets.safeDrawing"))
+
+        // Adaptive QR scanner viewfinder height across compact landscape & full portrait viewports
+        assertEquals(180, computeQrScannerPreviewHeightDp(320))
+        assertEquals(187, computeQrScannerPreviewHeightDp(360))
+        assertEquals(249, computeQrScannerPreviewHeightDp(480))
+        assertEquals(300, computeQrScannerPreviewHeightDp(780))
+
+        // Thread-safe epoch, room-code & byte formatting policies
+        assertEquals("--", formatEpochSecShort(0L))
+        assertEquals("--", formatEpochSecShort(-5L))
+        assertEquals(formatEpochSecShort(1_735_689_600L), formatEpochSecShort(1_735_689_600_000L))
+        assertEquals("ABCD-1234", formatSyncRoomCode("abcd 1234"))
+        assertEquals("0 B", formatSyncBytes(0L))
+        assertEquals("1.5 KiB", formatSyncBytes(1536L))
     }
 
     @Test
@@ -378,10 +411,14 @@ class GravitySshNavigationTest {
             "::closeTemplateEditor"
         )
         val nestedFunDeclRegex = Regex("""^\s{4,}fun\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(""", RegexOption.MULTILINE)
+        val anyCallableRefRegex = Regex("""(?<!Char)::(?!class\b)([A-Za-z_][A-Za-z0-9_]*)\b""")
         val violations = ArrayList<String>()
 
         for (file in ktFiles) {
             val text = file.readText()
+            if (text.contains("默认官方中继")) {
+                violations.add("${file.name}: contains non-canonical '默认官方中继' (expected '官方默认中继')")
+            }
             if (!text.contains("@Composable")) continue
 
             for (forbidden in forbiddenRefs) {
@@ -397,20 +434,45 @@ class GravitySshNavigationTest {
                     violations.add("${file.name}: contains '::$fnName' referencing nested function '$fnName'")
                 }
             }
+
+            for (match in anyCallableRefRegex.findAll(text)) {
+                violations.add("${file.name}: contains @Composable FunctionReference '${match.value}'")
+            }
         }
 
         assertTrue(
-            "Found Kotlin FunctionReference hazards inside @Composable files:\n${violations.joinToString("\n")}",
+            "Found Kotlin FunctionReference or copy hazards inside @Composable files:\n${violations.joinToString("\n")}",
             violations.isEmpty()
         )
 
         val versionFile = sequenceOf(File("../VERSION"), File("VERSION")).firstOrNull { it.isFile }
             ?: error("Could not locate root VERSION file")
         val versionName = versionFile.readText().trim()
-        assertEquals("2.0.1", versionName)
+        assertEquals("2.0.2", versionName)
         val parts = versionName.substringBefore('+').substringBefore('-').split('.').map { it.toInt() }
         assertEquals(3, parts.size)
         val versionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
-        assertEquals(20001, versionCode)
+        assertEquals(20002, versionCode)
+    }
+
+    @Test
+    fun uiAsyncAndUploadPoliciesRethrowCancellationAndSanitizeNames() {
+        var cancellationRethrown = false
+        try {
+            runCatchingNonCancel<Unit> { throw CancellationException("cancelled") }
+        } catch (_: CancellationException) {
+            cancellationRethrown = true
+        }
+        assertTrue("runCatchingNonCancel must rethrow CancellationException", cancellationRethrown)
+
+        val failure = runCatchingNonCancel<String> { throw IllegalStateException("boom") }
+        assertTrue(failure.isFailure)
+        assertEquals("boom", failure.exceptionOrNull()?.message)
+        assertEquals("ok", runCatchingNonCancel { "ok" }.getOrNull())
+
+        assertEquals("upload.bin", sanitizeUploadDisplayName(null))
+        assertEquals("upload.bin", sanitizeUploadDisplayName(".."))
+        assertEquals("upload.bin", sanitizeUploadDisplayName("evil\u0000.sh"))
+        assertEquals("config.yaml", sanitizeUploadDisplayName("C:\\temp\\sub/config.yaml"))
     }
 }
