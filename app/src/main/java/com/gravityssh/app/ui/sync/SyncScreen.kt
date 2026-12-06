@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -114,7 +115,12 @@ fun SyncScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("已配对设备", color = if (selectedTab == 0) AgText else AgMuted)
+                            Text(
+                                "已配对设备",
+                                color = if (selectedTab == 0) AgText else AgMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             if (state.inboxItems.isNotEmpty()) {
                                 AgBadge(text = "${state.inboxItems.size}", color = AgCyan)
                             }
@@ -125,14 +131,14 @@ fun SyncScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                     selected = selectedTab == 1,
                     onClick = { userTabChoice = 1 },
                     text = {
-                        Text("发送", color = if (selectedTab == 1) AgText else AgMuted)
+                        Text("发送", color = if (selectedTab == 1) AgText else AgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 )
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { userTabChoice = 2 },
                     text = {
-                        Text("接收", color = if (selectedTab == 2) AgText else AgMuted)
+                        Text("接收", color = if (selectedTab == 2) AgText else AgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 )
             }
