@@ -19,9 +19,6 @@ import com.gravityssh.app.ui.components.AgCard
 import com.gravityssh.app.ui.components.AgIcons
 import com.gravityssh.app.ui.components.AgStatusBanner
 import com.gravityssh.app.ui.theme.*
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 internal fun SyncInboxSectionCard(
@@ -183,24 +180,4 @@ internal fun SyncInboxSectionCard(
             }
         }
     }
-}
-
-internal fun formatSyncRoomCode(raw: String): String {
-    val clean = raw.trim().replace("-", "").replace(" ", "").uppercase(Locale.US)
-    return if (clean.length == 8) "${clean.substring(0, 4)}-${clean.substring(4, 8)}" else raw.trim()
-}
-
-internal fun formatSyncBytes(bytes: Long): String = when {
-    bytes <= 0L -> "0 B"
-    bytes < 1024L -> "$bytes B"
-    bytes < 1024L * 1024L -> String.format(Locale.US, "%.1f KiB", bytes / 1024.0)
-    else -> String.format(Locale.US, "%.2f MiB", bytes / (1024.0 * 1024.0))
-}
-
-internal fun formatEpochSecShort(epochSec: Long): String {
-    if (epochSec <= 0L) return "--"
-    val ms = if (epochSec > 10_000_000_000L) epochSec else epochSec * 1000L
-    return runCatching {
-        SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(ms))
-    }.getOrDefault("--")
 }
