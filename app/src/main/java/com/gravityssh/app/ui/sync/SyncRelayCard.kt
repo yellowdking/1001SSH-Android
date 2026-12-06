@@ -55,7 +55,7 @@ fun SyncRelayCard(
                 .ifBlank { relay.redactedUri.substringBefore('#') }
                 .ifBlank { "自定义中继" }
         } else {
-            "默认官方中继"
+            "官方默认中继"
         }
     }
 
@@ -261,7 +261,7 @@ fun SyncRelayCard(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("恢复默认官方中继", color = AgWarning, fontSize = 12.sp)
+                    Text("恢复官方默认中继", color = AgWarning, fontSize = 12.sp)
                 }
             }
             Spacer(Modifier.height(6.dp))

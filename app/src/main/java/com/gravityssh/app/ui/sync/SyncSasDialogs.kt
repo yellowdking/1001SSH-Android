@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -78,8 +79,8 @@ private fun InitiatorSasInputDialog(
     ) {
         Column(
             modifier = Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .fillMaxWidth(0.92f)
-                .imePadding()
                 .clip(RoundedCornerShape(18.dp))
                 .background(AgPanel)
                 .verticalScroll(rememberScrollState())
@@ -93,10 +94,17 @@ private fun InitiatorSasInputDialog(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 ) {
                     Icon(AgIcons.Shield, null, tint = AgCyan, modifier = Modifier.size(20.dp))
-                    Text("输入 6 位安全码", style = MaterialTheme.typography.titleLarge, color = AgText)
+                    Text(
+                        "输入 6 位安全码",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = AgText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 AgBadge(
                     text = "剩余 $attemptsRemaining 次",
@@ -180,6 +188,7 @@ private fun ResponderSasConfirmDialog(
     ) {
         Column(
             modifier = Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .fillMaxWidth(0.92f)
                 .clip(RoundedCornerShape(18.dp))
                 .background(AgPanel)
