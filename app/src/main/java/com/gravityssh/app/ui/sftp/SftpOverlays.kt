@@ -6,14 +6,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.viewModelScope
 import com.gravityssh.app.model.RemoteFileContent
 import com.gravityssh.app.model.SFTPFileEntry
 import com.gravityssh.app.ssh.SftpService
 import com.gravityssh.app.ui.AppViewModel
 import com.gravityssh.app.ui.runSftpOp
+import com.gravityssh.app.ui.writeSftpTextFile
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 @Composable
@@ -38,7 +37,6 @@ internal fun SftpOverlays(
     onOpenEditor: (RemoteFileContent) -> Unit,
     onDismissEditor: () -> Unit,
     onStartDownload: (SFTPFileEntry) -> Unit,
-    onReload: () -> Unit,
     onToast: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -146,12 +144,9 @@ internal fun SftpOverlays(
             file = file,
             onSave = { newContent ->
                 try {
-                    viewModel.viewModelScope.async {
-                        sftp.writeTextFile(sessionId, file.path, newContent)
-                    }.await()
+                    viewModel.writeSftpTextFile(sessionId, file.path, newContent)
                     onToast("文件已保存")
                     onDismissEditor()
-                    onReload()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {

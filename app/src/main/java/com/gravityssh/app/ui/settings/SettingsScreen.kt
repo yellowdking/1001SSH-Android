@@ -92,7 +92,7 @@ fun SettingsScreen(
                 .ifBlank { syncOverview.relay.redactedUri.substringBefore('#') }
                 .ifBlank { "自定义中继" }
         } else {
-            "默认官方中继"
+            "官方默认中继"
         }
     }
 

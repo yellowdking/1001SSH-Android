@@ -174,6 +174,9 @@ fun SftpSheet(viewModel: AppViewModel, session: SessionTab, onDismiss: () -> Uni
             )
         }
 
+        val onShowToast: (String) -> Unit = remember(viewModel) {
+            { msg -> viewModel.showToast(msg) }
+        }
         SftpOverlays(
             viewModel = viewModel,
             sessionId = sid,
@@ -201,8 +204,7 @@ fun SftpSheet(viewModel: AppViewModel, session: SessionTab, onDismiss: () -> Uni
                 savedDownloadName = entry.name
                 downloadLauncher.launch(entry.name)
             },
-            onReload = { reload(currentPath) },
-            onToast = viewModel::showToast
+            onToast = onShowToast
         )
     }
 }

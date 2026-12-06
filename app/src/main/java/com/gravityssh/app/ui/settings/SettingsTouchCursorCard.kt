@@ -25,6 +25,7 @@ private data class TouchCursorSettingsSlice(
     val fling: Boolean
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsTouchCursorCard(viewModel: AppViewModel) {
     val slice by remember(viewModel) {
@@ -50,7 +51,11 @@ internal fun SettingsTouchCursorCard(viewModel: AppViewModel) {
         Spacer(Modifier.height(8.dp))
 
         Text("触控模式", style = MaterialTheme.typography.labelMedium, color = AgMuted)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             TouchCursorMode.entries.forEach { m ->
                 AgFilterChip(
                     selected = curMode == m,
@@ -63,7 +68,11 @@ internal fun SettingsTouchCursorCard(viewModel: AppViewModel) {
 
         Spacer(Modifier.height(8.dp))
         Text("灵敏度", style = MaterialTheme.typography.labelMedium, color = AgMuted)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             TouchSensitivity.entries.forEach { s ->
                 AgFilterChip(
                     selected = curSens == s,
