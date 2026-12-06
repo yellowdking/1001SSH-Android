@@ -29,6 +29,14 @@ import com.yellowdking.synctool.envelope.SyncUri
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.net.InetAddress
+import java.net.ServerSocket
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -493,5 +501,52 @@ class SyncParcelAndConfigTest {
         val s2 = owData.servers.first { it.id == "s-2" }
         assertEquals("", s2.sshKeyId)
         assertEquals(AuthType.PASSWORD, s2.authType)
+    }
+
+    @Test
+    fun syncServiceRestoresOfficialDefaultRelayCopyAndRethrowsCancellation(): Unit = runBlocking {
+        val repo = VaultRepository(File(tempFolder.root, "sync-svc-copy.gsv"), VaultCrypto(InMemoryMasterKeyProvider()))
+        repo.open()
+        val svc = SyncService(
+            vaultRepository = repo,
+            cacheBaseDirProvider = { File(tempFolder.root, "sync-tmp") },
+            defaultDeviceLabelProvider = { "Test-Phone" }
+        )
+        try {
+            val pin = "a1".repeat(32)
+            val customUri = "synctool://relay?v=1&u=https%3A%2F%2F198.51.100.77%3A54843&pin=$pin#k=${"K".repeat(43)}"
+            assertTrue(svc.saveCustomRelayUri(customUri).isSuccess)
+            assertEquals("已保存自定义中继", svc.uiState.value.statusMessage)
+
+            assertTrue(svc.saveCustomRelayUri("").isSuccess)
+            assertEquals("已恢复官方默认中继", svc.uiState.value.statusMessage)
+
+            val accepted = CompletableDeferred<Unit>()
+            val holdServer = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+            val acceptThread = Thread {
+                runCatching {
+                    holdServer.accept().use { sock ->
+                        accepted.complete(Unit)
+                        Thread.sleep(5_000L)
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+
+            try {
+                val hangUri = "synctool://relay?v=1&u=https%3A%2F%2F127.0.0.1%3A${holdServer.localPort}&pin=$pin#k=${"K".repeat(43)}"
+                val pingDeferred = async(Dispatchers.IO) { svc.testRelay(hangUri) }
+                withTimeout(5_000L) { accepted.await() }
+                pingDeferred.cancel(CancellationException("user-cancelled-ping"))
+                val caught = withTimeout(5_000L) { runCatching { pingDeferred.await() }.exceptionOrNull() }
+                assertTrue("Expected CancellationException, got $caught", caught is CancellationException)
+                assertNull("Cancelled testRelay must not pollute errorMessage", svc.uiState.value.errorMessage)
+                assertFalse("isPinging must reset to false after cancellation", svc.uiState.value.isPinging)
+            } finally {
+                runCatching { holdServer.close() }
+                acceptThread.interrupt()
+            }
+        } finally {
+            svc.onVaultLocked()
+        }
     }
 }
