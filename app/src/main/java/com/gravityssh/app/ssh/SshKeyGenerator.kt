@@ -2,6 +2,7 @@ package com.gravityssh.app.ssh
 
 import com.gravityssh.app.GravitySshApp
 import com.gravityssh.app.model.SSHKeyRecord
+import com.gravityssh.app.vault.CryptoUtils
 import com.gravityssh.app.vault.VaultCrudOps
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.Buffer
@@ -37,7 +38,11 @@ object SshKeyGenerator {
 
         val pubBlob = OpenSSHPublicKeyUtil.encodePublicKey(pair.public)
         val privBytes = OpenSSHPrivateKeyUtil.encodePrivateKey(pair.private)
-        val pem = toPem("OPENSSH PRIVATE KEY", privBytes)
+        val pem = try {
+            toPem("OPENSSH PRIVATE KEY", privBytes)
+        } finally {
+            CryptoUtils.zero(privBytes)
+        }
         val pubB64 = Base64.getEncoder().encodeToString(pubBlob)
         val cleanComment = comment.trim()
         val suffix = if (cleanComment.isNotEmpty()) " $cleanComment" else ""
@@ -62,7 +67,11 @@ object SshKeyGenerator {
 
         val pubBlob = OpenSSHPublicKeyUtil.encodePublicKey(pair.public)
         val privBytes = OpenSSHPrivateKeyUtil.encodePrivateKey(pair.private)
-        val pem = toPem("OPENSSH PRIVATE KEY", privBytes)
+        val pem = try {
+            toPem("OPENSSH PRIVATE KEY", privBytes)
+        } finally {
+            CryptoUtils.zero(privBytes)
+        }
         val pubB64 = Base64.getEncoder().encodeToString(pubBlob)
         val cleanComment = comment.trim()
         val suffix = if (cleanComment.isNotEmpty()) " $cleanComment" else ""
@@ -88,10 +97,15 @@ object SshKeyGenerator {
         GravitySshApp.ensureBouncyCastleRegistered()
         val trimmedPem = privateKeyPem.trim()
         require(trimmedPem.isNotEmpty()) { "私钥内容不能为空" }
-        val finder = if (passphrase.isNotEmpty()) PasswordUtils.createOneOff(passphrase.toCharArray()) else null
-        val pubKey: PublicKey = SSHClient().use { ssh ->
-            val provider = ssh.loadKeys(trimmedPem, null, finder)
-            provider.public
+        val pwChars = if (passphrase.isNotEmpty()) passphrase.toCharArray() else null
+        val pubKey: PublicKey = try {
+            val finder = pwChars?.let { PasswordUtils.createOneOff(it) }
+            SSHClient().use { ssh ->
+                val provider = ssh.loadKeys(trimmedPem, null, finder)
+                provider.public
+            }
+        } finally {
+            CryptoUtils.zero(pwChars)
         }
         val pubBlob = Buffer.PlainBuffer().putPublicKey(pubKey).compactData
         val algoName = runCatching { Buffer.PlainBuffer(pubBlob).readString() }
