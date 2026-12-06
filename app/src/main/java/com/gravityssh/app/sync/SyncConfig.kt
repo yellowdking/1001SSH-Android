@@ -8,15 +8,38 @@ import com.yellowdking.synctool.envelope.RelayProfile
 import com.yellowdking.synctool.envelope.SyncError
 import com.yellowdking.synctool.envelope.SyncUri
 import java.io.IOException
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.time.Instant
+
+data class ActiveRelayResolution(
+    val profile: RelayProfile?,
+    val mode: String,
+    val officialUnlocked: Boolean
+) {
+    val isCustom: Boolean get() = mode == "custom"
+    val isDisabled: Boolean get() = mode == "disabled" || profile == null
+}
 
 object SyncConfig {
     const val APP_ID: String = "com.yellowdking.gravityssh"
     const val PARCEL_SCHEMA: String = "gravityssh.vault.v1"
 
-    // Official default synctool-relay v0.5.0 endpoint
+    // Official default synctool-relay v0.5.0 endpoint (gated until unlocked)
     const val DEFAULT_RELAY_URI: String =
         "synctool://relay?v=1&u=https%3A%2F%2F43.155.231.14%3A54843&pin=f7757f3863cfd16d6f3c92c36d48d12fc500058f42a8946987056f6263335da8#k=vAs_uYp5mZn187h54j6LsFG-0w3b5qtEQif3C5lcTyQ"
+
+    // SHA-256 digest of official relay unlock code (95ebb2c14f04380463cfcb9a7d31442ce575592a1be859fdad9060222ee47386)
+    private val OFFICIAL_RELAY_UNLOCK_SHA256 = byteArrayOf(
+        0x95.toByte(), 0xeb.toByte(), 0xb2.toByte(), 0xc1.toByte(),
+        0x4f.toByte(), 0x04.toByte(), 0x38.toByte(), 0x04.toByte(),
+        0x63.toByte(), 0xcf.toByte(), 0xcb.toByte(), 0x9a.toByte(),
+        0x7d.toByte(), 0x31.toByte(), 0x44.toByte(), 0x2c.toByte(),
+        0xe5.toByte(), 0x75.toByte(), 0x59.toByte(), 0x2a.toByte(),
+        0x1b.toByte(), 0xe8.toByte(), 0x59.toByte(), 0xfd.toByte(),
+        0xad.toByte(), 0x90.toByte(), 0x60.toByte(), 0x22.toByte(),
+        0x2e.toByte(), 0xe4.toByte(), 0x73.toByte(), 0x86.toByte()
+    )
 
     const val ENV_DEFAULT_RELAY_URI: String = "SYNCTOOL_DEFAULT_RELAY_URI"
     const val DEFAULT_ROOM_TTL_SEC: Int = 300
@@ -69,11 +92,47 @@ object SyncConfig {
     fun formatRoomCode(raw: String): String =
         runCatching { Crockford.formatRoomId(raw.trim()) }.getOrDefault(raw.trim())
 
+    fun verifyOfficialRelayUnlockCode(code: String): Boolean {
+        val candidate = MessageDigest.getInstance("SHA-256")
+            .digest(code.trim().toByteArray(StandardCharsets.UTF_8))
+        return MessageDigest.isEqual(candidate, OFFICIAL_RELAY_UNLOCK_SHA256)
+    }
+
     fun resolveDefaultRelayUri(overrideDefaultUri: (() -> String)? = null): String {
         val explicit = overrideDefaultUri?.invoke()?.let(::normalizeSyncInput).orEmpty()
         if (explicit.isNotEmpty()) return explicit
         val envVal = System.getenv(ENV_DEFAULT_RELAY_URI)?.let(::normalizeSyncInput).orEmpty()
         return envVal.ifEmpty { DEFAULT_RELAY_URI }
+    }
+
+    fun resolveActiveRelay(
+        customRelayUri: String,
+        officialRelayUnlocked: Boolean,
+        overrideDefaultUri: (() -> String)? = null
+    ): ActiveRelayResolution {
+        val trimmedCustom = normalizeSyncInput(customRelayUri)
+        if (trimmedCustom.isNotEmpty()) {
+            val profile = SyncUri.parseRelayUri(trimmedCustom)
+            return ActiveRelayResolution(
+                profile = profile,
+                mode = "custom",
+                officialUnlocked = officialRelayUnlocked
+            )
+        }
+        if (officialRelayUnlocked) {
+            val defaultUri = resolveDefaultRelayUri(overrideDefaultUri)
+            val profile = SyncUri.parseRelayUri(defaultUri).copy(isDefault = true)
+            return ActiveRelayResolution(
+                profile = profile,
+                mode = "default",
+                officialUnlocked = true
+            )
+        }
+        return ActiveRelayResolution(
+            profile = null,
+            mode = "disabled",
+            officialUnlocked = false
+        )
     }
 
     fun resolveRelayProfile(
@@ -90,11 +149,34 @@ object SyncConfig {
         return profile to false
     }
 
+    fun disabledRelayStatusUi(officialUnlocked: Boolean = false): SyncRelayStatusUi =
+        SyncRelayStatusUi(
+            mode = "disabled",
+            officialUnlocked = officialUnlocked
+        )
+
+    fun toRelayStatusUi(
+        resolution: ActiveRelayResolution,
+        certExpiresAtEpochSec: Long = 0L,
+        certRotateRecommended: Boolean = false
+    ): SyncRelayStatusUi {
+        val profile = resolution.profile
+            ?: return disabledRelayStatusUi(officialUnlocked = resolution.officialUnlocked)
+        return toRelayStatusUi(
+            profile = profile,
+            isCustom = resolution.isCustom,
+            certExpiresAtEpochSec = certExpiresAtEpochSec,
+            certRotateRecommended = certRotateRecommended,
+            officialUnlocked = resolution.officialUnlocked
+        )
+    }
+
     fun toRelayStatusUi(
         profile: RelayProfile,
         isCustom: Boolean,
         certExpiresAtEpochSec: Long = 0L,
-        certRotateRecommended: Boolean = false
+        certRotateRecommended: Boolean = false,
+        officialUnlocked: Boolean = !isCustom
     ): SyncRelayStatusUi {
         val redacted = if (isCustom) {
             runCatching { redactUri(SyncUri.formatRelayUri(profile)) }.getOrDefault(redactUri(profile.endpoint))
@@ -114,7 +196,8 @@ object SyncConfig {
             tlsMode = profile.tlsMode,
             spkiPinShort = profile.spkiPin.take(12),
             certExpiresAt = certIso,
-            certRotateRecommended = certRotateRecommended
+            certRotateRecommended = certRotateRecommended,
+            officialUnlocked = officialUnlocked
         )
     }
 
