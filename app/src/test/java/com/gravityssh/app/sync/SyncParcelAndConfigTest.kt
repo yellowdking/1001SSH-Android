@@ -81,7 +81,18 @@ class SyncParcelAndConfigTest {
         assertEquals("default", unlockedRes.mode)
         assertTrue(unlockedRes.officialUnlocked)
         val defaultProfile = unlockedRes.profile!!
-        assertEquals("https://43.155.231.14:54843", defaultProfile.endpoint)
+        assertEquals("https://62.234.66.51:36125", SyncConfig.DEFAULT_RELAY_ENDPOINT)
+        assertEquals(SyncConfig.DEFAULT_RELAY_ENDPOINT, defaultProfile.endpoint)
+        assertEquals(
+            "18f6783428fa59c878547fdd29b5de971c8b67d8ba5c129bcad3234568a32b27",
+            defaultProfile.spkiPin
+        )
+        assertEquals(SyncConfig.DEFAULT_RELAY_SPKI_PIN, defaultProfile.spkiPin)
+        assertEquals(
+            "TdyFyMyOVAIGxkX6c8UYarIMl_lk2G8vgjvZBk9Wzwg",
+            defaultProfile.accessKey
+        )
+        assertEquals(SyncConfig.DEFAULT_RELAY_ACCESS_KEY, defaultProfile.accessKey)
         assertEquals("spki_pin", defaultProfile.tlsMode)
         val defaultUi = SyncConfig.toRelayStatusUi(unlockedRes)
         assertEquals("default", defaultUi.mode)
