@@ -75,8 +75,9 @@ fun TerminalWorkspaceScreen(
         resolveActiveTabMeta(vm.sessionTabs.value, vm.activeSessionId.value)
     }
     val tab by remember(vm) {
-        combine(vm.sessionTabs, vm.activeSessionId, ::resolveActiveTabMeta)
-            .distinctUntilChanged()
+        combine(vm.sessionTabs, vm.activeSessionId) { tabs, activeId ->
+            resolveActiveTabMeta(tabs, activeId)
+        }.distinctUntilChanged()
     }.collectState(initialValue = initialTabMeta)
 
     val clip = LocalClipboardManager.current
@@ -233,8 +234,14 @@ fun TerminalWorkspaceScreen(
         }
     }
 
+    val onSelectSession: (String) -> Unit = remember(mgr) { { id -> mgr.selectSession(id) } }
+    val onCloseSession: (String) -> Unit = remember(mgr) { { id -> mgr.closeSession(id) } }
+    val onCycleTouchMode: () -> Unit = remember(vm) { { vm.cycleTouchCursorMode() } }
+    val onCycleTouchSensitivity: () -> Unit = remember(vm) { { vm.cycleTouchCursorSensitivity() } }
+    val onShowToast: (String) -> Unit = remember(vm) { { msg -> vm.showToast(msg) } }
+
     Column(Modifier.fillMaxSize().background(AgBg).imePadding()) {
-        SessionTabsStripObserver(vm, activeSid, mgr::selectSession, mgr::closeSession)
+        SessionTabsStripObserver(vm, activeSid, onSelectSession, onCloseSession)
         TerminalToolbarRow(
             viaSummary = activeTab.viaSummary,
             showSearch = sr,
@@ -243,8 +250,8 @@ fun TerminalWorkspaceScreen(
             isAltScreen = alt,
             imeVisible = imeVisible,
             onToggleKeyboard = toggleKeyboard,
-            onCycleTouchMode = vm::cycleTouchCursorMode,
-            onCycleTouchSensitivity = vm::cycleTouchCursorSensitivity,
+            onCycleTouchMode = onCycleTouchMode,
+            onCycleTouchSensitivity = onCycleTouchSensitivity,
             onOpenSftp = {
                 keyboard?.hide()
                 sf = true
@@ -252,7 +259,7 @@ fun TerminalWorkspaceScreen(
             },
             onOpenShortcuts = { dt = 0 },
             onOpenHistory = { dt = 2 },
-            onPaste = { requestClipboardPaste(clip.getText()?.text.orEmpty(), cfg.pasteGuardEnabled, bk, vm::showToast, deliverPaste) { r, i -> ps = r to i } },
+            onPaste = { requestClipboardPaste(clip.getText()?.text.orEmpty(), cfg.pasteGuardEnabled, bk, onShowToast, deliverPaste) { r, i -> ps = r to i } },
             onToggleSearch = { sr = !sr; if (!sr) sq = "" },
             onReconnect = { mgr.reconnectSession(activeSid) },
             showMoreKeys = mk,
@@ -284,7 +291,7 @@ fun TerminalWorkspaceScreen(
             onResize = { c, r -> mgr.resizeSession(activeSid, c, r) },
             onImeInput = sendWithModifiers,
             onImePaste = { pasted ->
-                requestClipboardPaste(pasted, cfg.pasteGuardEnabled, bk, vm::showToast, deliverPaste) { r, i ->
+                requestClipboardPaste(pasted, cfg.pasteGuardEnabled, bk, onShowToast, deliverPaste) { r, i ->
                     ps = r to i
                 }
             },

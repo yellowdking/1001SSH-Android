@@ -33,7 +33,14 @@ internal fun ShortcutItemCard(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(sc.name, style = MaterialTheme.typography.titleSmall, color = AgText)
+                    Text(
+                        sc.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = AgText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     AgBadge(sc.category, AgAccent)
                 }
                 Spacer(Modifier.height(4.dp))
@@ -60,7 +67,14 @@ internal fun TemplateItemCard(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tpl.name, style = MaterialTheme.typography.titleSmall, color = AgText)
+                    Text(
+                        tpl.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = AgText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     AgBadge(tpl.category, AgCyan)
                 }
                 if (tpl.description.isNotBlank()) Text(tpl.description, style = MaterialTheme.typography.bodySmall, color = AgMuted)
