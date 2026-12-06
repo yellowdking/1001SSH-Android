@@ -156,6 +156,7 @@ class SyncService internal constructor(
                 serviceScope.launch { runCatching { holder.client.syncMailbox() } }
             }
         }.onFailure { e ->
+            if (e is CancellationException) throw e
             if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
                 _uiState.update { it.copy(errorMessage = SyncConfig.toFriendlyException(e).message) }
             }
@@ -206,7 +207,7 @@ class SyncService internal constructor(
                         pendingInboxItemId = null,
                         pingResult = null,
                         errorMessage = null,
-                        statusMessage = if (holder.isCustom) "已保存自定义中继" else "已恢复默认官方中继"
+                        statusMessage = if (holder.isCustom) "已保存自定义中继" else "已恢复官方默认中继"
                     )
                 }
                 if (synchronized(stateLock) { foregroundWatchRequested }) {
@@ -215,8 +216,9 @@ class SyncService internal constructor(
             }
             relayUi
         }.recoverCatching { e ->
+            if (e is CancellationException) throw e
             val friendly = SyncConfig.toFriendlyException(e)
-            if (lockEpoch.get() == epoch) {
+            if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
                 _uiState.update { it.copy(errorMessage = friendly.message) }
             }
             throw friendly
@@ -271,6 +273,7 @@ class SyncService internal constructor(
                 }
                 resultUi
             }.recoverCatching { e ->
+                if (e is CancellationException) throw e
                 val friendly = SyncConfig.toFriendlyException(e)
                 if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
                     _uiState.update { it.copy(errorMessage = friendly.message) }
@@ -316,8 +319,9 @@ class SyncService internal constructor(
                 }
             }
         }.recoverCatching { e ->
+            if (e is CancellationException) throw e
             val friendly = SyncConfig.toFriendlyException(e)
-            if (lockEpoch.get() == epoch) {
+            if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
                 _uiState.update { it.copy(errorMessage = friendly.message) }
             }
             throw friendly
@@ -415,7 +419,10 @@ class SyncService internal constructor(
                     _uiState.update { it.copy(inboxItems = items) }
                 }
                 items
-            }.recoverCatching { e -> throw SyncConfig.toFriendlyException(e) }
+            }.recoverCatching { e ->
+                if (e is CancellationException) throw e
+                throw SyncConfig.toFriendlyException(e)
+            }
         } finally {
             if (lockEpoch.get() == epoch) {
                 _uiState.update { it.copy(isRefreshingInbox = false) }
@@ -606,8 +613,11 @@ class SyncService internal constructor(
             }
             summary
         }.recoverCatching { e ->
+            if (e is CancellationException) throw e
             val friendly = SyncConfig.toFriendlyException(e)
-            _uiState.update { it.copy(errorMessage = friendly.message) }
+            if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                _uiState.update { it.copy(errorMessage = friendly.message) }
+            }
             throw friendly
         }
     }
