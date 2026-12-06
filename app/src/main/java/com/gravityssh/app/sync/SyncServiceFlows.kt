@@ -42,6 +42,7 @@ internal suspend fun SyncService.applyInboxItemInternal(
             cleanItemId = itemId.trim()
             require(cleanItemId.isNotEmpty()) { "收件箱项目 ID 不能为空" }
 
+            val holder = getOrCreateClientHolder()
             _uiState.update { cur ->
                 cur.copy(
                     pendingInboxItemId = cleanItemId,
@@ -51,8 +52,6 @@ internal suspend fun SyncService.applyInboxItemInternal(
                     statusMessage = "正在拉取配置..."
                 )
             }
-
-            val holder = getOrCreateClientHolder()
             val received = holder.client.fetchParcel(
                 itemId = cleanItemId,
                 appId = SyncConfig.APP_ID,
@@ -718,9 +717,13 @@ internal fun SyncService.resolveFlowRelayTarget(codeOrUri: String): FlowRelayTar
     }
     val syncSnap = vaultRepository.readSyncState()
     val label = syncSnap.localDeviceLabel.trim().ifBlank { defaultDeviceLabelProvider() }.take(64)
-    val (activeProfile, _) = SyncConfig.resolveRelayProfile(syncSnap.customRelayUri, defaultRelayUriOverride)
+    val resolution = SyncConfig.resolveActiveRelay(
+        customRelayUri = syncSnap.customRelayUri,
+        officialRelayUnlocked = keyStore.isOfficialRelayUnlocked(),
+        overrideDefaultUri = defaultRelayUriOverride
+    )
     val embeddedKey = SyncUri.formatRelayUri(embedded)
-    val activeKey = SyncUri.formatRelayUri(activeProfile)
+    val activeKey = resolution.profile?.let { SyncUri.formatRelayUri(it) }
     if (embeddedKey == activeKey) {
         val holder = getOrCreateClientHolder()
         return FlowRelayTarget(holder.client, holder.deviceLabel, null, embedded)
@@ -755,11 +758,12 @@ internal fun SyncService.commitVerifiedEmbeddedRelay(
     val currentCustom = vaultRepository.readSyncStateOrNull()?.customRelayUri?.trim() ?: return
     if (currentCustom != formatted) {
         inboxSeq.incrementAndGet()
-        vaultRepository.updateSyncState { it.copy(customRelayUri = formatted) }
+        keyStore.setCustomRelay(formatted)
+        val officialUnlocked = keyStore.isOfficialRelayUnlocked()
         invalidateClientHolder()
         _uiState.update {
             it.copy(
-                relay = SyncConfig.toRelayStatusUi(embedded, isCustom = true),
+                relay = SyncConfig.toRelayStatusUi(embedded, isCustom = true, officialUnlocked = officialUnlocked),
                 inboxItems = emptyList(),
                 pingResult = null,
                 suggestPipeDeviceId = null
@@ -791,7 +795,13 @@ internal fun SyncService.invalidateClientHolder() {
 internal fun SyncService.getOrCreateClientHolder(): SyncService.CachedClientHolder {
     val syncSnap = vaultRepository.readSyncState()
     val label = syncSnap.localDeviceLabel.trim().ifBlank { defaultDeviceLabelProvider() }.take(64)
-    val (profile, isCustom) = SyncConfig.resolveRelayProfile(syncSnap.customRelayUri, defaultRelayUriOverride)
+    val resolution = SyncConfig.resolveActiveRelay(
+        customRelayUri = syncSnap.customRelayUri,
+        officialRelayUnlocked = keyStore.isOfficialRelayUnlocked(),
+        overrideDefaultUri = defaultRelayUriOverride
+    )
+    val profile = resolution.profile ?: throw IllegalStateException("未配置同步中继")
+    val isCustom = resolution.isCustom
     val uriKey = SyncUri.formatRelayUri(profile)
 
     var staleToClose: SyncClient? = null
@@ -822,6 +832,6 @@ internal fun SyncService.getOrCreateClientHolder(): SyncService.CachedClientHold
             ).also { activeClientHolder = it }
         }
     }
-    staleToClose?.let { cleanupScope.launch { runCatching { it.close() } } }
+    staleToClose?.let { cleanupScope.launch { runCatching { it.client.close() } } }
     return holder
 }
