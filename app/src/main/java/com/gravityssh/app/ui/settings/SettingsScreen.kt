@@ -13,12 +13,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gravityssh.app.model.SyncRelayStatusUi
-import com.gravityssh.app.sync.SyncConfig
 import com.gravityssh.app.ui.AppViewModel
 import com.gravityssh.app.ui.components.AgBadge
 import com.gravityssh.app.ui.components.AgCard
 import com.gravityssh.app.ui.components.AgIcons
 import com.gravityssh.app.ui.components.AgSwitchRow
+import com.gravityssh.app.ui.sync.formatSettingsRelaySubtitle
 import com.gravityssh.app.ui.theme.*
 import com.gravityssh.app.ui.updateSettings
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -85,15 +85,8 @@ fun SettingsScreen(
         mutableFloatStateOf(settings.terminalFontSize.toFloat())
     }
 
-    val relaySubtitle = remember(syncOverview.relay) {
-        if (syncOverview.relay.mode == "custom") {
-            SyncConfig.redactUri(syncOverview.relay.endpoint)
-                .substringBefore('#')
-                .ifBlank { syncOverview.relay.redactedUri.substringBefore('#') }
-                .ifBlank { "自定义中继" }
-        } else {
-            "官方默认中继"
-        }
+    val relaySubtitle = remember(syncOverview.relay.mode) {
+        formatSettingsRelaySubtitle(syncOverview.relay.mode)
     }
 
     Scaffold(
