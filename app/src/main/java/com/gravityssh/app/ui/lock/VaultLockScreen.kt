@@ -103,7 +103,7 @@ fun VaultLockScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(AgBg)
-            .imePadding(),
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
         Column(
