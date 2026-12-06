@@ -35,6 +35,7 @@ private data class LocalVaultCounts(
     val templates: Int
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SyncSendCard(
     viewModel: AppViewModel,
@@ -78,7 +79,10 @@ fun SyncSendCard(
             Text("发送配置", style = MaterialTheme.typography.titleMedium, color = AgText)
             Spacer(Modifier.height(10.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 AgFilterChip(
                     selected = sendMode == 1,
                     onClick = { sendMode = 1 },
