@@ -67,11 +67,19 @@ internal class SshSessionWorker(
                     }
                 }
 
-                val data = vaultRepository.state.value.data
+                val stateSnap = vaultRepository.state.value
+                if (stateSnap.lockState.initialized && stateSnap.lockState.locked) {
+                    throw SecurityException("保险库已锁定")
+                }
+                val data = stateSnap.data
                 val conn = connector.connect(managed.server, data.servers, data.sshKeys)
                 localConn = conn
-                if (managed.closed || managed.generation.get() != gen) {
+                val postConnectLock = vaultRepository.state.value.lockState
+                if (managed.closed || managed.generation.get() != gen || (postConnectLock.initialized && postConnectLock.locked)) {
                     closeLocal()
+                    if (postConnectLock.initialized && postConnectLock.locked) {
+                        throw SecurityException("保险库已锁定")
+                    }
                     return@launch
                 }
 
@@ -161,7 +169,7 @@ internal class SshSessionWorker(
             val home = runCatching { sftp.canonicalize(".") }.getOrNull().orEmpty().ifBlank { "/" }
             var adopted = false
             synchronized(managed.sftpLock) {
-                if (!managed.closed && managed.generation.get() == gen && managed.conn?.client === client && managed.sftpClient == null) {
+                if (!managed.closed && managed.generation.get() != gen && managed.conn?.client === client && managed.sftpClient == null) {
                     managed.sftpClient = sftp
                     adopted = true
                 }
