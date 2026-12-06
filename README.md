@@ -1,6 +1,6 @@
 # GravitySSH Android
 
-Android companion client for **GravitySSH** (`v2.0.2`, `minSdk 29`), featuring SSH/SFTP management, Jump Host & SOCKS5/HTTP proxy tunneling, host monitoring, local vault encryption, and multi-device sync with GravitySSH (Windows / macOS / iOS).
+Android companion client for **GravitySSH** (`v2.0.3`, `minSdk 29`), featuring SSH/SFTP management, Jump Host & SOCKS5/HTTP proxy tunneling, host monitoring, local vault encryption, and multi-device sync with GravitySSH (Windows / macOS / iOS).
 
 ## Key Features
 - **Local Vault**: Android Keystore encryption + optional Master Password & Biometric lock.
@@ -15,9 +15,9 @@ docker run --rm -v synctool_data:/data bbplin/synctool:latest init --public-host
 docker run -d --name synctool-relay --restart unless-stopped -p 54843:54843 -e SYNCTOOL_SPOOL_EPHEMERAL_WRAP=true -v synctool_data:/data bbplin/synctool:latest
 ```
 
-## Build & Release (`v2.0.2`)
+## Build & Release (`v2.0.3`)
 ```bash
 python3 scripts/fetch_fonts.py
 gradle :synctool-sdk:test testDebugUnitTest lintDebug assembleDebug assembleRelease
-# Release artifact: GravitySSH-Android-v2.0.2-release.apk
+# Release artifact: GravitySSH-Android-v2.0.3-release.apk
 ```
