@@ -91,27 +91,61 @@ class SyncServiceE2ETest {
         )
         awaitCondition { svc.uiState.value.localDeviceId.length == 32 }
         assertEquals("Pixel-Default", svc.uiState.value.localDeviceLabel)
-        assertEquals("default", svc.uiState.value.relay.mode)
+        assertEquals("disabled", svc.uiState.value.relay.mode)
+        assertFalse(svc.uiState.value.relay.officialUnlocked)
+        assertNull(svc.activeClientHolder)
 
-        // Update device label
+        // Opening SyncScreen while disabled: foreground watch & refreshInbox return empty cleanly with zero network calls
+        svc.startForegroundInboxWatch()
+        assertNull(svc.inboxWatchJob)
+        val emptyInbox = svc.refreshInbox()
+        assertTrue(emptyInbox.isSuccess)
+        assertTrue(emptyInbox.getOrThrow().isEmpty())
+        assertNull(svc.uiState.value.errorMessage)
+
+        // All relay-dependent operations fail fast with "未配置同步中继" without dialing when disabled
+        assertEquals("未配置同步中继", svc.testRelay("").exceptionOrNull()?.message)
+        assertEquals("未配置同步中继", svc.sendToPairedDevice("a".repeat(32), "auto").exceptionOrNull()?.message)
+        assertEquals("未配置同步中继", svc.applyInboxItem("item-1", "merge").exceptionOrNull()?.message)
+        assertEquals("未配置同步中继", svc.dismissInboxItem("item-1").exceptionOrNull()?.message)
+        svc.startDeviceBindOffer(mode = 1, includeRelay = false)
+        awaitCondition { svc.uiState.value.flowStage == SyncFlowStage.ERROR && svc.uiState.value.errorMessage == "未配置同步中继" }
+        svc.clearTransientBanners()
+        svc.acceptDeviceBind("K7M9-P2XQ")
+        awaitCondition { svc.uiState.value.flowStage == SyncFlowStage.ERROR && svc.uiState.value.errorMessage == "未配置同步中继" }
+        svc.clearTransientBanners()
+        svc.startOneShotSend(mode = 1, includeRelay = false)
+        awaitCondition { svc.uiState.value.flowStage == SyncFlowStage.ERROR && svc.uiState.value.errorMessage == "未配置同步中继" }
+        svc.clearTransientBanners()
+        svc.startReceive("K7M9-P2XQ")
+        awaitCondition { svc.uiState.value.flowStage == SyncFlowStage.ERROR && svc.uiState.value.errorMessage == "未配置同步中继" }
+        svc.clearTransientBanners()
+        assertNull(svc.activeClientHolder)
+
+        // Update device label works offline while disabled
         assertTrue(svc.updateDeviceLabel("My Galaxy S25").isSuccess)
         assertEquals("My Galaxy S25", svc.uiState.value.localDeviceLabel)
         assertEquals("My Galaxy S25", repo.readSyncState().localDeviceLabel)
+        assertEquals("disabled", svc.uiState.value.relay.mode)
 
         // Reject invalid custom relay URI (bare IP without SPKI pin or missing #k=)
         assertTrue(svc.saveCustomRelayUri("https://198.51.100.1:54843").isFailure)
 
-        // Save valid custom relay URI -> UI state stays redacted (no #k=)
+        // Save valid custom relay URI while official is locked -> UI state stays redacted (no #k=)
         val secretKey = "CustomKey_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456"
         val customUri = "synctool://relay?v=1&u=https%3A%2F%2F198.51.100.1%3A54843&pin=${"e".repeat(64)}#k=$secretKey"
+        svc.stopForegroundInboxWatch()
         val savedUi = svc.saveCustomRelayUri(customUri).getOrThrow()
         assertEquals("custom", savedUi.mode)
+        assertFalse(savedUi.officialUnlocked)
         assertFalse(savedUi.redactedUri.contains(secretKey))
         assertTrue(savedUi.redactedUri.endsWith("#[REDACTED]"))
 
-        // Reset custom relay with "" -> returns to default
-        val resetUi = svc.saveCustomRelayUri("").getOrThrow()
-        assertEquals("default", resetUi.mode)
+        // Clear custom relay with "" while official is locked -> returns to "disabled"
+        val clearedUi = svc.saveCustomRelayUri("").getOrThrow()
+        assertEquals("disabled", clearedUi.mode)
+        assertFalse(clearedUi.officialUnlocked)
+        assertEquals("已清除自定义中继", svc.uiState.value.statusMessage)
         assertEquals("", repo.readSyncState().customRelayUri)
 
         // Unreachable embedded relay in synctool://pair URI must NOT overwrite saved relay config before auth succeeds
@@ -119,19 +153,43 @@ class SyncServiceE2ETest {
         svc.startReceive(hijackPairUri)
         awaitCondition { svc.uiState.value.flowStage == SyncFlowStage.ERROR }
         assertEquals("", repo.readSyncState().customRelayUri)
-        assertEquals("default", svc.uiState.value.relay.mode)
+        assertEquals("disabled", svc.uiState.value.relay.mode)
 
-        // Locking vault triggers onVaultLocked -> deletes synctool-tmp and resets uiState
+        // Unlock official relay with "1001xxbox", verify persistence across lockNow() -> unlock()
+        assertEquals("口令错误", svc.unlockOfficialRelay("wrong").exceptionOrNull()?.message)
+        assertTrue(svc.unlockOfficialRelay("1001xxbox").isSuccess)
+        assertEquals("default", svc.uiState.value.relay.mode)
+        assertTrue(svc.uiState.value.relay.officialUnlocked)
+
+        val savedAfterUnlock = svc.saveCustomRelayUri(customUri).getOrThrow()
+        assertEquals("custom", savedAfterUnlock.mode)
+        assertTrue(savedAfterUnlock.officialUnlocked)
+        val resetToDefaultUi = svc.saveCustomRelayUri("").getOrThrow()
+        assertEquals("default", resetToDefaultUi.mode)
+        assertTrue(resetToDefaultUi.officialUnlocked)
+        assertEquals("已恢复官方默认中继", svc.uiState.value.statusMessage)
+
+        // Locking vault triggers onVaultLocked -> deletes synctool-tmp and resets uiState to disabled
+        tmpDir.mkdirs()
+        File(tmpDir, "leftover2.part").writeText("sensitive-temp")
         assertTrue(tmpDir.exists())
         repo.lockNow()
         assertFalse("Expected cacheDir/synctool-tmp to be deleted on vault lock", tmpDir.exists())
         assertEquals("", svc.uiState.value.localDeviceId)
+        assertEquals("disabled", svc.uiState.value.relay.mode)
+        assertFalse(svc.uiState.value.relay.officialUnlocked)
         assertEquals(SyncFlowStage.IDLE, svc.uiState.value.flowStage)
 
         // Locked calls fail closed
         assertTrue(svc.saveCustomRelayUri(customUri).isFailure)
+        assertTrue(svc.unlockOfficialRelay("1001xxbox").isFailure)
         svc.startOneShotSend(mode = 1, includeRelay = false)
         assertEquals(SyncFlowStage.ERROR, svc.uiState.value.flowStage)
+
+        // Unlocking vault restores persisted officialRelayUnlocked = true ("default" mode)
+        assertTrue(repo.unlock("pw-unit").isSuccess)
+        awaitCondition { svc.uiState.value.relay.mode == "default" && svc.uiState.value.relay.officialUnlocked }
+        svc.onVaultLocked()
         Unit
     }
 
@@ -209,13 +267,18 @@ class SyncServiceE2ETest {
 
         val (aliceRepo, aliceSvc) = createVaultAndService("alice", "Alice-Android", defaultRelayOverride = { diskRelayUri })
         val (bobRepo, bobSvc) = createVaultAndService("bob", "Bob-NewPhone")
+        awaitCondition { aliceSvc.uiState.value.localDeviceId.length == 32 && bobSvc.uiState.value.localDeviceId.length == 32 }
+        assertEquals("disabled", aliceSvc.uiState.value.relay.mode)
+        assertEquals("disabled", bobSvc.uiState.value.relay.mode)
 
-        // Wait for live relay readiness via testRelay
+        // Wait for live relay readiness via custom URI testRelay (works even while official relay is locked!)
         withTimeout(10_000L) {
             while (aliceSvc.testRelay(diskRelayUri).isFailure) {
                 delay(100L)
             }
         }
+        // Unlock Alice's official relay via "1001xxbox" and test active default relay
+        assertTrue(aliceSvc.unlockOfficialRelay("1001xxbox").isSuccess)
         val pingUi = aliceSvc.testRelay().getOrThrow()
         assertEquals("standard", pingUi.profile)
         assertEquals("disk", pingUi.spoolMode)
@@ -305,6 +368,8 @@ class SyncServiceE2ETest {
         val spoolOffRelayUri = startRelayInstance(relayBin, spoolMode = "off")
         val (c1Repo, c1Svc) = createVaultAndService("c1", "Phone-A", defaultRelayOverride = { spoolOffRelayUri })
         val (_, c2Svc) = createVaultAndService("c2", "Phone-B", defaultRelayOverride = { spoolOffRelayUri })
+        assertTrue(c1Svc.unlockOfficialRelay("1001xxbox").isSuccess)
+        assertTrue(c2Svc.unlockOfficialRelay("1001xxbox").isSuccess)
         withTimeout(10_000L) {
             while (c1Svc.testRelay(spoolOffRelayUri).isFailure) delay(100L)
         }
