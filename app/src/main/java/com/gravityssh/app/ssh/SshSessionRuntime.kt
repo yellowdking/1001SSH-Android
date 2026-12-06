@@ -55,6 +55,14 @@ internal class ManagedSession(
         terminal.setInputSender(::sendRaw)
     }
 
+    fun scrubCredentials() {
+        server = server.copy(
+            password = "",
+            proxy = server.proxy.copy(password = ""),
+            jumpHost = server.jumpHost.copy(password = "")
+        )
+    }
+
     fun startWriter(scope: CoroutineScope, sh: Session.Shell) {
         writerJob?.cancel()
         writeChannel?.close()
