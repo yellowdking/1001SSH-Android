@@ -453,11 +453,11 @@ class GravitySshNavigationTest {
         val versionFile = sequenceOf(File("../VERSION"), File("VERSION")).firstOrNull { it.isFile }
             ?: error("Could not locate root VERSION file")
         val versionName = versionFile.readText().trim()
-        assertEquals("2.0.3", versionName)
+        assertEquals("2.0.4", versionName)
         val parts = versionName.substringBefore('+').substringBefore('-').split('.').map { it.toInt() }
         assertEquals(3, parts.size)
         val versionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
-        assertEquals(20003, versionCode)
+        assertEquals(20004, versionCode)
 
         val relayCardText = File(uiDir, "sync/SyncRelayCard.kt").readText()
         assertTrue(relayCardText.contains("启用官方中继"))
