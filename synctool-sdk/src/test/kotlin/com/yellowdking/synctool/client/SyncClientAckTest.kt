@@ -11,8 +11,14 @@ import com.yellowdking.synctool.envelope.SyncError
 import com.yellowdking.synctool.envelope.TlsMode
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -143,6 +149,74 @@ class SyncClientAckTest {
             }
         } finally {
             server.stop(0)
+        }
+    }
+
+    @Test
+    fun syncMailboxPropagatesCancellationDuringPendingTokenDelete(): Unit = runBlocking {
+        val deleteEntered = CompletableDeferred<Unit>()
+        val httpPool = Executors.newCachedThreadPool()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = httpPool
+        server.createContext("/") { ex ->
+            val path = ex.requestURI.path
+            ex.requestBody.readBytes()
+            if (ex.requestMethod == "DELETE" && path.contains("/deposit-tokens/")) {
+                deleteEntered.complete(Unit)
+                try {
+                    Thread.sleep(5_000L)
+                } catch (_: InterruptedException) {
+                }
+                val err = """{"error":"ERR_RELAY_UNREACHABLE","message":"interrupted"}""".toByteArray(StandardCharsets.UTF_8)
+                runCatching {
+                    ex.sendResponseHeaders(503, err.size.toLong())
+                    ex.responseBody.use { it.write(err) }
+                }
+            } else if (ex.requestMethod == "PUT" && path.startsWith("/v1/mailboxes/")) {
+                val mbId = path.substringAfter("/v1/mailboxes/").substringBefore("/")
+                val ok = """{"mailbox_id":"$mbId","registered":true,"deposit_token_count":0}""".toByteArray(StandardCharsets.UTF_8)
+                ex.responseHeaders.add("Content-Type", "application/json")
+                ex.sendResponseHeaders(200, ok.size.toLong())
+                ex.responseBody.use { it.write(ok) }
+            } else {
+                val ok = """{"ok":true}""".toByteArray(StandardCharsets.UTF_8)
+                ex.sendResponseHeaders(200, ok.size.toLong())
+                ex.responseBody.use { it.write(ok) }
+            }
+        }
+        server.start()
+        try {
+            val ks = MemoryKeyStore()
+            ks.addPendingTokenDelete("dt_cancel_check_01")
+            val profile = RelayProfile(
+                relayId = "0".repeat(32),
+                endpoint = "http://127.0.0.1:${server.address.port}",
+                accessKey = "A".repeat(43),
+                tlsMode = TlsMode.SYSTEM_CA,
+                legacySpkiSha256 = "",
+            )
+            val client = SyncClient(
+                SyncClientConfig(
+                    relay = profile,
+                    keyStore = ks,
+                    appId = "com.yellowdking.gravityssh",
+                    deviceLabel = "CancelTest",
+                    platform = "jvm",
+                )
+            )
+            try {
+                val job = async(Dispatchers.IO) { client.syncMailbox() }
+                withTimeout(5_000L) { deleteEntered.await() }
+                job.cancel(CancellationException("vault-locked"))
+                val caught = withTimeout(5_000L) { runCatching { job.await() }.exceptionOrNull() }
+                assertTrue("Expected CancellationException, got $caught", caught is CancellationException)
+                assertEquals(listOf("dt_cancel_check_01"), ks.listPendingTokenDeletes())
+            } finally {
+                client.close()
+            }
+        } finally {
+            server.stop(0)
+            httpPool.shutdownNow()
         }
     }
 }
