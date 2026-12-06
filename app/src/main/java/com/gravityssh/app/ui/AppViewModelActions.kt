@@ -299,16 +299,31 @@ fun AppViewModel.saveCustomSyncRelay(
     viewModelScope.launch {
         val res = container.syncService.saveCustomRelayUri(trimmed)
         res.onSuccess { status ->
-            if (trimmed.isEmpty() || status.mode != "custom") {
-                showToast("已恢复官方默认中继")
-            } else {
-                val safeDisplay = SyncConfig.redactUri(status.endpoint)
-                    .substringBefore('#')
-                    .ifBlank { status.redactedUri.substringBefore('#') }
-                showToast("已保存自定义中继: $safeDisplay")
+            when (status.mode) {
+                "custom" -> {
+                    val safeDisplay = SyncConfig.redactUri(status.endpoint)
+                        .substringBefore('#')
+                        .ifBlank { status.redactedUri.substringBefore('#') }
+                    showToast("已保存自定义中继: $safeDisplay")
+                }
+                "default" -> showToast("已恢复官方默认中继")
+                else -> showToast("已清除自定义中继")
             }
         }.onFailure { err ->
             showToast((err.message ?: "中继地址无效").substringBefore('#'))
+        }
+        onResult(res)
+    }
+}
+
+fun AppViewModel.unlockOfficialSyncRelay(
+    code: String,
+    onResult: (Result<Unit>) -> Unit = {}
+) {
+    viewModelScope.launch {
+        val res = container.syncService.unlockOfficialRelay(code)
+        res.onSuccess {
+            showToast("已启用官方默认中继")
         }
         onResult(res)
     }
