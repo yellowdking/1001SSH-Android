@@ -26,8 +26,13 @@ object SyncConfig {
     const val PARCEL_SCHEMA: String = "gravityssh.vault.v1"
 
     // Official default synctool-relay v0.5.0 endpoint (gated until unlocked)
+    const val DEFAULT_RELAY_ENDPOINT: String = "https://62.234.66.51:36125"
+    const val DEFAULT_RELAY_SPKI_PIN: String =
+        "18f6783428fa59c878547fdd29b5de971c8b67d8ba5c129bcad3234568a32b27"
+    const val DEFAULT_RELAY_ACCESS_KEY: String =
+        "TdyFyMyOVAIGxkX6c8UYarIMl_lk2G8vgjvZBk9Wzwg"
     const val DEFAULT_RELAY_URI: String =
-        "synctool://relay?v=1&u=https%3A%2F%2F43.155.231.14%3A54843&pin=f7757f3863cfd16d6f3c92c36d48d12fc500058f42a8946987056f6263335da8#k=vAs_uYp5mZn187h54j6LsFG-0w3b5qtEQif3C5lcTyQ"
+        "synctool://relay?v=1&u=https%3A%2F%2F62.234.66.51%3A36125&pin=$DEFAULT_RELAY_SPKI_PIN#k=$DEFAULT_RELAY_ACCESS_KEY"
 
     // SHA-256 digest of official relay unlock code (95ebb2c14f04380463cfcb9a7d31442ce575592a1be859fdad9060222ee47386)
     private val OFFICIAL_RELAY_UNLOCK_SHA256 = byteArrayOf(
