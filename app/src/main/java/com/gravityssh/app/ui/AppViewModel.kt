@@ -99,20 +99,6 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
                 .collect { err -> showToast(err) }
         }
         viewModelScope.launch {
-            sessionTabs
-                .map { tabs -> tabs.mapTo(HashSet(tabs.size)) { it.sessionId } }
-                .distinctUntilChanged()
-                .collect { activeIds ->
-                    val staleIds = (sftpTransferJobs.keys + pendingSftpDownloadTargets.keys)
-                        .filter { it !in activeIds }
-                    for (sid in staleIds) {
-                        sftpTransferJobs.remove(sid)?.cancel()
-                        pendingSftpDownloadTargets.remove(sid)
-                        _sftpTransfers.update { it - sid }
-                    }
-                }
-        }
-        viewModelScope.launch {
             vaultState
                 .map { it.lockState }
                 .distinctUntilChanged()
@@ -150,7 +136,7 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
 
     fun clearHostKnownKey(host: String, port: Int) {
         viewModelScope.launch(Dispatchers.IO) {
-            val removed = runCatching { container.knownHostsManager.clearHost(host, port) }
+            val removed = runCatchingNonCancel { container.knownHostsManager.clearHost(host, port) }
                 .onFailure { showToast("清除主机指纹失败: ${it.message}") }
                 .getOrNull() ?: return@launch
             showToast(if (removed) "已清除主机指纹" else "未找到主机指纹")
@@ -159,7 +145,7 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
 
     fun clearKnownHostByKey(hostPort: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { container.knownHostsManager.clearHostByKey(hostPort) }
+            runCatchingNonCancel { container.knownHostsManager.clearHostByKey(hostPort) }
                 .onSuccess { showToast("已清除 $hostPort") }
                 .onFailure { showToast("删除主机指纹失败: ${it.message}") }
         }
@@ -167,7 +153,7 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
 
     fun clearAllKnownHosts() {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { container.knownHostsManager.clearAll() }
+            runCatchingNonCancel { container.knownHostsManager.clearAll() }
                 .onSuccess { n -> showToast("已清除 $n 条主机指纹") }
                 .onFailure { showToast("清除主机指纹失败: ${it.message}") }
         }
@@ -177,18 +163,22 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
         container.sshSessionManager.openSession(server)
 
     fun checkUpdates(silent: Boolean = false) {
-        if (_checkingUpdate.value) return
+        if (!_checkingUpdate.compareAndSet(false, true)) return
         viewModelScope.launch {
-            _checkingUpdate.value = true
-            runCatching { container.updateChecker.checkLatest() }
-                .onSuccess { res ->
-                    _updateResult.value = res
-                    if (!silent) {
-                        showToast(if (res.hasUpdate) "发现新版本 v${res.latestVersion}" else "当前已是最新版本 v${res.currentVersion}")
+            try {
+                runCatchingNonCancel { container.updateChecker.checkLatest() }
+                    .onSuccess { res ->
+                        _updateResult.value = res
+                        if (!silent) {
+                            showToast(if (res.hasUpdate) "发现新版本 v${res.latestVersion}" else "当前已是最新版本 v${res.currentVersion}")
+                        }
                     }
-                }
-                .onFailure { if (!silent) showToast("检查更新失败: ${it.message}") }
-            _checkingUpdate.value = false
+                    .onFailure {
+                        if (!silent) showToast("检查更新失败: ${it.message}")
+                    }
+            } finally {
+                _checkingUpdate.value = false
+            }
         }
     }
 
