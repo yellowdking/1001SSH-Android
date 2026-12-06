@@ -140,8 +140,8 @@ open class UpdateChecker(
                             if (cont.isActive) {
                                 cont.resume(FetchResult(resp.code, location, body))
                             }
-                        } catch (e: IOException) {
-                            if (cont.isActive) cont.resumeWithException(e)
+                        } catch (t: Throwable) {
+                            if (cont.isActive) cont.resumeWithException(t)
                         }
                     }
                 }
