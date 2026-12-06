@@ -392,4 +392,26 @@ class VaultAuditAndKeyStoreTest {
         peerDk.zero()
         Unit
     }
+
+    @Test
+    fun cachedPasswordKeyCopyAllowsFullZeroingAndThrowsAfterClear(): Unit {
+        val crypto = VaultCrypto(InMemoryMasterKeyProvider())
+        val cached = crypto.deriveForNewPassword("pw-zero-check")
+        val copy1 = cached.keyCopy()
+        assertEquals(32, copy1.size)
+        assertTrue(cached.matchesKeyBytes(copy1))
+
+        CryptoUtils.zero(copy1)
+        assertTrue(copy1.all { it == 0.toByte() })
+        assertFalse("Zeroing caller copy must not mutate internal rawKey", cached.matchesKeyBytes(copy1))
+
+        val copy2 = cached.keyCopy()
+        assertTrue(cached.matchesKeyBytes(copy2))
+
+        cached.clear()
+        assertTrue(runCatching { cached.keyCopy() }.exceptionOrNull() is IllegalStateException)
+        assertTrue(runCatching { cached.saltCopy() }.exceptionOrNull() is IllegalStateException)
+        assertTrue(runCatching { cached.secretKey() }.exceptionOrNull() is IllegalStateException)
+        CryptoUtils.zero(copy2)
+    }
 }
