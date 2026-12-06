@@ -640,7 +640,7 @@ class VaultRepositoryTest {
         assertEquals("upload.bin", sanitizeUploadDisplayName("   "))
         assertEquals("upload.bin", sanitizeUploadDisplayName(null))
 
-        val sampleRelay = "synctool://relay?v=1&u=https%3A%2F%2F43.155.231.14%3A54843&pin=${"a".repeat(64)}#k=${"K".repeat(43)}"
+        val sampleRelay = "synctool://relay?v=1&u=https%3A%2F%2F62.234.66.51%3A36125&pin=${"a".repeat(64)}#k=${"K".repeat(43)}"
         val samplePair = "synctool://pair?r=K7M9P2XQ&m=1&p=oneshot&v=1#s=AAAAAAAAAAAAAAAAAAAAAA"
         assertTrue(SyncConfig.isValidRelayUri(sampleRelay))
         assertTrue(SyncConfig.isValidPairUri(samplePair))
