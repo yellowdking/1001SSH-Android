@@ -422,7 +422,7 @@ class VaultRepository(
 
     private fun clonePasswordKey(src: CachedPasswordKey): CachedPasswordKey {
         val salt = src.saltCopy()
-        val raw = src.secretKey().encoded
+        val raw = src.keyCopy()
         return try {
             CachedPasswordKey(salt, raw)
         } finally {
