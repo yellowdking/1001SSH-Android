@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -203,7 +204,19 @@ fun ToolsScreen(viewModel: AppViewModel, onJumpToTerminal: () -> Unit, onBack: (
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             TabRow(selectedTabIndex = tabIndex, containerColor = AgSurface, contentColor = AgAccent) {
                 listOf("快捷命令(${shortcuts.size})", "运维模板(${templates.size})", "历史($historyCount)").forEachIndexed { idx, t ->
-                    Tab(selected = tabIndex == idx, onClick = { tabIndex = idx }, text = { Text(t, color = if (tabIndex == idx) AgText else AgMuted, fontSize = 12.sp) })
+                    Tab(
+                        selected = tabIndex == idx,
+                        onClick = { tabIndex = idx },
+                        text = {
+                            Text(
+                                t,
+                                color = if (tabIndex == idx) AgText else AgMuted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
                 }
             }
             Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
