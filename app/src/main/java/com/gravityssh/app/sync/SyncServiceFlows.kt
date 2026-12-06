@@ -176,8 +176,11 @@ internal suspend fun SyncService.revokePairedDeviceInternal(deviceId: String): R
                 }
             }
         }.recoverCatching { e ->
+            if (e is CancellationException) throw e
             val friendly = SyncConfig.toFriendlyException(e)
-            _uiState.update { it.copy(errorMessage = friendly.message) }
+            if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                _uiState.update { it.copy(errorMessage = friendly.message) }
+            }
             throw friendly
         }
     }
@@ -671,7 +674,7 @@ internal fun SyncService.onTransferProgress(epoch: Long, myGen: Long, ev: Transf
 }
 
 internal fun SyncService.handleAsyncFlowFailure(epoch: Long, myGen: Long, error: Throwable) {
-    if (error is CancellationException) return
+    if (error is CancellationException) throw error
     val friendly = SyncConfig.toFriendlyException(error)
     updateFlowStateIfCurrent(epoch, myGen) { cur ->
         cur.copy(
