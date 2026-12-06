@@ -19,6 +19,7 @@ import com.yellowdking.synctool.client.DeliveryMode
 import com.yellowdking.synctool.client.SendOptions
 import com.yellowdking.synctool.client.SyncClient
 import com.yellowdking.synctool.client.SyncClientConfig
+import com.yellowdking.synctool.crypto.KeysAndAuth
 import com.yellowdking.synctool.envelope.ErrorCode
 import com.yellowdking.synctool.envelope.MemoryKeyStore
 import com.yellowdking.synctool.envelope.RelayCertExpiringEvent
@@ -122,10 +123,53 @@ class SyncService internal constructor(
         serviceScope.launch { refreshOverviewInternal() }
     }
 
+    internal suspend fun resolveLocalOverviewMetadata(): Triple<String, String, List<SyncPairedDeviceUi>> {
+        val syncSnap = vaultRepository.readSyncState()
+        val label = syncSnap.localDeviceLabel.trim().ifBlank { defaultDeviceLabelProvider() }.take(64)
+        val seed = keyStore.loadOrCreateMasterSeed()
+        val deviceId = try {
+            val dk = KeysAndAuth.deriveDeviceKeys(seed)
+            try {
+                dk.deviceId
+            } finally {
+                dk.zero()
+            }
+        } finally {
+            KeysAndAuth.zeroBytes(seed)
+        }
+        val devices = keyStore.listDevices().map { card ->
+            SyncPairedDeviceUi(card.deviceId, card.label, card.platform, card.relayId, card.issuedAt)
+        }
+        return Triple(deviceId, label, devices)
+    }
+
     internal suspend fun refreshOverviewInternal() {
         val epoch = lockEpoch.get()
         val syncSnap = vaultRepository.readSyncStateOrNull() ?: return
         runCatching {
+            val resolution = SyncConfig.resolveActiveRelay(
+                customRelayUri = syncSnap.customRelayUri,
+                officialRelayUnlocked = keyStore.isOfficialRelayUnlocked(),
+                overrideDefaultUri = defaultRelayUriOverride
+            )
+            if (resolution.isDisabled) {
+                invalidateClientHolder()
+                val (deviceId, deviceLabel, devices) = resolveLocalOverviewMetadata()
+                val relayUi = SyncConfig.toRelayStatusUi(resolution)
+                if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                    _uiState.update { cur ->
+                        cur.copy(
+                            localDeviceId = deviceId,
+                            localDeviceLabel = deviceLabel,
+                            relay = relayUi,
+                            pairedDevices = devices,
+                            inboxItems = emptyList()
+                        )
+                    }
+                }
+                return
+            }
+
             val holder = getOrCreateClientHolder()
             val identity = holder.client.getIdentity()
             val devices = holder.client.keyStore.listDevices().map { card ->
@@ -135,8 +179,7 @@ class SyncService internal constructor(
                 lastCertMetaByRelayId?.takeIf { it.first == holder.profile.relayId }?.second
             }
             val relayUi = SyncConfig.toRelayStatusUi(
-                profile = holder.profile,
-                isCustom = holder.isCustom,
+                resolution = resolution,
                 certExpiresAtEpochSec = certMeta?.first ?: 0L,
                 certRotateRecommended = certMeta?.second ?: false
             )
@@ -175,15 +218,104 @@ class SyncService internal constructor(
             }
             cancelPendingFlowsAndWatchers(reason = "中继配置已更改")
             inboxSeq.incrementAndGet()
-            vaultRepository.updateSyncState { it.copy(customRelayUri = canonicalCustomUri) }
+            keyStore.setCustomRelay(canonicalCustomUri.ifEmpty { null })
             invalidateClientHolder()
 
+            val updatedSync = vaultRepository.readSyncState()
+            val resolution = SyncConfig.resolveActiveRelay(
+                customRelayUri = updatedSync.customRelayUri,
+                officialRelayUnlocked = keyStore.isOfficialRelayUnlocked(),
+                overrideDefaultUri = defaultRelayUriOverride
+            )
+            val (deviceId, deviceLabel, devices) = if (resolution.isDisabled) {
+                resolveLocalOverviewMetadata()
+            } else {
+                val holder = getOrCreateClientHolder()
+                val identity = holder.client.getIdentity()
+                val paired = holder.client.keyStore.listDevices().map { card ->
+                    SyncPairedDeviceUi(card.deviceId, card.label, card.platform, card.relayId, card.issuedAt)
+                }
+                Triple(identity.deviceId, identity.label, paired)
+            }
+            val relayUi = SyncConfig.toRelayStatusUi(resolution)
+            val nextStatusMsg = when (resolution.mode) {
+                "custom" -> "已保存自定义中继"
+                "default" -> "已恢复官方默认中继"
+                else -> "已清除自定义中继"
+            }
+            if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                _uiState.update { cur ->
+                    cur.copy(
+                        localDeviceId = deviceId,
+                        localDeviceLabel = deviceLabel,
+                        relay = relayUi,
+                        pairedDevices = devices,
+                        inboxItems = emptyList(),
+                        flowStage = SyncFlowStage.IDLE,
+                        flowPurpose = "",
+                        flowRole = "",
+                        pairUri = "",
+                        roomCode = "",
+                        expiresAtEpochSec = 0L,
+                        sasCode = "",
+                        sasAttemptsRemaining = 3,
+                        bytesDone = 0L,
+                        bytesTotal = 0L,
+                        suggestPipeDeviceId = null,
+                        pendingPreview = null,
+                        pendingInboxItemId = null,
+                        pingResult = null,
+                        errorMessage = null,
+                        statusMessage = nextStatusMsg
+                    )
+                }
+                if (synchronized(stateLock) { foregroundWatchRequested }) {
+                    restartForegroundInboxWatch()
+                }
+            }
+            relayUi
+        }.recoverCatching { e ->
+            if (e is CancellationException) throw e
+            val friendly = SyncConfig.toFriendlyException(e)
+            if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                _uiState.update { it.copy(errorMessage = friendly.message) }
+            }
+            throw friendly
+        }
+    }
+
+    suspend fun unlockOfficialRelay(code: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val epoch = lockEpoch.get()
+        runCatching {
+            requireUnlocked("启用官方中继")
+            if (!SyncConfig.verifyOfficialRelayUnlockCode(code)) {
+                throw IllegalArgumentException("口令错误")
+            }
+            cancelPendingFlowsAndWatchers(reason = "已启用官方默认中继")
+            inboxSeq.incrementAndGet()
+            keyStore.setOfficialRelayUnlocked(true)
+            keyStore.setCustomRelay(null)
+            invalidateClientHolder()
+
+            val syncSnap = vaultRepository.readSyncState()
+            val resolution = SyncConfig.resolveActiveRelay(
+                customRelayUri = syncSnap.customRelayUri,
+                officialRelayUnlocked = keyStore.isOfficialRelayUnlocked(),
+                overrideDefaultUri = defaultRelayUriOverride
+            )
             val holder = getOrCreateClientHolder()
             val identity = holder.client.getIdentity()
             val devices = holder.client.keyStore.listDevices().map { card ->
                 SyncPairedDeviceUi(card.deviceId, card.label, card.platform, card.relayId, card.issuedAt)
             }
-            val relayUi = SyncConfig.toRelayStatusUi(holder.profile, holder.isCustom)
+            val certMeta = synchronized(stateLock) {
+                lastCertMetaByRelayId?.takeIf { it.first == holder.profile.relayId }?.second
+            }
+            val relayUi = SyncConfig.toRelayStatusUi(
+                resolution = resolution,
+                certExpiresAtEpochSec = certMeta?.first ?: 0L,
+                certRotateRecommended = certMeta?.second ?: false
+            )
             if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
                 _uiState.update { cur ->
                     cur.copy(
@@ -207,21 +339,21 @@ class SyncService internal constructor(
                         pendingInboxItemId = null,
                         pingResult = null,
                         errorMessage = null,
-                        statusMessage = if (holder.isCustom) "已保存自定义中继" else "已恢复官方默认中继"
+                        statusMessage = "已启用官方默认中继"
                     )
+                }
+                if ((devices.isNotEmpty() || syncSnap.pendingTokenDeletes.isNotEmpty()) &&
+                    holder.mailboxSynced.compareAndSet(false, true)
+                ) {
+                    serviceScope.launch { runCatching { holder.client.syncMailbox() } }
                 }
                 if (synchronized(stateLock) { foregroundWatchRequested }) {
                     restartForegroundInboxWatch()
                 }
             }
-            relayUi
         }.recoverCatching { e ->
             if (e is CancellationException) throw e
-            val friendly = SyncConfig.toFriendlyException(e)
-            if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
-                _uiState.update { it.copy(errorMessage = friendly.message) }
-            }
-            throw friendly
+            throw SyncConfig.toFriendlyException(e)
         }
     }
 
@@ -330,6 +462,21 @@ class SyncService internal constructor(
 
     fun startForegroundInboxWatch() {
         if (vaultRepository.state.value.lockState.locked) return
+        val syncSnap = vaultRepository.readSyncStateOrNull() ?: return
+        val disabled = SyncConfig.resolveActiveRelay(
+            customRelayUri = syncSnap.customRelayUri,
+            officialRelayUnlocked = keyStore.isOfficialRelayUnlocked(),
+            overrideDefaultUri = defaultRelayUriOverride
+        ).isDisabled
+        if (disabled) {
+            val oldJob = synchronized(stateLock) {
+                foregroundWatchRequested = true
+                inboxWatchJob.also { inboxWatchJob = null }
+            }
+            oldJob?.cancel()
+            _uiState.update { it.copy(inboxItems = emptyList(), isRefreshingInbox = false) }
+            return
+        }
         val shouldLaunch = synchronized(stateLock) {
             foregroundWatchRequested = true
             if (inboxWatchJob?.isActive == true) {
@@ -346,10 +493,16 @@ class SyncService internal constructor(
 
     internal fun restartForegroundInboxWatch() {
         if (vaultRepository.state.value.lockState.locked) return
+        val syncSnap = vaultRepository.readSyncStateOrNull()
+        val disabled = syncSnap == null || SyncConfig.resolveActiveRelay(
+            customRelayUri = syncSnap.customRelayUri,
+            officialRelayUnlocked = keyStore.isOfficialRelayUnlocked(),
+            overrideDefaultUri = defaultRelayUriOverride
+        ).isDisabled
         val oldJob = synchronized(stateLock) {
             val old = inboxWatchJob
             inboxWatchJob = null
-            if (foregroundWatchRequested) {
+            if (foregroundWatchRequested && !disabled) {
                 launchInboxWatchLocked()
             }
             old
@@ -361,6 +514,15 @@ class SyncService internal constructor(
         val epoch = lockEpoch.get()
         inboxWatchJob = serviceScope.launch {
             runCatching {
+                val syncSnap = vaultRepository.readSyncStateOrNull() ?: return@runCatching
+                if (SyncConfig.resolveActiveRelay(
+                        customRelayUri = syncSnap.customRelayUri,
+                        officialRelayUnlocked = keyStore.isOfficialRelayUnlocked(),
+                        overrideDefaultUri = defaultRelayUriOverride
+                    ).isDisabled
+                ) {
+                    return@runCatching
+                }
                 val holder = getOrCreateClientHolder()
                 runCatching { holder.client.syncMailbox() }
                 refreshInbox()
@@ -390,8 +552,18 @@ class SyncService internal constructor(
 
     suspend fun refreshInbox(): Result<List<SyncInboxItemUi>> = withContext(Dispatchers.IO) {
         val epoch = lockEpoch.get()
-        if (vaultRepository.state.value.lockState.locked) {
-            return@withContext Result.failure(SecurityException("保险库已锁定"))
+        val syncSnap = vaultRepository.readSyncStateOrNull()
+            ?: return@withContext Result.failure(SecurityException("保险库已锁定"))
+        if (SyncConfig.resolveActiveRelay(
+                customRelayUri = syncSnap.customRelayUri,
+                officialRelayUnlocked = keyStore.isOfficialRelayUnlocked(),
+                overrideDefaultUri = defaultRelayUriOverride
+            ).isDisabled
+        ) {
+            if (lockEpoch.get() == epoch && !vaultRepository.state.value.lockState.locked) {
+                _uiState.update { it.copy(inboxItems = emptyList(), isRefreshingInbox = false) }
+            }
+            return@withContext Result.success(emptyList())
         }
         val seq = inboxSeq.get()
         _uiState.update { it.copy(isRefreshingInbox = true) }
