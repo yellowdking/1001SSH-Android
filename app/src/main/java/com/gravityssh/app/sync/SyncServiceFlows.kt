@@ -832,6 +832,6 @@ internal fun SyncService.getOrCreateClientHolder(): SyncService.CachedClientHold
             ).also { activeClientHolder = it }
         }
     }
-    staleToClose?.let { cleanupScope.launch { runCatching { it.client.close() } } }
+    staleToClose?.let { cleanupScope.launch { runCatching { it.close() } } }
     return holder
 }
