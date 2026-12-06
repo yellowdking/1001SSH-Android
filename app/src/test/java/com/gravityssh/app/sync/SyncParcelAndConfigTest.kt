@@ -56,13 +56,37 @@ class SyncParcelAndConfigTest {
 
     @Test
     fun syncConfigDefaultRelayRedactionAndPairUriExtraction(): Unit {
-        val (defaultProfile, isCustom) = SyncConfig.resolveRelayProfile("")
-        assertFalse(isCustom)
+        // Out-of-the-box active relay resolution defaults to "disabled" until unlocked
+        val disabledRes = SyncConfig.resolveActiveRelay("", officialRelayUnlocked = false)
+        assertTrue(disabledRes.isDisabled)
+        assertNull(disabledRes.profile)
+        assertEquals("disabled", disabledRes.mode)
+        assertFalse(disabledRes.officialUnlocked)
+        val disabledUi = SyncConfig.toRelayStatusUi(disabledRes)
+        assertEquals("disabled", disabledUi.mode)
+        assertEquals("", disabledUi.endpoint)
+        assertFalse(disabledUi.officialUnlocked)
+
+        // Constant-time SHA-256 verification of official relay unlock code ("1001xxbox")
+        assertFalse(SyncConfig.verifyOfficialRelayUnlockCode(""))
+        assertFalse(SyncConfig.verifyOfficialRelayUnlockCode("wrong-passcode"))
+        assertFalse(SyncConfig.verifyOfficialRelayUnlockCode("1001XXBOX"))
+        assertFalse(SyncConfig.verifyOfficialRelayUnlockCode("1001xxbox!"))
+        assertTrue(SyncConfig.verifyOfficialRelayUnlockCode("1001xxbox"))
+        assertTrue(SyncConfig.verifyOfficialRelayUnlockCode("  1001xxbox\n\t "))
+
+        val unlockedRes = SyncConfig.resolveActiveRelay("", officialRelayUnlocked = true)
+        assertFalse(unlockedRes.isDisabled)
+        assertFalse(unlockedRes.isCustom)
+        assertEquals("default", unlockedRes.mode)
+        assertTrue(unlockedRes.officialUnlocked)
+        val defaultProfile = unlockedRes.profile!!
         assertEquals("https://43.155.231.14:54843", defaultProfile.endpoint)
         assertEquals("spki_pin", defaultProfile.tlsMode)
-        val defaultUi = SyncConfig.toRelayStatusUi(defaultProfile, isCustom = false)
+        val defaultUi = SyncConfig.toRelayStatusUi(unlockedRes)
         assertEquals("default", defaultUi.mode)
         assertEquals("", defaultUi.redactedUri)
+        assertTrue(defaultUi.officialUnlocked)
 
         val secretKey = "SecretAccessKey_0123456789_ABCDEFGHIJKLMN"
         val pin = "c4".repeat(32)
@@ -71,10 +95,24 @@ class SyncParcelAndConfigTest {
         assertFalse(redacted.contains(secretKey))
         assertTrue(redacted.endsWith("#[REDACTED]"))
 
+        val customLockedRes = SyncConfig.resolveActiveRelay(customUri, officialRelayUnlocked = false)
+        assertTrue(customLockedRes.isCustom)
+        assertFalse(customLockedRes.officialUnlocked)
+        val customLockedUi = SyncConfig.toRelayStatusUi(customLockedRes)
+        assertEquals("custom", customLockedUi.mode)
+        assertFalse(customLockedUi.officialUnlocked)
+
         val (customProfile, customFlag) = SyncConfig.resolveRelayProfile(customUri)
         assertTrue(customFlag)
-        val customUi = SyncConfig.toRelayStatusUi(customProfile, isCustom = true, certExpiresAtEpochSec = 1_800_000_000L, certRotateRecommended = true)
+        val customUi = SyncConfig.toRelayStatusUi(
+            profile = customProfile,
+            isCustom = true,
+            certExpiresAtEpochSec = 1_800_000_000L,
+            certRotateRecommended = true,
+            officialUnlocked = true
+        )
         assertEquals("custom", customUi.mode)
+        assertTrue(customUi.officialUnlocked)
         assertFalse(customUi.redactedUri.contains(secretKey))
         assertTrue(customUi.certRotateRecommended)
         assertTrue(customUi.certExpiresAt.isNotEmpty())
@@ -515,17 +553,30 @@ class SyncParcelAndConfigTest {
         try {
             val pin = "a1".repeat(32)
             val customUri = "synctool://relay?v=1&u=https%3A%2F%2F198.51.100.77%3A54843&pin=$pin#k=${"K".repeat(43)}"
-            assertTrue(svc.saveCustomRelayUri(customUri).isSuccess)
+
+            // When official relay is locked: saving custom works, clearing custom transitions to "disabled" ("已清除自定义中继")
+            val savedWhenLocked = svc.saveCustomRelayUri(customUri).getOrThrow()
+            assertEquals("custom", savedWhenLocked.mode)
+            assertFalse(savedWhenLocked.officialUnlocked)
             assertEquals("已保存自定义中继", svc.uiState.value.statusMessage)
 
-            assertTrue(svc.saveCustomRelayUri("").isSuccess)
-            assertEquals("已恢复官方默认中继", svc.uiState.value.statusMessage)
+            val clearedWhenLocked = svc.saveCustomRelayUri("").getOrThrow()
+            assertEquals("disabled", clearedWhenLocked.mode)
+            assertFalse(clearedWhenLocked.officialUnlocked)
+            assertEquals("已清除自定义中继", svc.uiState.value.statusMessage)
 
+            // Testing empty URI while disabled fails immediately with "未配置同步中继" without network dial
+            val disabledPing = svc.testRelay("")
+            assertTrue(disabledPing.isFailure)
+            assertEquals("未配置同步中继", disabledPing.exceptionOrNull()?.message)
+            svc.clearTransientBanners()
+
+            // Testing a custom URI before saving still probes custom endpoint normally (and rethrows cancellation cleanly)
             val accepted = CompletableDeferred<Unit>()
             val holdServer = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
             val acceptThread = Thread {
                 runCatching {
-                    holdServer.accept().use { sock ->
+                    holdServer.accept().use {
                         accepted.complete(Unit)
                         Thread.sleep(5_000L)
                     }
@@ -545,6 +596,34 @@ class SyncParcelAndConfigTest {
                 runCatching { holdServer.close() }
                 acceptThread.interrupt()
             }
+
+            // Wrong unlock code fails with "口令错误" without mutating errorMessage or unlocking
+            val badUnlock = svc.unlockOfficialRelay("wrong-code")
+            assertTrue(badUnlock.isFailure)
+            assertEquals("口令错误", badUnlock.exceptionOrNull()?.message)
+            assertNull(svc.uiState.value.errorMessage)
+            assertEquals("disabled", svc.uiState.value.relay.mode)
+
+            // Valid "1001xxbox" unlocks official default relay (even if a custom relay was previously saved)
+            assertTrue(svc.saveCustomRelayUri(customUri).isSuccess)
+            assertEquals("custom", svc.uiState.value.relay.mode)
+            assertTrue(svc.unlockOfficialRelay(" 1001xxbox ").isSuccess)
+            assertEquals("default", svc.uiState.value.relay.mode)
+            assertTrue(svc.uiState.value.relay.officialUnlocked)
+            assertEquals("已启用官方默认中继", svc.uiState.value.statusMessage)
+            assertEquals("", repo.readSyncState().customRelayUri)
+            assertTrue(repo.readSyncState().officialRelayUnlocked)
+
+            // Once unlocked, saving custom relay then clearing "" restores "default" ("已恢复官方默认中继")
+            val savedWhenUnlocked = svc.saveCustomRelayUri(customUri).getOrThrow()
+            assertEquals("custom", savedWhenUnlocked.mode)
+            assertTrue(savedWhenUnlocked.officialUnlocked)
+            assertEquals("已保存自定义中继", svc.uiState.value.statusMessage)
+
+            val restoredDefault = svc.saveCustomRelayUri("").getOrThrow()
+            assertEquals("default", restoredDefault.mode)
+            assertTrue(restoredDefault.officialUnlocked)
+            assertEquals("已恢复官方默认中继", svc.uiState.value.statusMessage)
         } finally {
             svc.onVaultLocked()
         }
