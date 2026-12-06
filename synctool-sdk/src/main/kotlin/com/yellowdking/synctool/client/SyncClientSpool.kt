@@ -15,6 +15,7 @@ import com.yellowdking.synctool.envelope.TransferEvent
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -374,6 +375,8 @@ internal suspend fun SyncClient.syncMailboxInternal(st: SyncClient.InitializedSt
         val deletedOk = try {
             deleteRelayDepositTokenStrict(st, tokId)
             true
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Throwable) {
             false
         }
