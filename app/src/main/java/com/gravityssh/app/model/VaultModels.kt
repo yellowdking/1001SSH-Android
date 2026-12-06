@@ -90,11 +90,14 @@ data class SyncVaultState(
     @SerialName("masterSeedB64u") val masterSeedB64u: String = "",
     @SerialName("localDeviceLabel") val localDeviceLabel: String = "",
     @SerialName("customRelayUri") val customRelayUri: String = "",
+    @SerialName("officialRelayUnlocked") val officialRelayUnlocked: Boolean = false,
     @SerialName("pairedDevices") val pairedDevices: List<DeviceCard> = emptyList(),
     @SerialName("pendingTokenDeletes") val pendingTokenDeletes: List<String> = emptyList(),
     @SerialName("seenMsgIds") val seenMsgIds: List<SeenMsgRecord> = emptyList(),
     @SerialName("replayWatermarkTs") val replayWatermarkTs: Long = 0L
 )
+
+typealias VaultSyncState = SyncVaultState
 
 @Serializable
 data class VaultData(
