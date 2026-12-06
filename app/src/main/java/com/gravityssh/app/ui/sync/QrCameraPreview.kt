@@ -79,6 +79,7 @@ fun QrCameraPreview(
     val cameraProviderRef = remember { AtomicReference<ProcessCameraProvider?>(null) }
     val previewRef = remember { AtomicReference<Preview?>(null) }
     val analysisRef = remember { AtomicReference<ImageAnalysis?>(null) }
+    val yuvBufRef = remember { AtomicReference<ByteArray?>(null) }
     var cameraError by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
@@ -96,6 +97,11 @@ fun QrCameraPreview(
                         analysis != null -> provider.unbind(analysis)
                         else -> provider.unbindAll()
                     }
+                }
+            }
+            runCatching {
+                executor.execute {
+                    yuvBufRef.getAndSet(null)?.fill(0)
                 }
             }
             executor.shutdown()
@@ -138,7 +144,11 @@ fun QrCameraPreview(
                                     val height = proxy.height
                                     if (plane != null && width > 0 && height > 0) {
                                         val needed = width * height
-                                        if (yuvBuf.size < needed) yuvBuf = ByteArray(needed)
+                                        if (yuvBuf.size < needed) {
+                                            yuvBuf.fill(0)
+                                            yuvBuf = ByteArray(needed)
+                                            yuvBufRef.set(yuvBuf)
+                                        }
                                         copyYPlaneTightly(
                                             buf = plane.buffer.duplicate(),
                                             width = width,
@@ -150,6 +160,7 @@ fun QrCameraPreview(
                                         decodeQr(width, height, yuvBuf, reader)?.let { text ->
                                             val candidate = text.trim()
                                             if (isValidGravitySshQrPayload(candidate, currentQrKind)) {
+                                                yuvBuf.fill(0)
                                                 if (delivered.compareAndSet(false, true)) {
                                                     mainExecutor.execute {
                                                         if (!disposed.get()) currentOnScanned(candidate)
