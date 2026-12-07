@@ -14,13 +14,18 @@ import com.gravityssh.app.shared.Toaster
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -42,7 +47,7 @@ class TerminalStoreTest {
     )
 
     @Test
-    fun openSessionCallsConnectServerAndRegistersController() = runTest {
+    fun openSessionCallsConnectServerAndRegistersController() = runTest(UnconfinedTestDispatcher()) {
         val core = FakeCoreBridgeClient()
         val info = SessionInfo(
             sessionId = "sess-1",
@@ -85,7 +90,7 @@ class TerminalStoreTest {
     }
 
     @Test
-    fun terminalDataEventFeedsSessionBufferIncludingSplitUtf8() = runTest {
+    fun terminalDataEventFeedsSessionBufferIncludingSplitUtf8() = runTest(UnconfinedTestDispatcher()) {
         val core = FakeCoreBridgeClient()
         val info = SessionInfo(
             sessionId = "sess-utf",
@@ -119,7 +124,7 @@ class TerminalStoreTest {
     }
 
     @Test
-    fun sendInputSuggestMetricsCwdAndVaultLockClearsEverything() = runTest {
+    fun sendInputSuggestMetricsCwdAndVaultLockClearsEverything() = runTest(UnconfinedTestDispatcher()) {
         val core = FakeCoreBridgeClient()
         val info = SessionInfo(
             sessionId = "sess-2",
@@ -195,7 +200,7 @@ class TerminalStoreTest {
     }
 
     @Test
-    fun connectFailureShowsToastAndCleansPlaceholder() = runTest {
+    fun connectFailureShowsToastAndCleansPlaceholder() = runTest(UnconfinedTestDispatcher()) {
         val core = FakeCoreBridgeClient()
         core.fail("connectServer", "认证失败", "auth")
         val toaster = Toaster()
@@ -219,5 +224,69 @@ class TerminalStoreTest {
         assertNull(store.state.value.activeSessionId)
         assertEquals(listOf("认证失败"), toasts)
         collectJob.cancel()
+    }
+
+    @Test
+    fun broadcastTerminalInputRoutesToConnectedTabsAndAutoDisablesBelowTwo() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCoreBridgeClient()
+        var seq = 0
+        core.respondWith("connectServer") {
+            seq++
+            val info = SessionInfo(
+                sessionId = "sess-$seq",
+                serverId = "srv-$seq",
+                serverName = "Node-$seq",
+                status = SessionStatus.CONNECTED,
+                homeDir = "/root"
+            )
+            com.gravityssh.app.core.RpcResult(
+                ok = true,
+                data = CoreJson.json.parseToJsonElement(CoreJson.json.encodeToString(info))
+            )
+        }
+        core.respond("broadcastTerminalInput", "2")
+        core.respond("disconnectSession")
+
+        val store = TerminalStore(
+            core = core,
+            scope = backgroundScope + UnconfinedTestDispatcher(testScheduler),
+            toaster = Toaster(),
+            appSettings = MutableStateFlow(AppSettings(keywordHighlightEnabled = false)),
+            localSettings = MutableStateFlow(LocalSettings()),
+            writeExecutor = directExecutor
+        )
+
+        store.openSession(sampleServer(id = "srv-1"))
+        // With only 1 session, enabling broadcast stays false
+        store.toggleBroadcast()
+        assertFalse(store.state.value.broadcastEnabled)
+
+        store.openSession(sampleServer(id = "srv-2"))
+        store.toggleBroadcast()
+        assertTrue(store.state.value.broadcastEnabled)
+
+        store.sendInput("sess-1", "ls -la")
+        advanceUntilIdle()
+        assertTrue(core.writes.isEmpty())
+        val bcast = core.callsOf("broadcastTerminalInput").single().payload
+        assertEquals(listOf("sess-1", "sess-2"), bcast["sessionIds"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals("ls -la", bcast["data"]!!.jsonPrimitive.content)
+        assertEquals("ls -la", store.controller("sess-1")?.currentInputLine?.value)
+        assertEquals("ls -la", store.controller("sess-2")?.currentInputLine?.value)
+
+        // Automatic DSR/DA replies MUST write only to originating session and NEVER broadcast or pollute inputLine
+        core.emit(CoreEvent.TerminalData("sess-1", "\u001B[5n".toByteArray(Charsets.UTF_8)))
+        advanceUntilIdle()
+        assertEquals(1, core.callsOf("broadcastTerminalInput").size)
+        assertEquals(1, core.writes.size)
+        assertEquals("sess-1", core.writes[0].first)
+        assertEquals("\u001B[0n", core.writes[0].second.toString(Charsets.UTF_8))
+        assertEquals("ls -la", store.controller("sess-1")?.currentInputLine?.value)
+        assertEquals("ls -la", store.controller("sess-2")?.currentInputLine?.value)
+
+        // Closing one session drops below 2 tabs and auto-disables broadcast
+        store.closeSession("sess-2")
+        advanceUntilIdle()
+        assertFalse(store.state.value.broadcastEnabled)
     }
 }
