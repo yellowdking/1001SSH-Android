@@ -20,6 +20,7 @@ import com.gravityssh.app.core.CommandShortcut
 import com.gravityssh.app.features.batch.BatchExecSheet
 import com.gravityssh.app.features.batch.BatchStore
 import com.gravityssh.app.features.hosts.HostsStore
+import com.gravityssh.app.features.terminal.TerminalStore
 import com.gravityssh.app.shared.components.AgCommandConfirmDialog
 import com.gravityssh.app.shared.components.AgConfirmDialog
 import com.gravityssh.app.shared.components.AgEmptyState
@@ -41,6 +42,7 @@ fun ToolsScreen(
     tools: ToolsStore,
     hosts: HostsStore,
     batch: BatchStore,
+    terminal: TerminalStore,
     activeSessionId: StateFlow<String?>,
     onJumpToTerminal: () -> Unit,
     onOpenTunnels: () -> Unit,
@@ -157,17 +159,16 @@ fun ToolsScreen(
     }
 
     val execOrWarn: (String, Boolean) -> Unit = { cmd, autoExec ->
-        val sid = activeSessionId.value
-        if (sid == null) {
-            tools.showToast("请先连接一台 SSH 主机再执行命令")
-        } else if (tools.runCommand(sid, cmd, autoExec)) {
+        val sid = activeSessionId.value.orEmpty()
+        if (terminal.runScript(sid, cmd, autoExec)) {
             onJumpToTerminal()
         }
     }
 
     val requestConfirmRun: (PendingToolCommand) -> Unit = requestConfirmRun@{ pending ->
-        if (activeSessionId.value == null) {
-            tools.showToast("请先连接一台 SSH 主机再执行命令")
+        val activeSess = terminal.state.value.activeSession
+        if (activeSess == null || !activeSess.isConnected) {
+            tools.showToast("请先连接 SSH 终端")
             return@requestConfirmRun
         }
         pendingCommand = pending
@@ -265,12 +266,9 @@ fun ToolsScreen(
                     when (tabIndex) {
                         0 -> items(filteredShortcuts, key = { it.id }) { sc ->
                             ShortcutItemCard(sc, { tools.saveShortcut(sc.copy(pinned = !sc.pinned)) }, {
-                                val sid = activeSessionId.value
-                                if (sid != null) {
-                                    tools.runShortcut(sid, sc.id, sc.autoExecute)
+                                val sid = activeSessionId.value.orEmpty()
+                                if (terminal.runShortcut(sid, sc.id, sc.autoExecute, onSuccess = { tools.refreshShortcuts() })) {
                                     onJumpToTerminal()
-                                } else {
-                                    tools.showToast("请先连接 SSH 终端")
                                 }
                             }, { openShortcutEditor(sc) }, { deletingShortcut = sc })
                         }
@@ -302,7 +300,8 @@ fun ToolsScreen(
                                             command = rec.command
                                         )
                                     )
-                                }
+                                },
+                                onDelete = { tools.deleteHistory(rec.id) }
                             )
                         }
                     }
@@ -366,6 +365,8 @@ fun ToolsScreen(
         BatchExecSheet(
             batch = batch,
             servers = hostsState.servers,
+            shortcuts = shortcuts,
+            templates = templates,
             onDismiss = { showBatchSheet = false }
         )
     }
