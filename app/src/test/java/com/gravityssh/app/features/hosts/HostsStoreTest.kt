@@ -2,6 +2,7 @@ package com.gravityssh.app.features.hosts
 
 import com.gravityssh.app.FakeCoreBridgeClient
 import com.gravityssh.app.core.JumpMode
+import com.gravityssh.app.core.ServerLatencyResult
 import com.gravityssh.app.core.ServerSaveRequest
 import com.gravityssh.app.core.ServerView
 import com.gravityssh.app.shared.Toaster
@@ -9,6 +10,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.plus
 import kotlinx.serialization.json.jsonPrimitive
@@ -35,7 +37,7 @@ class HostsStoreTest {
     private val listJson = """[{"id":"a","name":"A","host":"h","hasPassword":true}]"""
 
     @Test
-    fun refreshLoadsServers() = runTest {
+    fun refreshLoadsServers() = runTest(UnconfinedTestDispatcher()) {
         core.respond("listServers", listJson)
         val store = newStore()
         store.refresh()
@@ -44,7 +46,7 @@ class HostsStoreTest {
     }
 
     @Test
-    fun unlockRefreshesAndLockClears() = runTest {
+    fun unlockRefreshesAndLockClears() = runTest(UnconfinedTestDispatcher()) {
         core.respond("listServers", listJson)
         val store = newStore()
         store.onVaultUnlocked()
@@ -55,7 +57,7 @@ class HostsStoreTest {
     }
 
     @Test
-    fun saveServerSendsRequestToastsAndRefreshes() = runTest {
+    fun saveServerSendsRequestToastsAndRefreshes() = runTest(UnconfinedTestDispatcher()) {
         core.respond("saveServer", """{"id":"a","name":"A"}""")
         core.respond("listServers", listJson)
         val toasts = collectToasts()
@@ -72,7 +74,7 @@ class HostsStoreTest {
     }
 
     @Test
-    fun saveServerFailureReportsFalse() = runTest {
+    fun saveServerFailureReportsFalse() = runTest(UnconfinedTestDispatcher()) {
         core.fail("saveServer", "名称重复")
         val toasts = collectToasts()
         val store = newStore()
@@ -84,7 +86,7 @@ class HostsStoreTest {
     }
 
     @Test
-    fun deleteServerSendsIdAndRefreshes() = runTest {
+    fun deleteServerSendsIdAndRefreshes() = runTest(UnconfinedTestDispatcher()) {
         core.respond("deleteServer")
         core.respond("listServers", "[]")
         val toasts = collectToasts()
@@ -96,7 +98,7 @@ class HostsStoreTest {
     }
 
     @Test
-    fun testConnectionReturnsMessageOrError() = runTest {
+    fun testConnectionReturnsMessageOrError() = runTest(UnconfinedTestDispatcher()) {
         core.respond("testServerConnection", "\"连接成功\"")
         val store = newStore()
         assertEquals("连接成功", store.testConnection(ServerSaveRequest(host = "h")).getOrThrow())
@@ -105,7 +107,7 @@ class HostsStoreTest {
     }
 
     @Test
-    fun sshCacheLoadAndClearHost() = runTest {
+    fun sshCacheLoadAndClearHost() = runTest(UnconfinedTestDispatcher()) {
         core.respond("getSSHCacheInfo", """{"count":1,"knownHostCount":2}""")
         core.respond("clearSSHHostCache", """{"removed":1}""")
         val toasts = collectToasts()
@@ -120,7 +122,7 @@ class HostsStoreTest {
     }
 
     @Test
-    fun clearHostNotFoundToast() = runTest {
+    fun clearHostNotFoundToast() = runTest(UnconfinedTestDispatcher()) {
         core.respond("clearSSHHostCache", """{"removed":0,"removedKnownHosts":0}""")
         core.respond("getSSHCacheInfo", "{}")
         val toasts = collectToasts()
@@ -129,7 +131,7 @@ class HostsStoreTest {
     }
 
     @Test
-    fun deleteKnownHostAndClearAll() = runTest {
+    fun deleteKnownHostAndClearAll() = runTest(UnconfinedTestDispatcher()) {
         core.respond("deleteKnownHostKey")
         core.respond("clearAllSSHCache", """{"removed":2,"removedKnownHosts":1}""")
         core.respond("getSSHCacheInfo", "{}")
@@ -161,5 +163,50 @@ class HostsStoreTest {
         assertTrue(ServerRules.wouldCreateJumpCycle("b", "a", listOf(a, b)))
         assertFalse(ServerRules.wouldCreateJumpCycle("a", "b", listOf(a, b)))
         assertTrue(ServerRules.wouldCreateJumpCycle("a", "a", listOf(a, b)))
+    }
+
+    @Test
+    fun probeLatencyPopulatesLatenciesAndClearsOnLock() = runTest(UnconfinedTestDispatcher()) {
+        core.respond(
+            "probeServersLatency",
+            """
+            [
+              {"serverId":"a","reachable":true,"latencyMs":38,"checkedAt":"2026-12-07T06:00:00Z"},
+              {"serverId":"b","reachable":false,"latencyMs":0,"checkedAt":"2026-12-07T06:00:00Z","error":"timeout"}
+            ]
+            """.trimIndent()
+        )
+        val store = newStore()
+        store.probeLatency()
+        advanceUntilIdle()
+
+        assertFalse(store.state.value.probingLatency)
+        val latA = store.state.value.latencies["a"]!!
+        val latB = store.state.value.latencies["b"]!!
+        assertTrue(latA.reachable)
+        assertEquals(38L, latA.latencyMs)
+        assertEquals("38ms", formatLatencyBadgeText(latA))
+        assertFalse(latB.reachable)
+        assertEquals("超时", formatLatencyBadgeText(latB))
+
+        store.onVaultLocked()
+        advanceUntilIdle()
+        assertTrue(store.state.value.latencies.isEmpty())
+    }
+
+    @Test
+    fun tmuxFieldsRoundTripThroughDraftAndSaveRequest() {
+        val view = ServerView(
+            id = "srv-tmux",
+            host = "10.0.0.5",
+            tmuxAutoAttach = true,
+            tmuxSessionName = "prod_ops"
+        )
+        val draft = view.toDraft()
+        assertTrue(draft.tmuxAutoAttach)
+        assertEquals("prod_ops", draft.tmuxSessionName)
+        val saveReq = draft.toSaveRequest()
+        assertTrue(saveReq.tmuxAutoAttach)
+        assertEquals("prod_ops", saveReq.tmuxSessionName)
     }
 }
