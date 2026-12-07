@@ -5,6 +5,8 @@ import com.gravityssh.app.core.InMemoryKeyValueStore
 import com.gravityssh.app.core.LocalPrefs
 import com.gravityssh.app.shared.Toaster
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
@@ -19,7 +21,7 @@ import org.junit.Test
 class SettingsStoreTest {
 
     @Test
-    fun unlockLoadsCoreSettingsTriggersStartupUpdateAndPersistsMutations() = runTest {
+    fun unlockLoadsCoreSettingsTriggersStartupUpdateAndPersistsMutations() = runTest(UnconfinedTestDispatcher()) {
         val core = FakeCoreBridgeClient()
         core.respond("getSettings", """{"terminalFontSize":15,"checkUpdatesOnStartup":true,"monitorBarEnabled":false}""")
         core.respond(
@@ -34,6 +36,7 @@ class SettingsStoreTest {
         val store = SettingsStore(core, backgroundScope, Toaster(), prefs)
 
         store.onVaultUnlocked()
+        advanceUntilIdle()
         assertEquals(15, store.appSettings.value.terminalFontSize)
         assertFalse(store.appSettings.value.monitorBarEnabled)
         assertNotNull(store.updateResult.value)
@@ -41,6 +44,7 @@ class SettingsStoreTest {
         assertEquals(1, core.callsOf("checkForUpdates").size)
 
         store.updateAppSettings { it.copy(terminalFontSize = 18, pasteGuardEnabled = false) }
+        advanceUntilIdle()
         assertEquals(18, store.appSettings.value.terminalFontSize)
         val saved = core.callsOf("saveSettings").single().payload
         assertEquals(18, saved["terminalFontSize"]?.jsonPrimitive?.int)
