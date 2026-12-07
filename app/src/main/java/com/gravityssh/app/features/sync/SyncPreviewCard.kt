@@ -54,7 +54,7 @@ fun SyncPreviewCard(
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "${preview.serverCount} 主机 · ${preview.keyCount} 密钥 · ${preview.shortcutCount} 快捷命令 · ${preview.templateCount} 模板",
+            text = "${preview.serverCount} 主机 · ${preview.keyCount} 密钥 · ${preview.shortcutCount} 快捷命令 · ${preview.templateCount} 模板 · ${preview.tunnelCount} 隧道",
             style = MaterialTheme.typography.bodySmall,
             color = AgCyan
         )
@@ -134,7 +134,7 @@ fun SyncSummaryBanner(
                     color = AgSuccess
                 )
                 Text(
-                    text = "主机 +${summary.serversAdded}/${summary.serversUpdated}更新 · 密钥 +${summary.keysAdded}/${summary.keysUpdated}更新 · 快捷命令 +${summary.shortcutsAdded} · 模板 +${summary.templatesAdded}",
+                    text = "主机 +${summary.serversAdded}/${summary.serversUpdated}更新 · 密钥 +${summary.keysAdded}/${summary.keysUpdated}更新 · 快捷命令 +${summary.shortcutsAdded} · 模板 +${summary.templatesAdded} · 隧道 +${summary.tunnelsAdded}/${summary.tunnelsUpdated}更新",
                     style = MaterialTheme.typography.bodySmall,
                     color = AgText
                 )
