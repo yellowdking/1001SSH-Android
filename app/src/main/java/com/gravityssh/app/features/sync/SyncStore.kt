@@ -53,6 +53,11 @@ data class SyncUiState(
     val localDeviceLabel: String = "",
     val relay: SyncRelayStatus = SyncRelayStatus(),
     val pairedDevices: List<com.gravityssh.app.core.SyncPairedDevice> = emptyList(),
+    val serverCount: Int = 0,
+    val keyCount: Int = 0,
+    val shortcutCount: Int = 0,
+    val templateCount: Int = 0,
+    val tunnelCount: Int = 0,
     val inboxItems: List<SyncInboxItem> = emptyList(),
     val isRefreshingInbox: Boolean = false,
     val flowStage: SyncFlowStage = SyncFlowStage.IDLE,
@@ -204,7 +209,12 @@ class SyncStore(
                 localDeviceId = ov.localDeviceId,
                 localDeviceLabel = ov.localDeviceLabel,
                 relay = ov.relay,
-                pairedDevices = ov.pairedDevices
+                pairedDevices = ov.pairedDevices,
+                serverCount = ov.serverCount,
+                keyCount = ov.keyCount,
+                shortcutCount = ov.shortcutCount,
+                templateCount = ov.templateCount,
+                tunnelCount = ov.tunnelCount
             )
         }
     }
@@ -410,31 +420,43 @@ class SyncStore(
         startFlow("startSyncDeviceBind", rpc("mode" to mode, "includeRelay" to includeRelay))
     }
 
-    fun acceptDeviceBind(codeOrUri: String) {
+    fun acceptDeviceBind(codeOrUri: String, onResult: (Boolean) -> Unit = {}) {
         val clean = normalizeSyncInput(codeOrUri)
-        if (clean.isEmpty()) return
-        startFlow("acceptSyncDeviceBind", rpc("codeOrUri" to clean))
+        if (clean.isEmpty()) {
+            onResult(false)
+            return
+        }
+        startFlow("acceptSyncDeviceBind", rpc("codeOrUri" to clean), onResult)
     }
 
     fun startOneShotSend(mode: Int, includeRelay: Boolean = false) {
         startFlow("startSyncOneShotSend", rpc("mode" to mode, "includeRelay" to includeRelay))
     }
 
-    fun startReceive(codeOrUri: String) {
+    fun startReceive(codeOrUri: String, onResult: (Boolean) -> Unit = {}) {
         val clean = normalizeSyncInput(codeOrUri)
-        if (clean.isEmpty()) return
-        startFlow("startSyncReceive", rpc("codeOrUri" to clean))
+        if (clean.isEmpty()) {
+            onResult(false)
+            return
+        }
+        startFlow("startSyncReceive", rpc("codeOrUri" to clean), onResult)
     }
 
-    private fun startFlow(method: String, payload: kotlinx.serialization.json.JsonElement) {
+    private fun startFlow(
+        method: String,
+        payload: kotlinx.serialization.json.JsonElement,
+        onResult: (Boolean) -> Unit = {}
+    ) {
         _state.update { it.copy(lastSummary = null, errorMessage = null) }
         scope.launch {
-            core.call<SyncFlowSession>(method, payload).onSuccess { session ->
+            val res = core.call<SyncFlowSession>(method, payload)
+            res.onSuccess { session ->
                 applySession(session)
             }.onFailure { err ->
                 val msg = (err.message ?: "同步失败").substringBefore('#')
                 _state.update { it.copy(errorMessage = msg) }
             }
+            onResult(res.isSuccess)
         }
     }
 
@@ -511,6 +533,11 @@ class SyncStore(
                 pairUri = session.pairUri,
                 roomCode = session.roomCode,
                 expiresAtEpochSec = parseRfc3339EpochSec(session.expiresAt),
+                serverCount = if (session.serverCount > 0) session.serverCount else cur.serverCount,
+                keyCount = if (session.keyCount > 0) session.keyCount else cur.keyCount,
+                shortcutCount = if (session.shortcutCount > 0) session.shortcutCount else cur.shortcutCount,
+                templateCount = if (session.templateCount > 0) session.templateCount else cur.templateCount,
+                tunnelCount = if (session.tunnelCount > 0) session.tunnelCount else cur.tunnelCount,
                 suggestPipeDeviceId = null,
                 statusMessage = "",
                 errorMessage = null
