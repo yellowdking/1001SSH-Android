@@ -289,4 +289,69 @@ class TerminalStoreTest {
         advanceUntilIdle()
         assertFalse(store.state.value.broadcastEnabled)
     }
+
+    @Test
+    fun reconnectResetsStaleCwdAndRunShortcutRespectsBroadcast() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCoreBridgeClient()
+        var seq = 0
+        core.respondWith("connectServer") {
+            seq++
+            val info = SessionInfo(
+                sessionId = "sess-$seq",
+                serverId = "srv-$seq",
+                serverName = "Node-$seq",
+                status = SessionStatus.CONNECTED,
+                homeDir = "/home/user$seq"
+            )
+            com.gravityssh.app.core.RpcResult(
+                ok = true,
+                data = CoreJson.json.parseToJsonElement(CoreJson.json.encodeToString(info))
+            )
+        }
+        core.respond("disconnectSession")
+        core.respond("runShortcut", "true")
+        core.respond("broadcastTerminalInput", "2")
+        core.respond("setSessionCWD")
+
+        val store = TerminalStore(
+            core = core,
+            scope = backgroundScope + UnconfinedTestDispatcher(testScheduler),
+            toaster = Toaster(),
+            appSettings = MutableStateFlow(AppSettings(keywordHighlightEnabled = false, sftpFollowTerminal = false)),
+            localSettings = MutableStateFlow(LocalSettings()),
+            writeExecutor = directExecutor
+        )
+
+        store.openSession(sampleServer(id = "srv-1"))
+        core.emit(CoreEvent.SessionCwd("sess-1", "/var/www/stale"))
+        advanceUntilIdle()
+        assertEquals("/var/www/stale", store.session("sess-1")?.currentDir)
+
+        // Reconnect sess-1 -> becomes sess-2 with fresh homeDir "/home/user2" instead of stale "/var/www/stale"
+        store.reconnectSession("sess-1")
+        advanceUntilIdle()
+        assertNull(store.session("sess-1"))
+        assertEquals("sess-2", store.state.value.activeSessionId)
+        assertEquals("/home/user2", store.session("sess-2")?.currentDir)
+
+        // Open a second tab and enable broadcast -> runShortcut executes on all connected broadcast targets
+        store.openSession(sampleServer(id = "srv-3"))
+        store.toggleBroadcast()
+        assertTrue(store.state.value.broadcastEnabled)
+        assertEquals(listOf("sess-2", "sess-3"), store.state.value.broadcastTargetIds)
+
+        var refreshed = 0
+        assertTrue(store.runShortcut("sess-2", "sc-1", execute = true, onSuccess = { refreshed++ }))
+        advanceUntilIdle()
+        val scCalls = core.callsOf("runShortcut")
+        assertEquals(2, scCalls.size)
+        assertEquals(listOf("sess-2", "sess-3"), scCalls.map { it.payload["sessionId"]!!.jsonPrimitive.content })
+        assertEquals(1, refreshed)
+
+        // Heredoc multi-line script splitting preserves blank/# lines inside heredoc body
+        val heredocLines = TerminalScriptFormat.splitScriptExecLines(
+            "# comment\ncat <<'EOF' > /tmp/a\n\n# keep\nhello\nEOF\necho done\n"
+        )
+        assertEquals(listOf("cat <<'EOF' > /tmp/a", "", "# keep", "hello", "EOF", "echo done"), heredocLines)
+    }
 }
