@@ -16,6 +16,7 @@ import com.gravityssh.app.core.security.MasterKeyProvider
 import com.gravityssh.app.shared.Toaster
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -103,7 +104,7 @@ class LockStoreTest {
     }
 
     @Test
-    fun bootstrapMigratesLegacyKeystoreVaultLosslesslyAndRenamesFile() = runTest {
+    fun bootstrapMigratesLegacyKeystoreVaultLosslesslyAndRenamesFile() = runTest(UnconfinedTestDispatcher()) {
         val dir = Files.createTempDirectory("mig-ks").toFile()
         val kp = MemoryKeyProvider()
         val legacyFile = File(File(dir, "config").apply { mkdirs() }, "vault.gsv")
@@ -128,6 +129,7 @@ class LockStoreTest {
         val lock = LockStore(core, backgroundScope, Toaster(), prefs, migrator, FixedConfigProvider(dir, DeviceKeyStore(File(dir, DeviceKeyStore.FILE_NAME), kp)))
 
         lock.bootstrap()
+        advanceUntilIdle()
 
         assertTrue(lock.state.value.initialized)
         assertFalse(lock.state.value.locked)
@@ -147,7 +149,7 @@ class LockStoreTest {
     }
 
     @Test
-    fun legacyPasswordVaultStaysLockedUntilUserUnlocksAndMigratesPassword() = runTest {
+    fun legacyPasswordVaultStaysLockedUntilUserUnlocksAndMigratesPassword() = runTest(UnconfinedTestDispatcher()) {
         val dir = Files.createTempDirectory("mig-pw").toFile()
         val kp = MemoryKeyProvider()
         val legacyFile = File(dir, "vault.gsv")
@@ -163,16 +165,19 @@ class LockStoreTest {
         val lock = LockStore(core, backgroundScope, Toaster(), prefs, migrator, FixedConfigProvider(dir, DeviceKeyStore(File(dir, DeviceKeyStore.FILE_NAME), kp)))
 
         lock.bootstrap()
+        advanceUntilIdle()
         assertTrue(lock.state.value.locked)
         assertTrue(lock.state.value.pendingLegacyPassword)
 
         var badRes: Result<Unit>? = null
         lock.unlockWithPassword("wrong") { badRes = it }
+        advanceUntilIdle()
         assertTrue(badRes!!.isFailure)
         assertTrue(lock.state.value.locked)
 
         var okRes: Result<Unit>? = null
         lock.unlockWithPassword("secret") { okRes = it }
+        advanceUntilIdle()
         assertTrue(okRes!!.isSuccess)
         assertFalse(lock.state.value.locked)
         assertTrue(lock.state.value.hasPassword)
@@ -181,7 +186,7 @@ class LockStoreTest {
     }
 
     @Test
-    fun autoLockAndCoreVaultLockedEvent() = runTest {
+    fun autoLockAndCoreVaultLockedEvent() = runTest(UnconfinedTestDispatcher()) {
         val dir = Files.createTempDirectory("autolock").toFile()
         val kp = MemoryKeyProvider()
         val core = FakeCoreBridgeClient()
@@ -194,10 +199,12 @@ class LockStoreTest {
         val lock = LockStore(core, backgroundScope, Toaster(), prefs, migrator, FixedConfigProvider(dir, DeviceKeyStore(File(dir, DeviceKeyStore.FILE_NAME), kp)))
 
         lock.bootstrap()
+        advanceUntilIdle()
         assertFalse(lock.shouldAutoLock(1_000L, 1_000L + 4 * 60_000L))
         assertTrue(lock.shouldAutoLock(1_000L, 1_000L + 5 * 60_000L))
 
         core.emit(CoreEvent.VaultLocked)
+        advanceUntilIdle()
         assertTrue(lock.state.value.locked)
     }
 }
