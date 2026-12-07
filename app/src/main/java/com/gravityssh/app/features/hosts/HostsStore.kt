@@ -39,6 +39,8 @@ class HostsStore(
     /** Bumped on lock so in-flight loads never repopulate cleared state. */
     private val epoch = AtomicInteger(0)
 
+    var onMutated: (() -> Unit)? = null
+
     override fun onVaultUnlocked() {
         refresh()
     }
@@ -66,8 +68,12 @@ class HostsStore(
         scope.launch {
             val res = core.call<ServerView>("saveServer", payloadOf(req))
             res.onSuccess { saved ->
+                if (req.id.isNotBlank()) {
+                    _state.update { st -> st.copy(latencies = st.latencies - req.id) }
+                }
                 toaster.show("已保存主机 ${saved.name}")
                 refresh()
+                onMutated?.invoke()
             }.onFailure { err ->
                 toaster.show("保存失败: ${err.message}")
             }
@@ -79,8 +85,10 @@ class HostsStore(
         scope.launch {
             core.callUnit("deleteServer", rpc("id" to id))
                 .onSuccess {
+                    _state.update { st -> st.copy(latencies = st.latencies - id) }
                     toaster.show("已删除主机")
                     refresh()
+                    onMutated?.invoke()
                 }
                 .onFailure { err -> toaster.show("删除失败: ${err.message}") }
         }
@@ -124,7 +132,7 @@ class HostsStore(
         scope.launch {
             core.call<SSHCacheClearResult>("clearAllSSHCache")
                 .onSuccess { res ->
-                    toaster.show("已清除 ${res.removed + res.removedKnownHosts} 条主机指纹")
+                    toaster.show("已清除 ${res.removed} 条主机指纹")
                     loadSshCache()
                 }
                 .onFailure { err -> toaster.show("清除主机指纹失败: ${err.message}") }
