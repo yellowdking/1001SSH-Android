@@ -28,6 +28,7 @@ sealed interface CoreEvent {
     data class SftpProgress(val progress: TransferProgress) : CoreEvent
     data class SyncInbox(val items: List<SyncInboxItem>) : CoreEvent
     data class SyncFlow(val status: SyncFlowStatus) : CoreEvent
+    data class TunnelStatus(val tunnel: TunnelView) : CoreEvent
     data class HistoryUpdated(val serverId: String?) : CoreEvent
     data object VaultLocked : CoreEvent
     data class Unknown(val type: String) : CoreEvent
