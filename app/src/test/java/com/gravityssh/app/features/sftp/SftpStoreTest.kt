@@ -1,0 +1,230 @@
+package com.gravityssh.app.features.sftp
+
+import com.gravityssh.app.FakeCoreBridgeClient
+import com.gravityssh.app.core.CoreEvent
+import com.gravityssh.app.core.RpcResult
+import com.gravityssh.app.core.TransferProgress
+import com.gravityssh.app.shared.Toaster
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.Files
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SftpStoreTest {
+    private class FakeFiles(override val cacheDir: File) : SftpLocalFiles {
+        var displayName: String? = "a.txt"
+        var inputBytes: ByteArray? = "hello".toByteArray()
+        val output = ByteArrayOutputStream()
+        var openOutputFails = false
+        val deletedDocs = mutableListOf<String>()
+
+        override fun queryDisplayName(uri: String): String? = displayName
+        override fun openInput(uri: String): InputStream? = inputBytes?.let { ByteArrayInputStream(it) }
+        override fun openOutput(uri: String): OutputStream? = if (openOutputFails) null else output
+        override fun deleteDocument(uri: String) {
+            deletedDocs += uri
+        }
+    }
+
+    private lateinit var cache: File
+    private lateinit var files: FakeFiles
+    private val core = FakeCoreBridgeClient()
+    private val toaster = Toaster()
+
+    @Before
+    fun setUp() {
+        cache = Files.createTempDirectory("sftpstore").toFile()
+        files = FakeFiles(cache)
+    }
+
+    @After
+    fun tearDown() {
+        cache.deleteRecursively()
+    }
+
+    private fun TestScope.newStore(): SftpStore {
+        val d = UnconfinedTestDispatcher(testScheduler)
+        return SftpStore(core, backgroundScope + d, toaster, MutableStateFlow(emptyList()), files, d)
+    }
+
+    private fun TestScope.collectToasts(): MutableList<String> {
+        val toasts = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { toaster.events.collect { toasts += it } }
+        return toasts
+    }
+
+    @Test
+    fun listFiltersHiddenEntries() = runTest {
+        core.respond(
+            "sftpList",
+            """{"path":"/h","parent":"/","entries":[{"name":".x","path":"/h/.x"},{"name":"y","path":"/h/y"}]}"""
+        )
+        val store = newStore()
+        assertEquals(listOf("y"), store.list("s1", "/h", false).getOrThrow().entries.map { it.name })
+        assertEquals(2, store.list("s1", "/h", true).getOrThrow().entries.size)
+        assertEquals("/h", core.callsOf("sftpList").first().payload["remotePath"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun mkdirSendsPathAndBumpsTick() = runTest {
+        core.respond("sftpMkdir")
+        val store = newStore()
+        var done: Result<Unit>? = null
+        store.mkdir("s1", "/home/u/", "d") { done = it }
+        assertTrue(done!!.isSuccess)
+        assertEquals("/home/u/d", core.callsOf("sftpMkdir").single().payload["remotePath"]!!.jsonPrimitive.content)
+        assertEquals(1, store.state.value.mutatedTick)
+    }
+
+    @Test
+    fun failedOpToastsAndKeepsTick() = runTest {
+        core.fail("sftpDelete", "拒绝")
+        val toasts = collectToasts()
+        val store = newStore()
+        store.delete("s1", "/x")
+        assertEquals(listOf("删除失败: 拒绝"), toasts)
+        assertEquals(0, store.state.value.mutatedTick)
+    }
+
+    @Test
+    fun uploadStagesTempFileAndCleansUp() = runTest {
+        var seenContent: String? = null
+        var seenName: String? = null
+        core.respondWith("sftpUploadFiles") { payload ->
+            val arr = com.gravityssh.app.core.CoreJson.json.parseToJsonElement(payload)
+            val lp = (arr as kotlinx.serialization.json.JsonObject)["localPaths"]!!.jsonArray[0].jsonPrimitive.content
+            val f = File(lp)
+            seenName = f.name
+            seenContent = f.readText()
+            RpcResult(ok = true, data = JsonPrimitive(1))
+        }
+        val toasts = collectToasts()
+        files.displayName = "../evil/a.txt"
+        val store = newStore()
+        store.startUploadFrom("s1", "/r", "content://x")
+        assertEquals("a.txt", seenName)
+        assertEquals("hello", seenContent)
+        assertEquals(listOf("上传完成: a.txt"), toasts)
+        assertEquals(1, store.state.value.mutatedTick)
+        assertTrue(store.state.value.transfers.isEmpty())
+        assertTrue(cache.listFiles().orEmpty().isEmpty())
+        val call = core.callsOf("sftpUploadFiles").single().payload
+        assertEquals("/r", call["remoteDir"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun uploadFailureToastsAndCleansUp() = runTest {
+        core.fail("sftpUploadFiles", "磁盘已满")
+        val toasts = collectToasts()
+        val store = newStore()
+        store.startUploadFrom("s1", "/r", "content://x")
+        assertEquals(listOf("上传失败: 磁盘已满"), toasts)
+        assertEquals(0, store.state.value.mutatedTick)
+        assertTrue(cache.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun downloadCopiesToOutputAndCleansTemp() = runTest {
+        core.respondWith("sftpDownloadFile") { payload ->
+            val o = com.gravityssh.app.core.CoreJson.json.parseToJsonElement(payload) as kotlinx.serialization.json.JsonObject
+            File(o["localDestPath"]!!.jsonPrimitive.content).writeText("data")
+            RpcResult(ok = true, data = JsonPrimitive("ok"))
+        }
+        val toasts = collectToasts()
+        val store = newStore()
+        store.startDownloadTo("s1", "/r/f.bin", "f.bin", false, "content://out")
+        assertEquals("data", files.output.toString())
+        assertEquals(listOf("下载完成: f.bin"), toasts)
+        assertTrue(files.deletedDocs.isEmpty())
+        assertTrue(cache.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun folderDownloadUsesArchiveRpc() = runTest {
+        core.respondWith("sftpDownloadFolderArchive") { payload ->
+            val o = com.gravityssh.app.core.CoreJson.json.parseToJsonElement(payload) as kotlinx.serialization.json.JsonObject
+            File(o["localDestPath"]!!.jsonPrimitive.content).writeText("tgz")
+            RpcResult(ok = true, data = JsonPrimitive("ok"))
+        }
+        val store = newStore()
+        store.startDownloadTo("s1", "/r/dir", "dir.tar.gz", true, "content://out")
+        assertEquals("tgz", files.output.toString())
+        assertTrue(core.callsOf("sftpDownloadFile").isEmpty())
+    }
+
+    @Test
+    fun downloadFailureDeletesPartialDocument() = runTest {
+        core.fail("sftpDownloadFile", "无权限")
+        val toasts = collectToasts()
+        val store = newStore()
+        store.startDownloadTo("s1", "/r/f.bin", "f.bin", false, "content://out")
+        assertEquals(listOf("content://out"), files.deletedDocs)
+        assertEquals(listOf("下载失败: 无权限"), toasts)
+        assertTrue(cache.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun outputOpenFailureDeletesDocument() = runTest {
+        core.respondWith("sftpDownloadFile") { payload ->
+            val o = com.gravityssh.app.core.CoreJson.json.parseToJsonElement(payload) as kotlinx.serialization.json.JsonObject
+            File(o["localDestPath"]!!.jsonPrimitive.content).writeText("data")
+            RpcResult(ok = true, data = JsonPrimitive("ok"))
+        }
+        files.openOutputFails = true
+        val toasts = collectToasts()
+        val store = newStore()
+        store.startDownloadTo("s1", "/r/f.bin", "f.bin", false, "content://out")
+        assertEquals(listOf("content://out"), files.deletedDocs)
+        assertEquals(listOf("下载失败: 无法写入目标文件"), toasts)
+    }
+
+    @Test
+    fun progressEventIgnoredWithoutActiveTransfer() = runTest {
+        val store = newStore()
+        core.emit(CoreEvent.SftpProgress(TransferProgress(sessionId = "s1", percent = 50)))
+        assertFalse(store.state.value.transfers.containsKey("s1"))
+    }
+
+    @Test
+    fun pendingDownloadTargetIsConsumedOnce() = runTest {
+        val store = newStore()
+        store.setPendingDownloadTarget("s1", "/a", "a", true)
+        assertEquals(PendingSftpDownload("/a", "a", true), store.consumePendingDownloadTarget("s1"))
+        assertEquals(null, store.consumePendingDownloadTarget("s1"))
+    }
+
+    @Test
+    fun vaultLockPurgesTempFiles() = runTest {
+        val store = newStore()
+        File(cache, "sftp-tmp-stale").mkdirs()
+        File(cache, "other").mkdirs()
+        store.onVaultLocked()
+        assertFalse(File(cache, "sftp-tmp-stale").exists())
+        assertTrue(File(cache, "other").exists())
+    }
+
+    @Test
+    fun archiveNameSupport() {
+        assertTrue(SftpArchiveOps.isSupportedArchiveName("A.TAR.GZ"))
+        assertFalse(SftpArchiveOps.isSupportedArchiveName("a.txt"))
+    }
+}
