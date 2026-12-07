@@ -1,0 +1,148 @@
+package com.gravityssh.app.core
+
+import androidx.lifecycle.ViewModel
+import com.gravityssh.app.GravitySshApp
+import com.gravityssh.app.core.security.AndroidKeystoreMasterKeyProvider
+import com.gravityssh.app.core.security.DeviceKeyStore
+import com.gravityssh.app.core.security.LegacyGsvaCodec
+import com.gravityssh.app.core.security.LegacyGsvaMigrator
+import com.gravityssh.app.core.security.MasterKeyProvider
+import com.gravityssh.app.features.diagnostics.DiagnosticsStore
+import com.gravityssh.app.features.hosts.HostsStore
+import com.gravityssh.app.features.keys.KeysStore
+import com.gravityssh.app.features.lock.LockStore
+import com.gravityssh.app.features.settings.SettingsNavSummary
+import com.gravityssh.app.features.settings.SettingsStore
+import com.gravityssh.app.features.sftp.SftpStore
+import com.gravityssh.app.features.sync.SyncStore
+import com.gravityssh.app.features.terminal.SshKeepAliveService
+import com.gravityssh.app.features.terminal.TerminalStore
+import com.gravityssh.app.features.tools.ToolsStore
+import com.gravityssh.app.shared.Toaster
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.io.File
+
+/**
+ * Process-wide holder of the vertical-slice stores and lifecycle handoff (`setSuspended`).
+ *
+ * Served to [com.gravityssh.app.MainActivity] as a [ViewModel], while its lifetime is anchored to
+ * [GravitySshApp] so configuration changes or Activity recreation never interrupt SSH sessions or
+ * the Go core event pump.
+ */
+class AppGraph(private val app: GravitySshApp) : ViewModel() {
+    private val scope = app.appScope
+
+    val core: CoreBridgeClient = app.core
+    val toaster: Toaster = Toaster()
+    val localPrefs: LocalPrefs = app.localPrefs
+    val masterKeyProvider: MasterKeyProvider = AndroidKeystoreMasterKeyProvider()
+
+    private val deviceKeyStore = DeviceKeyStore(File(app.filesDir, DeviceKeyStore.FILE_NAME), masterKeyProvider)
+    private val migrator = LegacyGsvaMigrator(app.filesDir, LegacyGsvaCodec(masterKeyProvider), localPrefs)
+    private val initConfigProvider = AndroidCoreInitConfigProvider(app, deviceKeyStore)
+
+    val lock = LockStore(core, scope, toaster, localPrefs, migrator, initConfigProvider)
+    val settings = SettingsStore(core, scope, toaster, localPrefs)
+    val hosts = HostsStore(core, scope, toaster)
+    val keys = KeysStore(core, scope, toaster)
+    val tools = ToolsStore(core, scope, toaster)
+    val sync = SyncStore(core, scope, toaster)
+    val diagnostics = DiagnosticsStore(core, scope, toaster)
+
+    val terminal = TerminalStore(
+        core = core,
+        scope = scope,
+        toaster = toaster,
+        appSettings = settings.appSettings,
+        localSettings = settings.localSettings,
+        keepAlive = { count -> SshKeepAliveService.update(app, count) }
+    )
+
+    val sftp = SftpStore(
+        appContext = app,
+        core = core,
+        scope = scope,
+        toaster = toaster,
+        activeSessionIds = terminal.sessionIdsFlow()
+    )
+
+    private val vaultAware: List<VaultAware> = listOf(settings, hosts, keys, tools, sync, terminal, sftp)
+
+    val activeSessionCount: StateFlow<Int> = terminal.activeSessionCount
+
+    val activeSessionId: StateFlow<String?> = terminal.state
+        .map { it.activeSessionId }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    val navSummary: StateFlow<SettingsNavSummary> = combine(tools.state, sync.state) { t, s ->
+        SettingsNavSummary(
+            shortcutCount = t.shortcuts.size,
+            templateCount = t.templates.size,
+            historyCount = t.history.size,
+            relayMode = s.relay.mode,
+            inboxCount = s.inboxItems.size
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, SettingsNavSummary())
+
+    @Volatile
+    private var appStarted = false
+
+    init {
+        app.terminalDisconnectAll = { terminal.disconnectAll() }
+        sync.onDataImported = {
+            hosts.refresh()
+            keys.refresh()
+            tools.refresh()
+        }
+
+        // Propagate lock transitions to every slice store.
+        scope.launch {
+            var wasUnlocked = false
+            lock.state
+                .map { it.initialized && !it.locked }
+                .distinctUntilChanged()
+                .collect { unlocked ->
+                    if (unlocked) {
+                        wasUnlocked = true
+                        vaultAware.forEach { it.onVaultUnlocked() }
+                    } else if (wasUnlocked) {
+                        wasUnlocked = false
+                        vaultAware.forEach { it.onVaultLocked() }
+                    }
+                }
+        }
+
+        // If the last SSH session ends while the app is in the background, suspend the core then.
+        scope.launch {
+            activeSessionCount.collect { count ->
+                if (!appStarted && count == 0) {
+                    core.setSuspended(true)
+                }
+            }
+        }
+
+        lock.start()
+    }
+
+    fun onAppStart() {
+        appStarted = true
+        core.setSuspended(false)
+        sync.onAppForeground()
+    }
+
+    fun onAppStop() {
+        appStarted = false
+        sync.onAppBackground()
+        // Keep SSH TCP keepalives running while the foreground service holds live sessions.
+        if (activeSessionCount.value == 0) {
+            core.setSuspended(true)
+        }
+    }
+}
