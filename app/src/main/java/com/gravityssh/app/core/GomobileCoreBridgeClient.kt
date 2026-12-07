@@ -54,6 +54,7 @@ internal fun CoreEventEnvelope.toCoreEvent(): CoreEvent = when (type) {
     "sftp:progress" -> progress?.let { CoreEvent.SftpProgress(it) } ?: CoreEvent.Unknown(type)
     "sync:inbox" -> CoreEvent.SyncInbox(items.orEmpty())
     "sync:flow" -> status?.let { CoreEvent.SyncFlow(it) } ?: CoreEvent.Unknown(type)
+    "tunnel:status" -> tunnel?.let { CoreEvent.TunnelStatus(it) } ?: CoreEvent.Unknown(type)
     "history:updated" -> CoreEvent.HistoryUpdated(serverId)
     "vault:locked" -> CoreEvent.VaultLocked
     else -> CoreEvent.Unknown(type)
