@@ -18,6 +18,8 @@ data class DiagnosticsUiState(
     val loading: Boolean = false
 )
 
+internal fun diagnosticsStatusLine(total: Long, errors: Int): String = "记录 $total · 异常 $errors"
+
 /** Redacted in-memory blackbox of the Go core (getDiagnostics / exportDiagnostics / clearDiagnostics). */
 class DiagnosticsStore(
     private val core: CoreBridgeClient,
