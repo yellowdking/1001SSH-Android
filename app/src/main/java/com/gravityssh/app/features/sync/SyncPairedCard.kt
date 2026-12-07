@@ -129,7 +129,7 @@ fun SyncPairedCard(
                         sync.startDeviceBindOffer(mode = mode, includeRelay = includeRelay)
                     },
                     onOpenScanner = { showBindScanner = true },
-                    onAcceptCode = { codeOrUri -> sync.acceptDeviceBind(codeOrUri) }
+                    onAcceptCode = { codeOrUri, onDone -> sync.acceptDeviceBind(codeOrUri, onDone) }
                 )
             }
         }
@@ -278,7 +278,7 @@ private fun BindNewDevicePanel(
     busy: Boolean,
     onStartOffer: (mode: Int, includeRelay: Boolean) -> Unit,
     onOpenScanner: () -> Unit,
-    onAcceptCode: (String) -> Unit
+    onAcceptCode: (String, (Boolean) -> Unit) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     var offerMode by remember { mutableIntStateOf(1) }
@@ -358,10 +358,9 @@ private fun BindNewDevicePanel(
                 onClick = {
                     val clean = normalizeSyncInput(joinInput)
                     if (clean.isNotEmpty()) {
-                        if (isValidRoomCodeOrPairUri(clean)) {
-                            joinInput = ""
+                        onAcceptCode(clean) { ok ->
+                            if (ok) joinInput = ""
                         }
-                        onAcceptCode(clean)
                     }
                 },
                 enabled = joinInput.isNotBlank() && !busy,
