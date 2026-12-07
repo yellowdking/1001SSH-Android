@@ -217,8 +217,8 @@ class TerminalBuffer(
     }
 
     internal fun currentPromptContext(): String = synchronized(lock) {
-        if (isAltScreen || rows <= 0) return@synchronized ""
-        val grid = mainGrid
+        if (rows <= 0) return@synchronized ""
+        val grid = activeGrid()
         val r = cursorRow.coerceIn(0, grid.lastIndex)
         val curLine = rowToTrimmedString(grid[r])
         if (curLine.isEmpty()) {
@@ -232,6 +232,34 @@ class TerminalBuffer(
             }
         }
         curLine
+    }
+
+    internal data class CursorRowInspection(
+        val prefixBeforeCursor: String,
+        val trailingBlank: Boolean,
+        val prevLineTrimmed: String
+    )
+
+    internal fun inspectActiveCursorRow(): CursorRowInspection = synchronized(lock) {
+        if (rows <= 0 || cols <= 0) return@synchronized CursorRowInspection("", true, "")
+        val grid = activeGrid()
+        val r = cursorRow.coerceIn(0, grid.lastIndex)
+        val row = grid[r]
+        val cCol = cursorCol.coerceIn(0, row.size)
+        val sb = StringBuilder(cCol)
+        for (c in 0 until cCol) {
+            row[c].appendTo(sb)
+        }
+        var trailingBlank = true
+        for (c in cCol until row.size) {
+            val cell = row[c]
+            if (!cell.isContinuation && !cell.isBlank) {
+                trailingBlank = false
+                break
+            }
+        }
+        val prev = if (r > 0) rowToTrimmedString(grid[r - 1]) else ""
+        CursorRowInspection(sb.toString(), trailingBlank, prev)
     }
 
     private fun rowToTrimmedString(row: Array<TerminalCell>): String {
