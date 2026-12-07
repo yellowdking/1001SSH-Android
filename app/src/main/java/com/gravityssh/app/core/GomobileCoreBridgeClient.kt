@@ -50,8 +50,9 @@ internal fun CoreEventEnvelope.toCoreEvent(): CoreEvent = when (type) {
         else CoreEvent.TerminalData(sessionId, bytes)
     }
     "session:status" -> session?.let { CoreEvent.SessionStatus(it) } ?: CoreEvent.Unknown(type)
-    "session:cwd" -> CoreEvent.SessionCwd(sessionId, path)
+    "session:cwd" -> CoreEvent.SessionCwd(sessionId, cwd.ifBlank { path })
     "sftp:progress" -> progress?.let { CoreEvent.SftpProgress(it) } ?: CoreEvent.Unknown(type)
+    "sftp:peer-done" -> CoreEvent.SftpPeerDone(sessionId, path)
     "sync:inbox" -> CoreEvent.SyncInbox(items.orEmpty())
     "sync:flow" -> status?.let { CoreEvent.SyncFlow(it) } ?: CoreEvent.Unknown(type)
     "tunnel:status" -> tunnel?.let { CoreEvent.TunnelStatus(it) } ?: CoreEvent.Unknown(type)
