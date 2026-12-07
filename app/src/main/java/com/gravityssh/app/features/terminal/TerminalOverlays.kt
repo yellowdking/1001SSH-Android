@@ -1,7 +1,10 @@
 package com.gravityssh.app.features.terminal
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,13 +15,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gravityssh.app.core.CommandShortcut
+import com.gravityssh.app.features.hosts.HostsStore
+import com.gravityssh.app.features.ops.OpsSheet
+import com.gravityssh.app.features.ops.OpsStore
 import com.gravityssh.app.features.sftp.SftpSheet
 import com.gravityssh.app.features.sftp.SftpStore
 import com.gravityssh.app.features.tools.ToolsStore
+import com.gravityssh.app.features.tunnels.TunnelsSheet
+import com.gravityssh.app.features.tunnels.TunnelsStore
 import com.gravityssh.app.shared.components.AgEmptyState
 import com.gravityssh.app.shared.components.AgIcons
 import com.gravityssh.app.shared.components.AgTextField
-import com.gravityssh.app.shared.theme.*
+import com.gravityssh.app.shared.theme.AgBg
+import com.gravityssh.app.shared.theme.AgBorder
+import com.gravityssh.app.shared.theme.AgPanel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -54,36 +64,66 @@ internal fun TerminalOverlays(
     terminal: TerminalStore,
     sftp: SftpStore,
     tools: ToolsStore,
+    hosts: HostsStore,
+    tunnels: TunnelsStore,
+    ops: OpsStore,
     activeSessionId: String,
     bracketedPaste: Boolean,
     showSftp: Boolean,
+    showTunnels: Boolean,
+    showOps: Boolean,
     quickDrawerTab: Int?,
     pendingPaste: Pair<String, PasteInspection>?,
     onDismissSftp: () -> Unit,
+    onDismissTunnels: () -> Unit,
+    onDismissOps: () -> Unit,
     onRunScript: (String, Boolean) -> Unit,
     onRunShortcut: (CommandShortcut) -> Unit,
     onDismissDrawer: () -> Unit,
     onConfirmPaste: (String) -> Unit,
     onDismissPaste: () -> Unit
 ) {
+    val activeTab by remember(terminal, activeSessionId) {
+        terminal.state
+            .map { st -> st.sessions.find { it.sessionId == activeSessionId }?.copy(metrics = null) }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = terminal.session(activeSessionId)?.copy(metrics = null)
+    )
+
     if (showSftp) {
-        val activeTab by remember(terminal, activeSessionId) {
-            terminal.state
-                .map { st -> st.sessions.find { it.sessionId == activeSessionId }?.copy(metrics = null) }
-                .distinctUntilChanged()
-        }.collectAsStateWithLifecycle(
-            initialValue = terminal.session(activeSessionId)?.copy(metrics = null)
-        )
+        val hostsState by hosts.state.collectAsStateWithLifecycle()
         activeTab?.let { tab ->
+            val peerTargets = remember(hostsState.servers, tab.serverId) {
+                hostsState.servers.filter { it.id != tab.serverId }
+            }
             SftpSheet(
                 sftp = sftp,
                 sessionId = tab.sessionId,
                 serverName = tab.serverName,
                 homeDir = tab.homeDir,
                 currentDir = tab.currentDir,
+                peerTargets = peerTargets,
                 onDismiss = onDismissSftp
             )
         }
+    }
+    if (showTunnels) {
+        val hostsState by hosts.state.collectAsStateWithLifecycle()
+        TunnelsSheet(
+            tunnels = tunnels,
+            servers = hostsState.servers,
+            defaultServerId = activeTab?.serverId.orEmpty(),
+            onDismiss = onDismissTunnels
+        )
+    }
+    if (showOps) {
+        OpsSheet(
+            ops = ops,
+            sessionId = activeSessionId,
+            serverName = activeTab?.serverName.orEmpty(),
+            onDismiss = onDismissOps
+        )
     }
     quickDrawerTab?.let { startTab ->
         val toolsState by tools.state.collectAsStateWithLifecycle()
