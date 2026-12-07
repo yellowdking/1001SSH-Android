@@ -115,6 +115,8 @@ class BatchStore(
         }
     }
 
+    fun showToast(message: String) = toaster.show(message)
+
     companion object {
         internal fun filterServersByGroup(servers: List<ServerView>, group: String): List<ServerView> {
             if (group.isBlank()) return servers
