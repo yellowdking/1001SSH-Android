@@ -1,6 +1,8 @@
 package com.gravityssh.app.features.terminal
 
 import com.gravityssh.app.core.CompletionItem
+import com.gravityssh.app.core.ComposeUpdateProgressEvent
+import com.gravityssh.app.core.ComposeUpdatePrompt
 import com.gravityssh.app.core.CoreBridgeClient
 import com.gravityssh.app.core.CoreEvent
 import com.gravityssh.app.core.HostMetrics
@@ -9,6 +11,8 @@ import com.gravityssh.app.core.AppSettings
 import com.gravityssh.app.core.ServerView
 import com.gravityssh.app.core.SessionInfo
 import com.gravityssh.app.core.SessionStatus
+import com.gravityssh.app.core.SetipServerConfig
+import com.gravityssh.app.core.SetipSyncPromptEvent
 import com.gravityssh.app.core.VaultAware
 import com.gravityssh.app.core.call
 import com.gravityssh.app.core.callUnit
@@ -53,11 +57,23 @@ data class TerminalSession(
     val isPending: Boolean get() = sessionId.startsWith(TerminalStore.PENDING_PREFIX)
 }
 
+internal fun normalizeRemoteDirKey(raw: String): String {
+    val trimmed = raw.trim().replace('\\', '/')
+    if (trimmed.isEmpty()) return ""
+    val collapsed = trimmed.replace(Regex("/+"), "/")
+    return if (collapsed.length > 1) collapsed.trimEnd('/') else collapsed
+}
+
 data class TerminalUiState(
     val sessions: List<TerminalSession> = emptyList(),
     val activeSessionId: String? = null,
     val completions: List<CompletionItem> = emptyList(),
-    val broadcastEnabled: Boolean = false
+    val broadcastEnabled: Boolean = false,
+    val composePromptsBySession: Map<String, ComposeUpdatePrompt> = emptyMap(),
+    val dismissedComposeDirs: Set<String> = emptySet(),
+    val composeProgressBySession: Map<String, ComposeUpdateProgressEvent> = emptyMap(),
+    val setipPromptsBySession: Map<String, SetipSyncPromptEvent> = emptyMap(),
+    val setipUpdatingSessions: Set<String> = emptySet()
 ) {
     val connectedSessionCount: Int
         get() = sessions.count { it.isConnected && !it.isPending }
@@ -72,6 +88,29 @@ data class TerminalUiState(
     /** Active tab, falling back to the first one. */
     val activeSession: TerminalSession?
         get() = sessions.find { it.sessionId == activeSessionId } ?: sessions.firstOrNull()
+
+    fun activeComposeProgress(sessionId: String? = activeSession?.sessionId): ComposeUpdateProgressEvent? {
+        val sid = sessionId ?: return null
+        val ev = composeProgressBySession[sid] ?: return null
+        return if (!ev.done) ev else null
+    }
+
+    fun activeComposePrompt(sessionId: String? = activeSession?.sessionId, currentCwd: String? = null): ComposeUpdatePrompt? {
+        val sid = sessionId ?: return null
+        val prompt = composePromptsBySession[sid] ?: return null
+        if (prompt.images.isEmpty()) return null
+        val promptDir = normalizeRemoteDirKey(prompt.dir)
+        val sessDir = normalizeRemoteDirKey(currentCwd ?: sessions.find { it.sessionId == sid }?.currentDir.orEmpty())
+        if (promptDir.isEmpty() || sessDir.isEmpty() || promptDir != sessDir) return null
+        if ("$sid|$promptDir" in dismissedComposeDirs) return null
+        return prompt
+    }
+
+    fun activeSetipPrompt(sessionId: String? = activeSession?.sessionId): SetipSyncPromptEvent? {
+        val sid = sessionId ?: return null
+        val prompt = setipPromptsBySession[sid] ?: return null
+        return if (prompt.needsListRefresh) prompt else null
+    }
 }
 
 /** Incremental UTF-8 decoder that keeps a trailing partial sequence for the next chunk. */
@@ -305,6 +344,10 @@ class TerminalStore(
             is CoreEvent.SessionStatus -> onSessionStatus(event.session)
             is CoreEvent.SessionCwd -> updateCwd(event.sessionId, event.path)
             is CoreEvent.AutocompleteDirReady -> onAutocompleteDirReady(event.sessionId)
+            is CoreEvent.SetipSyncPrompt -> onSetipSyncPrompt(event.prompt)
+            is CoreEvent.ComposeUpdateAvailable -> onComposeUpdateAvailable(event.prompt)
+            is CoreEvent.ComposeUpdateCleared -> onComposeUpdateCleared(event.sessionId, event.dir)
+            is CoreEvent.ComposeUpdateProgress -> onComposeUpdateProgress(event.progress)
             is CoreEvent.HistoryUpdated -> Unit
             CoreEvent.VaultLocked -> onVaultLocked()
             else -> Unit
@@ -388,7 +431,184 @@ class TerminalStore(
         if (path.isBlank()) return
         val cur = session(sessionId) ?: return
         if (cur.currentDir == path) return
-        updateSession(sessionId) { it.copy(currentDir = path) }
+        val nextNorm = normalizeRemoteDirKey(path)
+        mutate { st ->
+            val existingPrompt = st.composePromptsBySession[sessionId]
+            val nextPrompts = if (existingPrompt != null && normalizeRemoteDirKey(existingPrompt.dir) != nextNorm) {
+                st.composePromptsBySession - sessionId
+            } else {
+                st.composePromptsBySession
+            }
+            st.copy(
+                sessions = st.sessions.map { if (it.sessionId == sessionId) it.copy(currentDir = path) else it },
+                composePromptsBySession = nextPrompts
+            )
+        }
+    }
+
+    private fun onSetipSyncPrompt(prompt: SetipSyncPromptEvent) {
+        val sid = prompt.sessionId
+        if (sid.isBlank() || sid in closedIds) return
+        if (!prompt.needsListRefresh) {
+            mutate { it.copy(setipPromptsBySession = it.setipPromptsBySession - sid) }
+            return
+        }
+        mutate { it.copy(setipPromptsBySession = it.setipPromptsBySession + (sid to prompt)) }
+    }
+
+    private fun onComposeUpdateAvailable(prompt: ComposeUpdatePrompt) {
+        val sid = prompt.sessionId
+        if (sid.isBlank() || sid in closedIds || prompt.images.isEmpty()) return
+        val cleanDir = normalizeRemoteDirKey(prompt.dir)
+        if (cleanDir.isEmpty()) return
+        mutate { st ->
+            val curDir = st.sessions.find { it.sessionId == sid }?.currentDir.orEmpty()
+            if (curDir.isNotBlank() && curDir != "/" && normalizeRemoteDirKey(curDir) != cleanDir) {
+                st
+            } else {
+                st.copy(
+                    composePromptsBySession = st.composePromptsBySession + (sid to prompt.copy(dir = cleanDir))
+                )
+            }
+        }
+    }
+
+    private fun onComposeUpdateCleared(sessionId: String, dir: String) {
+        if (sessionId.isBlank()) return
+        val cleanDir = normalizeRemoteDirKey(dir)
+        mutate { st ->
+            val curPrompt = st.composePromptsBySession[sessionId]
+            val shouldClear = curPrompt != null && (cleanDir.isEmpty() || normalizeRemoteDirKey(curPrompt.dir) == cleanDir)
+            if (!shouldClear) st
+            else st.copy(composePromptsBySession = st.composePromptsBySession - sessionId)
+        }
+    }
+
+    private fun onComposeUpdateProgress(progress: ComposeUpdateProgressEvent) {
+        val sid = progress.sessionId
+        if (sid.isBlank() || sid in closedIds) return
+        if (progress.done) {
+            if (progress.error.isNotBlank()) {
+                toaster.show(progress.message.ifBlank { progress.error })
+            }
+            mutate { st ->
+                val nextPrompts = if (progress.error.isBlank()) {
+                    st.composePromptsBySession - sid
+                } else {
+                    st.composePromptsBySession
+                }
+                st.copy(
+                    composeProgressBySession = st.composeProgressBySession - sid,
+                    composePromptsBySession = nextPrompts
+                )
+            }
+        } else {
+            mutate { st ->
+                st.copy(composeProgressBySession = st.composeProgressBySession + (sid to progress))
+            }
+        }
+    }
+
+    fun dismissComposePrompt(sessionId: String, dir: String = "") {
+        if (sessionId.isBlank()) return
+        mutate { st ->
+            val targetDir = normalizeRemoteDirKey(dir.ifBlank { st.composePromptsBySession[sessionId]?.dir.orEmpty() })
+            val nextDismissed = if (targetDir.isNotEmpty()) {
+                st.dismissedComposeDirs + "$sessionId|$targetDir"
+            } else {
+                st.dismissedComposeDirs
+            }
+            st.copy(
+                dismissedComposeDirs = nextDismissed,
+                composePromptsBySession = st.composePromptsBySession - sessionId
+            )
+        }
+    }
+
+    fun runComposeUpdate(sessionId: String, mode: String) {
+        if (sessionId.isBlank()) return
+        val snap = _state.value
+        val prompt = snap.composePromptsBySession[sessionId]
+        val dir = prompt?.dir?.ifBlank { session(sessionId)?.currentDir.orEmpty() }
+            ?: session(sessionId)?.currentDir.orEmpty()
+        val images = prompt?.images?.map { it.image }?.filter { it.isNotBlank() }.orEmpty()
+        val initialMsg = if (mode == "proxy") "代理更新..." else "直接更新..."
+        mutate { st ->
+            st.copy(
+                composeProgressBySession = st.composeProgressBySession + (
+                    sessionId to ComposeUpdateProgressEvent(
+                        sessionId = sessionId,
+                        dir = dir,
+                        mode = mode,
+                        stage = "start",
+                        percent = 0,
+                        message = initialMsg,
+                        done = false
+                    )
+                    )
+            )
+        }
+        scope.launch {
+            val res = runCatchingNonCancel {
+                core.callUnit(
+                    "composeRunUpdate",
+                    rpc(
+                        "sessionId" to sessionId,
+                        "dir" to dir,
+                        "mode" to mode,
+                        "images" to images
+                    )
+                ).getOrThrow()
+            }
+            res.onSuccess {
+                val cleanDir = normalizeRemoteDirKey(dir)
+                mutate { st ->
+                    st.copy(
+                        composeProgressBySession = st.composeProgressBySession - sessionId,
+                        composePromptsBySession = st.composePromptsBySession - sessionId,
+                        dismissedComposeDirs = st.dismissedComposeDirs - "$sessionId|$cleanDir"
+                    )
+                }
+                toaster.show("更新完成")
+            }.onFailure { err ->
+                mutate { st ->
+                    st.copy(composeProgressBySession = st.composeProgressBySession - sessionId)
+                }
+                toaster.show(err.userMessage("更新失败"))
+            }
+        }
+    }
+
+    fun dismissSetipPrompt(sessionId: String) {
+        if (sessionId.isBlank()) return
+        mutate { it.copy(setipPromptsBySession = it.setipPromptsBySession - sessionId) }
+    }
+
+    fun pushSetipListsFromPrompt(sessionId: String) {
+        if (sessionId.isBlank()) return
+        val prompt = _state.value.setipPromptsBySession[sessionId]
+        val serverId = prompt?.serverId?.ifBlank { session(sessionId)?.serverId.orEmpty() }
+            ?: session(sessionId)?.serverId.orEmpty()
+        mutate { it.copy(setipUpdatingSessions = it.setipUpdatingSessions + sessionId) }
+        scope.launch {
+            val res = runCatchingNonCancel {
+                core.call<SetipServerConfig>(
+                    "setipPushLists",
+                    rpc("sessionId" to sessionId, "serverId" to serverId)
+                ).getOrThrow()
+            }
+            mutate { st ->
+                st.copy(
+                    setipUpdatingSessions = st.setipUpdatingSessions - sessionId,
+                    setipPromptsBySession = if (res.isSuccess) st.setipPromptsBySession - sessionId else st.setipPromptsBySession
+                )
+            }
+            res.onSuccess {
+                toaster.show("列表已推送")
+            }.onFailure { err ->
+                toaster.show(err.userMessage("推送失败"))
+            }
+        }
     }
 
     // ---- Input ----
@@ -560,7 +780,7 @@ class TerminalStore(
             if (!isActive || seq != completionReqSeq.get()) return@launch
             mutate {
                 if (seq == completionReqSeq.get() && (it.activeSessionId == sessionId || it.activeSession?.sessionId == sessionId)) {
-                    it.copy(completions = items.take(5))
+                    it.copy(completions = items.take(MAX_COMPLETION_ITEMS))
                 } else {
                     it
                 }
@@ -753,7 +973,12 @@ class TerminalStore(
             st.copy(
                 sessions = rest,
                 activeSessionId = if (st.activeSessionId == sessionId) rest.lastOrNull()?.sessionId else st.activeSessionId,
-                completions = emptyList()
+                completions = emptyList(),
+                composePromptsBySession = st.composePromptsBySession - sessionId,
+                composeProgressBySession = st.composeProgressBySession - sessionId,
+                setipPromptsBySession = st.setipPromptsBySession - sessionId,
+                setipUpdatingSessions = st.setipUpdatingSessions - sessionId,
+                dismissedComposeDirs = st.dismissedComposeDirs.filterNot { it.startsWith("$sessionId|") }.toSet()
             )
         }
         return true
@@ -899,5 +1124,6 @@ class TerminalStore(
 
     companion object {
         const val PENDING_PREFIX = "pending-"
+        const val MAX_COMPLETION_ITEMS = 8
     }
 }
