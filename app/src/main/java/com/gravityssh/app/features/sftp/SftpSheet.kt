@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gravityssh.app.core.RemoteFileContent
 import com.gravityssh.app.core.SFTPFileEntry
+import com.gravityssh.app.core.ServerView
 import com.gravityssh.app.shared.theme.AgBg
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -31,6 +32,7 @@ fun SftpSheet(
     serverName: String,
     homeDir: String,
     currentDir: String,
+    peerTargets: List<ServerView> = emptyList(),
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -56,6 +58,7 @@ fun SftpSheet(
     var errorMsg by remember(sid) { mutableStateOf<String?>(null) }
     var showMkdir by remember(sid) { mutableStateOf(false) }
     var selectedEntry by remember(sid) { mutableStateOf<SFTPFileEntry?>(null) }
+    var peerTransferEntry by remember(sid) { mutableStateOf<SFTPFileEntry?>(null) }
     var renamingEntry by remember(sid) { mutableStateOf<SFTPFileEntry?>(null) }
     var deletingEntry by remember(sid) { mutableStateOf<SFTPFileEntry?>(null) }
     var deletingBusy by remember(sid) { mutableStateOf(false) }
@@ -183,14 +186,18 @@ fun SftpSheet(
             sftp = sftp,
             sessionId = sid,
             currentPath = currentPath,
+            peerTargets = peerTargets,
             showMkdir = showMkdir,
             selectedEntry = selectedEntry,
+            peerTransferEntry = peerTransferEntry,
             renamingEntry = renamingEntry,
             deletingEntry = deletingEntry,
             deletingBusy = deletingBusy,
             editingFile = editingFile,
             onDismissMkdir = { showMkdir = false },
             onDismissSelected = { selectedEntry = null },
+            onStartPeerTransfer = { selectedEntry = null; peerTransferEntry = it },
+            onDismissPeerTransfer = { peerTransferEntry = null },
             onStartRename = { selectedEntry = null; renamingEntry = it },
             onDismissRename = { renamingEntry = null },
             onStartDelete = { selectedEntry = null; deletingEntry = it },
