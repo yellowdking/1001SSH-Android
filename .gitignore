@@ -11,3 +11,4 @@ keystore.properties
 app/src/main/res/font/*.ttf
 app/src/main/res/font/*.otf
 dist/
+app/libs/*.aar
