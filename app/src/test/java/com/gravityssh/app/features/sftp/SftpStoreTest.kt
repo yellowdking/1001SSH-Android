@@ -256,4 +256,39 @@ class SftpStoreTest {
         assertEquals(listOf("/var/www/app.tar.gz"), payload["srcPaths"]!!.jsonArray.map { it.jsonPrimitive.content })
         assertEquals(listOf("跨机传输完成 (3)"), toasts)
     }
+
+    @Test
+    fun chmodCancelTransferPeerDoneAndOctalModeHelpers() = runTest(UnconfinedTestDispatcher()) {
+        core.respond("sftpChmod")
+        core.respond("sftpCancelTransfer", "true")
+        val toasts = collectToasts()
+        val store = newStore()
+
+        var chmodOk = false
+        store.chmod("s1", "/var/www/index.html", "644") { chmodOk = it.isSuccess }
+        advanceUntilIdle()
+        assertTrue(chmodOk)
+        val chmodPayload = core.callsOf("sftpChmod").single().payload
+        assertEquals("s1", chmodPayload["sessionId"]!!.jsonPrimitive.content)
+        assertEquals("/var/www/index.html", chmodPayload["remotePath"]!!.jsonPrimitive.content)
+        assertEquals("644", chmodPayload["modeOctal"]!!.jsonPrimitive.content)
+        assertEquals(1, store.state.value.mutatedTick)
+        assertTrue(toasts.contains("权限已修改"))
+
+        store.cancelTransfer("s1")
+        advanceUntilIdle()
+        assertEquals("s1", core.callsOf("sftpCancelTransfer").single().payload["sessionId"]!!.jsonPrimitive.content)
+
+        core.emit(CoreEvent.SftpPeerDone("s1", "/var/www"))
+        advanceUntilIdle()
+        assertEquals(2, store.state.value.mutatedTick)
+
+        assertEquals("755", parseModeStringToOctal("drwxr-xr-x", isDir = true))
+        assertEquals("644", parseModeStringToOctal("-rw-r--r--", isDir = false))
+        assertEquals("600", parseModeStringToOctal("-rw-------", isDir = false))
+        val srv = com.gravityssh.app.core.ServerView(id = "srv-2", defaultRemotePath = "/opt/app")
+        assertEquals("/var/log", resolvePeerDefaultDstDir(srv, mapOf("srv-2" to "/var/log")))
+        assertEquals("/opt/app", resolvePeerDefaultDstDir(srv, emptyMap()))
+        assertEquals("/tmp", resolvePeerDefaultDstDir(srv.copy(defaultRemotePath = ""), emptyMap()))
+    }
 }
