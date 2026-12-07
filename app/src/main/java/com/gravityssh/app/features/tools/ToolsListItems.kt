@@ -88,7 +88,12 @@ internal fun TemplateItemCard(
 }
 
 @Composable
-internal fun HistoryItemCard(rec: CommandRecord, onStar: () -> Unit, onRun: () -> Unit) {
+internal fun HistoryItemCard(
+    rec: CommandRecord,
+    onStar: () -> Unit,
+    onRun: () -> Unit,
+    onDelete: () -> Unit
+) {
     AgCard {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
@@ -97,6 +102,7 @@ internal fun HistoryItemCard(rec: CommandRecord, onStar: () -> Unit, onRun: () -
             }
             IconButton(onClick = onStar, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Star, "收藏", tint = AgWarning, modifier = Modifier.size(18.dp)) }
             IconButton(onClick = onRun, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.PlayArrow, "执行", tint = AgCyan, modifier = Modifier.size(20.dp)) }
+            IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Delete, "删除", tint = AgDanger, modifier = Modifier.size(17.dp)) }
         }
     }
 }
