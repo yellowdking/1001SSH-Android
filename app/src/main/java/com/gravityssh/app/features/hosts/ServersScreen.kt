@@ -46,6 +46,9 @@ import com.gravityssh.app.core.ServerView
 import com.gravityssh.app.features.batch.BatchExecSheet
 import com.gravityssh.app.features.batch.BatchStore
 import com.gravityssh.app.features.keys.KeysStore
+import com.gravityssh.app.features.tools.ToolsStore
+import com.gravityssh.app.features.tunnels.TunnelsSheet
+import com.gravityssh.app.features.tunnels.TunnelsStore
 import com.gravityssh.app.shared.components.AgConfirmDialog
 import com.gravityssh.app.shared.components.AgEmptyState
 import com.gravityssh.app.shared.components.AgIcons
@@ -63,12 +66,15 @@ fun ServersScreen(
     hosts: HostsStore,
     keys: KeysStore,
     batch: BatchStore,
+    tunnels: TunnelsStore,
+    tools: ToolsStore,
     onConnectAndOpenTerminal: (ServerView) -> Unit,
     onOverlayOpenChange: (Boolean) -> Unit = {},
     onLock: (() -> Unit)? = null
 ) {
     val hostsState by hosts.state.collectAsStateWithLifecycle()
     val keysState by keys.state.collectAsStateWithLifecycle()
+    val toolsState by tools.state.collectAsStateWithLifecycle()
     val servers = hostsState.servers
     val sshKeys = keysState.keys
     val listState = rememberLazyListState()
@@ -76,6 +82,7 @@ fun ServersScreen(
     var editingServerOpen by rememberSaveable { mutableStateOf(false) }
     var editingServerId by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingServer by remember { mutableStateOf<ServerView?>(null) }
+    var tunnelServerId by remember { mutableStateOf<String?>(null) }
     var showBatchSheet by remember { mutableStateOf(false) }
 
     val editingServer = if (!editingServerOpen) {
@@ -233,6 +240,7 @@ fun ServersScreen(
                                 onConnect = { onConnectAndOpenTerminal(server) },
                                 onEdit = { openEditor(server.id) },
                                 onDelete = { deletingServer = server },
+                                onTunnels = { tunnelServerId = server.id },
                                 latency = hostsState.latencies[server.id]
                             )
                         }
@@ -246,7 +254,18 @@ fun ServersScreen(
         BatchExecSheet(
             batch = batch,
             servers = servers,
+            shortcuts = toolsState.shortcuts,
+            templates = toolsState.templates,
             onDismiss = { showBatchSheet = false }
+        )
+    }
+
+    tunnelServerId?.let { srvId ->
+        TunnelsSheet(
+            tunnels = tunnels,
+            servers = servers,
+            defaultServerId = srvId,
+            onDismiss = { tunnelServerId = null }
         )
     }
 
