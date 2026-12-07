@@ -1,0 +1,110 @@
+package com.gravityssh.app.features.terminal
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gravityssh.app.core.CommandShortcut
+import com.gravityssh.app.features.sftp.SftpSheet
+import com.gravityssh.app.features.sftp.SftpStore
+import com.gravityssh.app.features.tools.ToolsStore
+import com.gravityssh.app.shared.components.AgEmptyState
+import com.gravityssh.app.shared.components.AgIcons
+import com.gravityssh.app.shared.components.AgTextField
+import com.gravityssh.app.shared.theme.*
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+@Composable
+internal fun EmptyTerminalPlaceholder(onJumpToServers: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(AgBg), contentAlignment = Alignment.Center) {
+        AgEmptyState(AgIcons.Terminal, "暂无终端会话", "", "选择主机", onJumpToServers)
+    }
+}
+
+@Composable
+internal fun TerminalSearchStrip(query: String, onQueryChange: (String) -> Unit) {
+    Box(Modifier.fillMaxWidth().background(AgPanel).padding(horizontal = 8.dp, vertical = 4.dp)) {
+        AgTextField(query, onQueryChange, "搜索屏幕内容", mono = true)
+    }
+}
+
+@Composable
+internal fun TerminalBottomAccessory(
+    isAltScreen: Boolean,
+    isNano: Boolean,
+    onSendArrow: (CursorDir) -> Unit,
+    onSendControl: (Char) -> Unit,
+    onSendSequence: (String) -> Unit
+) {
+    NanoQuickActionBar(visible = isNano || isAltScreen, onSendControl = onSendControl, onSendRaw = onSendSequence)
+    HorizontalDivider(color = AgBorder)
+    ExtraKeysBar(onSendArrow = onSendArrow, onSendSequence = onSendSequence)
+}
+
+@Composable
+internal fun TerminalOverlays(
+    terminal: TerminalStore,
+    sftp: SftpStore,
+    tools: ToolsStore,
+    activeSessionId: String,
+    bracketedPaste: Boolean,
+    showSftp: Boolean,
+    quickDrawerTab: Int?,
+    pendingPaste: Pair<String, PasteInspection>?,
+    onDismissSftp: () -> Unit,
+    onRunScript: (String, Boolean) -> Unit,
+    onRunShortcut: (CommandShortcut) -> Unit,
+    onDismissDrawer: () -> Unit,
+    onConfirmPaste: (String) -> Unit,
+    onDismissPaste: () -> Unit
+) {
+    if (showSftp) {
+        val activeTab by remember(terminal, activeSessionId) {
+            terminal.state
+                .map { st -> st.sessions.find { it.sessionId == activeSessionId }?.copy(metrics = null) }
+                .distinctUntilChanged()
+        }.collectAsStateWithLifecycle(
+            initialValue = terminal.session(activeSessionId)?.copy(metrics = null)
+        )
+        activeTab?.let { tab ->
+            SftpSheet(
+                sftp = sftp,
+                sessionId = tab.sessionId,
+                serverName = tab.serverName,
+                homeDir = tab.homeDir,
+                currentDir = tab.currentDir,
+                onDismiss = onDismissSftp
+            )
+        }
+    }
+    quickDrawerTab?.let { startTab ->
+        val toolsState by tools.state.collectAsStateWithLifecycle()
+        LaunchedEffect(tools) { tools.refreshHistory() }
+        TerminalQuickDrawer(
+            initialTab = startTab,
+            shortcuts = toolsState.shortcuts,
+            templates = toolsState.templates,
+            history = toolsState.history,
+            onRunCommand = onRunScript,
+            onDismiss = onDismissDrawer,
+            onRunShortcut = onRunShortcut
+        )
+    }
+    pendingPaste?.let { (raw, insp) ->
+        PasteGuardDialog(
+            rawText = raw,
+            inspection = insp,
+            bracketedPaste = bracketedPaste,
+            onConfirmPaste = onConfirmPaste,
+            onDismiss = onDismissPaste
+        )
+    }
+}
