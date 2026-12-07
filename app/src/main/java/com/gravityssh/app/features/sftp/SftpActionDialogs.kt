@@ -2,11 +2,15 @@ package com.gravityssh.app.features.sftp
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -24,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.gravityssh.app.core.SFTPFileEntry
+import com.gravityssh.app.core.ServerView
+import com.gravityssh.app.shared.components.AgFilterChip
 import com.gravityssh.app.shared.components.AgTextField
 import com.gravityssh.app.shared.theme.AgAccent
 import com.gravityssh.app.shared.theme.AgCyan
@@ -139,6 +145,7 @@ fun SftpEntryActionDialog(
     loadingEdit: Boolean = false,
     onEdit: () -> Unit,
     onDownload: () -> Unit,
+    onPeerTransfer: () -> Unit,
     onRename: () -> Unit,
     onCompress: () -> Unit,
     onExtract: () -> Unit,
@@ -163,6 +170,7 @@ fun SftpEntryActionDialog(
                     )
                     ActionItem("下载", AgText, !loadingEdit, false, onDownload)
                 }
+                ActionItem("跨机传输", AgCyan, !loadingEdit, false, onPeerTransfer)
                 ActionItem("重命名", AgText, !loadingEdit, false, onRename)
                 ActionItem("压缩", AgText, !loadingEdit, false, onCompress)
                 if (isArchive) ActionItem("解压", AgCyan, !loadingEdit, false, onExtract)
@@ -172,6 +180,74 @@ fun SftpEntryActionDialog(
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss, enabled = !loadingEdit) { Text("关闭", color = AgMuted) } }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SftpPeerTransferDialog(
+    entry: SFTPFileEntry,
+    servers: List<ServerView>,
+    onConfirm: (dstServerId: String, dstDir: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedServerId by remember(servers) {
+        mutableStateOf(servers.firstOrNull()?.id.orEmpty())
+    }
+    var dstDir by remember { mutableStateOf("/tmp") }
+
+    val canSubmit = selectedServerId.isNotBlank() && dstDir.trim().startsWith("/")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = AgPanel,
+        title = { Text("跨机传输 · ${entry.name}", color = AgText, style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("目标主机", style = MaterialTheme.typography.labelSmall, color = AgMuted)
+                if (servers.isEmpty()) {
+                    Text("暂无其他主机", style = MaterialTheme.typography.bodySmall, color = AgMuted)
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        servers.forEach { srv ->
+                            AgFilterChip(
+                                selected = selectedServerId == srv.id,
+                                onClick = { selectedServerId = srv.id },
+                                label = srv.name.ifBlank { srv.host },
+                                selectedColor = AgCyan
+                            )
+                        }
+                    }
+                }
+                AgTextField(
+                    value = dstDir,
+                    onValueChange = { dstDir = it },
+                    label = "目标目录",
+                    placeholder = "/tmp",
+                    mono = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(selectedServerId, dstDir.trim()) },
+                enabled = canSubmit,
+                colors = ButtonDefaults.buttonColors(containerColor = AgAccent)
+            ) {
+                Text("传输", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消", color = AgMuted) }
+        }
     )
 }
 
