@@ -6,6 +6,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,7 +16,7 @@ import org.junit.Test
 class DiagnosticsStoreTest {
 
     @Test
-    fun refreshCopyClearAndStatusLine() = runTest {
+    fun refreshCopyClearAndStatusLine() = runTest(UnconfinedTestDispatcher()) {
         val core = FakeCoreBridgeClient()
         core.respond(
             "getDiagnostics",
@@ -28,6 +29,7 @@ class DiagnosticsStoreTest {
         val store = DiagnosticsStore(core, backgroundScope, toaster)
 
         store.refresh()
+        advanceUntilIdle()
         assertFalse(store.state.value.loading)
         assertEquals(7L, store.state.value.summary.totalRecorded)
         assertEquals(2, store.state.value.summary.errorCount)
@@ -37,10 +39,12 @@ class DiagnosticsStoreTest {
         var copied = ""
         val toastWait = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { toaster.events.first() }
         store.copy { copied = it }
+        advanceUntilIdle()
         toastWait.join()
         assertEquals("seq=1 ssh.dial timeout", copied)
 
         store.clear()
+        advanceUntilIdle()
         assertEquals(0L, store.state.value.summary.totalRecorded)
         assertEquals(1, core.callsOf("clearDiagnostics").size)
     }
