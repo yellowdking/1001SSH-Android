@@ -16,9 +16,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle as collectState
 import androidx.lifecycle.repeatOnLifecycle
 import com.gravityssh.app.core.SessionStatus
+import com.gravityssh.app.features.hosts.HostsStore
+import com.gravityssh.app.features.ops.OpsStore
 import com.gravityssh.app.features.settings.SettingsStore
 import com.gravityssh.app.features.sftp.SftpStore
 import com.gravityssh.app.features.tools.ToolsStore
+import com.gravityssh.app.features.tunnels.TunnelsStore
 import com.gravityssh.app.shared.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -53,6 +56,9 @@ fun TerminalWorkspaceScreen(
     terminal: TerminalStore,
     sftp: SftpStore,
     tools: ToolsStore,
+    hosts: HostsStore,
+    tunnels: TunnelsStore,
+    ops: OpsStore,
     settings: SettingsStore,
     onJumpToServers: () -> Unit,
     onOverlayOpenChange: (Boolean) -> Unit
@@ -65,6 +71,12 @@ fun TerminalWorkspaceScreen(
     val completions by remember(terminal) {
         terminal.state.map { it.completions }.distinctUntilChanged()
     }.collectState(initialValue = terminal.state.value.completions)
+    val sessionCount by remember(terminal) {
+        terminal.state.map { it.sessions.size }.distinctUntilChanged()
+    }.collectState(initialValue = terminal.state.value.sessions.size)
+    val broadcastEnabled by remember(terminal) {
+        terminal.state.map { it.broadcastEnabled }.distinctUntilChanged()
+    }.collectState(initialValue = terminal.state.value.broadcastEnabled)
 
     val clip = LocalClipboardManager.current
     val density = LocalDensity.current
@@ -83,6 +95,8 @@ fun TerminalWorkspaceScreen(
     var sr by remember(sid) { mutableStateOf(false) }
     var sq by remember(sid) { mutableStateOf("") }
     var sf by remember(sid) { mutableStateOf(false) }
+    var tn by remember(sid) { mutableStateOf(false) }
+    var op by remember(sid) { mutableStateOf(false) }
     var dt by remember(sid) { mutableStateOf<Int?>(null) }
     var ps by remember(sid) { mutableStateOf<Pair<String, PasteInspection>?>(null) }
     var sel by remember(sid) { mutableStateOf<TextSelection?>(null) }
@@ -235,11 +249,26 @@ fun TerminalWorkspaceScreen(
                 sf = true
                 onOverlayOpenChange(true)
             },
+            onOpenTunnels = {
+                keyboard?.hide()
+                tn = true
+            },
+            onOpenOps = {
+                if (!connected) {
+                    terminal.toast("会话尚未连接")
+                } else {
+                    keyboard?.hide()
+                    op = true
+                }
+            },
             onOpenShortcuts = { dt = 0 },
             onOpenHistory = { dt = 2 },
             onPaste = { requestClipboardPaste(clip.getText()?.text.orEmpty(), cfg.pasteGuardEnabled, bk, onShowToast, deliverPaste) { r, i -> ps = r to i } },
             onToggleSearch = { sr = !sr; if (!sr) sq = "" },
             onReconnect = { terminal.reconnectSession(activeSid) },
+            canBroadcast = sessionCount >= 2,
+            broadcastEnabled = broadcastEnabled,
+            onToggleBroadcast = { terminal.toggleBroadcast() },
             showMoreKeys = mk,
             ctrlActive = cOn,
             altActive = aOn,
@@ -249,7 +278,17 @@ fun TerminalWorkspaceScreen(
             onSendSequence = sendWithModifiers
         )
         if (sr) TerminalSearchStrip(sq) { sq = it }
-        MonitorBarObserver(terminal, activeSid, cfg.monitorBarEnabled)
+        MonitorBarObserver(
+            terminal = terminal,
+            sessionId = activeSid,
+            enabled = cfg.monitorBarEnabled,
+            onClick = {
+                if (connected) {
+                    keyboard?.hide()
+                    op = true
+                }
+            }
+        )
         HorizontalDivider(color = AgBorder)
         TerminalCanvas(
             controller = ctrl,
@@ -293,15 +332,22 @@ fun TerminalWorkspaceScreen(
         terminal = terminal,
         sftp = sftp,
         tools = tools,
+        hosts = hosts,
+        tunnels = tunnels,
+        ops = ops,
         activeSessionId = activeSid,
         bracketedPaste = bk,
         showSftp = sf,
+        showTunnels = tn,
+        showOps = op,
         quickDrawerTab = dt,
         pendingPaste = ps,
         onDismissSftp = {
             sf = false
             onOverlayOpenChange(false)
         },
+        onDismissTunnels = { tn = false },
+        onDismissOps = { op = false },
         onRunScript = { cmd, ex -> terminal.runScript(activeSid, cmd, ex); dt = null },
         onRunShortcut = { sc ->
             tools.runShortcut(activeSid, sc.id, sc.autoExecute)
@@ -335,7 +381,8 @@ private fun SessionTabsStripObserver(
 private fun MonitorBarObserver(
     terminal: TerminalStore,
     sessionId: String,
-    enabled: Boolean
+    enabled: Boolean,
+    onClick: (() -> Unit)? = null
 ) {
     if (!enabled) return
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -352,5 +399,5 @@ private fun MonitorBarObserver(
             st.sessions.find { it.sessionId == sessionId }?.metrics
         }.distinctUntilChanged()
     }.collectState(initialValue = terminal.session(sessionId)?.metrics)
-    metrics?.let { MonitorBar(it) }
+    metrics?.let { MonitorBar(metrics = it, onClick = onClick) }
 }
