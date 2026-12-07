@@ -51,7 +51,7 @@ class AppGraph(private val app: GravitySshApp) : ViewModel() {
     private val migrator = LegacyGsvaMigrator(app.filesDir, LegacyGsvaCodec(masterKeyProvider), localPrefs)
     private val initConfigProvider = AndroidCoreInitConfigProvider(app, deviceKeyStore)
 
-    val lock = LockStore(core, scope, toaster, localPrefs, migrator, initConfigProvider)
+    val lock = LockStore(core, scope, toaster, localPrefs, migrator, initConfigProvider, masterKeyProvider)
     val settings = SettingsStore(core, scope, toaster, localPrefs)
     val hosts = HostsStore(core, scope, toaster)
     val keys = KeysStore(core, scope, toaster)
@@ -69,7 +69,9 @@ class AppGraph(private val app: GravitySshApp) : ViewModel() {
         toaster = toaster,
         appSettings = settings.appSettings,
         localSettings = settings.localSettings,
-        keepAlive = { count -> SshKeepAliveService.update(app, count) }
+        keepAlive = { sessionCount ->
+            SshKeepAliveService.update(app, sessionCount, tunnels.runningCount.value)
+        }
     )
 
     val sftp = SftpStore(
@@ -106,7 +108,20 @@ class AppGraph(private val app: GravitySshApp) : ViewModel() {
     private var appStarted = false
 
     init {
-        app.terminalDisconnectAll = { terminal.disconnectAll() }
+        app.terminalDisconnectAll = {
+            terminal.disconnectAll()
+            tunnels.stopAll()
+        }
+        keys.onMutated = {
+            hosts.refresh()
+            hosts.loadSshCache()
+            settings.loadSshCache()
+        }
+        hosts.onMutated = {
+            tunnels.refresh()
+            keys.refresh()
+            snapshots.refresh()
+        }
         sync.onDataImported = {
             hosts.refresh()
             keys.refresh()
@@ -140,10 +155,13 @@ class AppGraph(private val app: GravitySshApp) : ViewModel() {
                 }
         }
 
-        // If the last SSH session ends while the app is in the background, suspend the core then.
+        // Keep SshKeepAliveService running and Go core unsuspended while any SSH session or tunnel is active.
         scope.launch {
-            activeSessionCount.collect { count ->
-                if (!appStarted && count == 0) {
+            combine(activeSessionCount, tunnels.runningCount) { sessions, runningTunnels ->
+                sessions to runningTunnels
+            }.distinctUntilChanged().collect { (sessions, runningTunnels) ->
+                SshKeepAliveService.update(app, sessions, runningTunnels)
+                if (!appStarted && sessions == 0 && runningTunnels == 0) {
                     core.setSuspended(true)
                 }
             }
@@ -162,7 +180,7 @@ class AppGraph(private val app: GravitySshApp) : ViewModel() {
         appStarted = false
         sync.onAppBackground()
         // Keep SSH TCP keepalives running while the foreground service holds live sessions.
-        if (activeSessionCount.value == 0) {
+        if (activeSessionCount.value == 0 && tunnels.runningCount.value == 0) {
             core.setSuspended(true)
         }
     }
