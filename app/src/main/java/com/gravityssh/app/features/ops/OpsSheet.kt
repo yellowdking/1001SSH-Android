@@ -58,6 +58,7 @@ import com.gravityssh.app.core.DockerContainerItem
 import com.gravityssh.app.core.ListeningPortItem
 import com.gravityssh.app.core.OpsSnapshot
 import com.gravityssh.app.core.ProcessItem
+import com.gravityssh.app.core.SetipServerConfig
 import com.gravityssh.app.shared.components.AgBadge
 import com.gravityssh.app.shared.components.AgConfirmDialog
 import com.gravityssh.app.shared.components.AgEmptyState
@@ -82,19 +83,29 @@ import java.util.Locale
 fun OpsSheet(
     ops: OpsStore,
     sessionId: String,
+    serverId: String = "",
     serverName: String,
     onDismiss: () -> Unit
 ) {
     val state by ops.state.collectAsStateWithLifecycle()
     val snap = state.snapshots[sessionId]
     val loading = sessionId in state.loadingSessions
+    val setipLoading = sessionId in state.setipLoadingSessions
+    val proxyPullBusy = sessionId in state.proxyPullBusySessions
+    val proxyPullStatus = state.proxyPullStatusBySession[sessionId]
     val clipboard = LocalClipboardManager.current
     var tabIndex by remember(sessionId) { mutableIntStateOf(0) }
     var searchQuery by remember(sessionId) { mutableStateOf("") }
+    var pullImageInput by remember(sessionId) { mutableStateOf("") }
     var confirmKillProcess by remember(sessionId) { mutableStateOf<Pair<ProcessItem, Boolean>?>(null) }
 
     LaunchedEffect(ops, sessionId) {
         ops.inspect(sessionId)
+    }
+    LaunchedEffect(ops, sessionId, serverId, tabIndex) {
+        if (tabIndex == 3 && sessionId !in state.setipInspectBySession && !setipLoading) {
+            ops.loadSetipState(sessionId, serverId)
+        }
     }
 
     val q = remember(searchQuery) { searchQuery.trim().lowercase() }
@@ -126,14 +137,15 @@ fun OpsSheet(
     val tabTitles = listOf(
         if (snap != null) "端口(${filteredSnap.ports.size})" else "端口",
         if (snap != null) "进程(${filteredSnap.processes.size})" else "进程",
-        if (snap != null) "容器(${filteredSnap.containers.size})" else "容器"
+        if (snap != null) "容器(${filteredSnap.containers.size})" else "容器",
+        "区域限制"
     )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = AgPanel
     ) {
-        Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.76f)) {
+        Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.82f)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -150,10 +162,16 @@ fun OpsSheet(
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
-                    onClick = { ops.inspect(sessionId) },
-                    enabled = !loading
+                    onClick = {
+                        if (tabIndex == 3) {
+                            ops.loadSetipState(sessionId, serverId)
+                        } else {
+                            ops.inspect(sessionId)
+                        }
+                    },
+                    enabled = if (tabIndex == 3) !setipLoading && !state.setipBusy else !loading
                 ) {
-                    if (loading) {
+                    if ((tabIndex == 3 && setipLoading) || (tabIndex != 3 && loading)) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = AgAccent)
                     } else {
                         Icon(Icons.Rounded.Refresh, "刷新", tint = AgMuted)
@@ -170,6 +188,7 @@ fun OpsSheet(
                             Text(
                                 text = title,
                                 color = if (tabIndex == idx) AgText else AgMuted,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -178,15 +197,28 @@ fun OpsSheet(
                 }
             }
 
-            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                AgTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    label = "搜索"
-                )
+            if (tabIndex != 3) {
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    AgTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = "搜索"
+                    )
+                }
             }
 
-            if (loading && snap == null) {
+            if (tabIndex == 3) {
+                OpsSetipTab(
+                    ops = ops,
+                    sessionId = sessionId,
+                    serverId = serverId,
+                    cacheStatus = state.setipCacheStatus,
+                    inspectResult = state.setipInspectBySession[sessionId],
+                    draft = state.setipDraftBySession[sessionId] ?: SetipServerConfig(serverId = serverId),
+                    loading = setipLoading,
+                    busy = state.setipBusy
+                )
+            } else if (loading && snap == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = AgAccent)
                 }
@@ -195,6 +227,17 @@ fun OpsSheet(
                     tabIndex = tabIndex,
                     snapshot = filteredSnap,
                     actionBusy = state.actionBusy,
+                    proxyPullBusy = proxyPullBusy,
+                    proxyPullStatus = proxyPullStatus,
+                    pullImageInput = pullImageInput,
+                    onPullImageInputChange = { pullImageInput = it },
+                    onProxyPullImage = { img ->
+                        ops.proxyPullImage(sessionId, img) { ok ->
+                            if (ok && img.trim() == pullImageInput.trim()) {
+                                pullImageInput = ""
+                            }
+                        }
+                    },
                     onKillProcess = { proc, force -> confirmKillProcess = proc to force },
                     onDockerAction = { id, act -> ops.dockerAction(sessionId, id, act) },
                     onDockerLogs = { item ->
@@ -279,6 +322,11 @@ private fun OpsTabBody(
     tabIndex: Int,
     snapshot: OpsSnapshot,
     actionBusy: Boolean,
+    proxyPullBusy: Boolean,
+    proxyPullStatus: String?,
+    pullImageInput: String,
+    onPullImageInputChange: (String) -> Unit,
+    onProxyPullImage: (String) -> Unit,
     onKillProcess: (ProcessItem, Boolean) -> Unit,
     onDockerAction: (containerId: String, action: String) -> Unit,
     onDockerLogs: (DockerContainerItem) -> Unit
@@ -322,25 +370,64 @@ private fun OpsTabBody(
             }
         }
         else -> {
-            if (snapshot.containers.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    AgEmptyState(
-                        icon = AgIcons.Dns,
-                        title = if (snapshot.dockerAvailable) "暂无容器" else "未检测到容器"
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AgTextField(
+                        value = pullImageInput,
+                        onValueChange = onPullImageInputChange,
+                        label = "镜像名称",
+                        placeholder = "nginx:alpine",
+                        mono = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = { onProxyPullImage(pullImageInput) },
+                        enabled = !proxyPullBusy && pullImageInput.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = AgAccent)
+                    ) {
+                        if (proxyPullBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text("代理拉取", color = Color.White, fontSize = 12.sp)
+                    }
+                }
+                if (!proxyPullStatus.isNullOrBlank()) {
+                    Text(
+                        text = proxyPullStatus,
+                        color = AgCyan,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
                     )
                 }
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(snapshot.containers, key = { it.id }) { item ->
-                        ContainerRow(
-                            item = item,
-                            busy = actionBusy,
-                            onAction = { act -> onDockerAction(item.id, act) },
-                            onLogs = { onDockerLogs(item) }
+
+                if (snapshot.containers.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        AgEmptyState(
+                            icon = AgIcons.Dns,
+                            title = if (snapshot.dockerAvailable) "暂无容器" else "未检测到容器"
                         )
+                    }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(snapshot.containers, key = { it.id }) { item ->
+                            ContainerRow(
+                                item = item,
+                                busy = actionBusy || proxyPullBusy,
+                                onAction = { act -> onDockerAction(item.id, act) },
+                                onProxyUpdate = { onProxyPullImage(item.image) },
+                                onLogs = { onDockerLogs(item) }
+                            )
+                        }
                     }
                 }
             }
@@ -455,6 +542,7 @@ private fun ContainerRow(
     item: DockerContainerItem,
     busy: Boolean,
     onAction: (String) -> Unit,
+    onProxyUpdate: () -> Unit,
     onLogs: () -> Unit
 ) {
     val running = item.state.equals("running", ignoreCase = true) ||
@@ -512,6 +600,11 @@ private fun ContainerRow(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 TextButton(onClick = onLogs) { Text("日志", color = AgCyan, fontSize = 12.sp) }
+                if (item.image.isNotBlank()) {
+                    TextButton(onClick = onProxyUpdate, enabled = !busy) {
+                        Text("代理更新", color = AgCyan, fontSize = 12.sp)
+                    }
+                }
                 if (running) {
                     TextButton(onClick = { onAction("restart") }, enabled = !busy) {
                         Text("重启", color = AgAccent, fontSize = 12.sp)
