@@ -242,17 +242,7 @@ fun TerminalCanvas(
                 selectionHandlePath = selectionHandlePath
             )
         }
-        if (scrollOffset == 0 && selection == null && autocomplete.visible && autocomplete.suggestions.isNotEmpty()) {
-            FloatingAutocompleteHost(
-                controller = controller,
-                frameVersionState = frameVersionState,
-                autocomplete = autocomplete,
-                cellW = cellW,
-                cellH = cellH,
-                canvasSize = canvasSize,
-                density = d
-            )
-        }
+        // Smart Autocomplete & inline Compose / setip bar occupy TerminalBottomAccessory directly above ExtraKeysBar.
         selection?.let { sel ->
             SelectionActionToolbar(
                 sel, cellW, cellH, canvasSize, d,
