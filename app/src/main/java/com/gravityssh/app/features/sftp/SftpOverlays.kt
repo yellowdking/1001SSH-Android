@@ -8,6 +8,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.gravityssh.app.core.RemoteFileContent
 import com.gravityssh.app.core.SFTPFileEntry
+import com.gravityssh.app.core.ServerView
 import kotlinx.coroutines.launch
 
 @Composable
@@ -15,14 +16,18 @@ internal fun SftpOverlays(
     sftp: SftpStore,
     sessionId: String,
     currentPath: String,
+    peerTargets: List<ServerView>,
     showMkdir: Boolean,
     selectedEntry: SFTPFileEntry?,
+    peerTransferEntry: SFTPFileEntry?,
     renamingEntry: SFTPFileEntry?,
     deletingEntry: SFTPFileEntry?,
     deletingBusy: Boolean,
     editingFile: RemoteFileContent?,
     onDismissMkdir: () -> Unit,
     onDismissSelected: () -> Unit,
+    onStartPeerTransfer: (SFTPFileEntry) -> Unit,
+    onDismissPeerTransfer: () -> Unit,
     onStartRename: (SFTPFileEntry) -> Unit,
     onDismissRename: () -> Unit,
     onStartDelete: (SFTPFileEntry) -> Unit,
@@ -67,6 +72,7 @@ internal fun SftpOverlays(
                 }
             },
             onDownload = { onStartDownload(entry) },
+            onPeerTransfer = { onStartPeerTransfer(entry) },
             onRename = { onStartRename(entry) },
             onCompress = {
                 onDismissSelected()
@@ -82,6 +88,18 @@ internal fun SftpOverlays(
             },
             onDelete = { onStartDelete(entry) },
             onDismiss = onDismissSelected
+        )
+    }
+
+    peerTransferEntry?.let { entry ->
+        SftpPeerTransferDialog(
+            entry = entry,
+            servers = peerTargets,
+            onConfirm = { dstServerId, dstDir ->
+                onDismissPeerTransfer()
+                sftp.transferToServer(sessionId, listOf(entry.path), dstServerId, dstDir)
+            },
+            onDismiss = onDismissPeerTransfer
         )
     }
 
