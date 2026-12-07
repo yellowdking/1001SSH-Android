@@ -262,7 +262,30 @@ data class AppSettings(
     val autoSwitchEnglishIme: Boolean = false,
     val checkUpdatesOnStartup: Boolean = true,
     val syncRelayUrl: String = "",
-    val scrollbackLines: Int = 5000
+    val scrollbackLines: Int = 5000,
+    val autoLockMinutes: Int = 0,
+    val appProxyEnabled: Boolean = false,
+    val appProxyType: String = "http",
+    val appProxyHost: String = "",
+    val appProxyPort: Int = 0,
+    val appProxyUsername: String = "",
+    val appProxyPassword: String = ""
+)
+
+@Serializable
+data class ProxyConfig(
+    val type: String = ProxyType.HTTP,
+    val host: String = "",
+    val port: Int = 0,
+    val username: String = "",
+    val password: String = ""
+)
+
+@Serializable
+data class ProxyTestResult(
+    val ok: Boolean = false,
+    val latencyMs: Long = 0,
+    val message: String = ""
 )
 
 @Serializable
@@ -681,6 +704,137 @@ data class VaultSnapshotInfo(
     val tunnelCount: Int = 0
 )
 
+// ---- v2.3.0: Setip Regional Access Control & Compose Update Watcher ----
+
+object SetipRunMode {
+    const val LOCAL = "local"
+    const val SERVER = "server"
+}
+
+@Serializable
+data class SetipProvinceInfo(
+    val index: Int = 0,
+    val code: String = "",
+    val name: String = "",
+    val short: String = ""
+)
+
+@Serializable
+data class SetipComboPreset(
+    val id: String = "",
+    val name: String = "",
+    val regions: List<String> = emptyList(),
+    val comboKey: String = "",
+    val updatedAt: String = ""
+)
+
+@Serializable
+data class SetipRuleSpec(
+    val ports: String = "",
+    val regions: String = "",
+    val enabled: Boolean = true,
+    val label: String = ""
+)
+
+@Serializable
+data class SetipPortForwardSpec(
+    val listenPort: String = "",
+    val targetHost: String = "",
+    val targetPort: String = "",
+    val proto: String = "tcp",
+    val geoip: String = "",
+    val label: String = "",
+    val enabled: Boolean = true
+)
+
+@Serializable
+data class SetipServerConfig(
+    val serverId: String = "",
+    val mode: String = SetipRunMode.LOCAL,
+    val rules: List<SetipRuleSpec> = emptyList(),
+    val forwards: List<SetipPortForwardSpec> = emptyList(),
+    val whitelistV4: String = "",
+    val whitelistV6: String = "",
+    val enableNpm: Boolean = false,
+    val npmGroups: List<String> = emptyList(),
+    val npmCfRealIp: Boolean = false,
+    val lastPushedListAt: String = "",
+    val lastAppliedAt: String = ""
+)
+
+@Serializable
+data class SetipListCacheStatus(
+    val ready: Boolean = false,
+    val updatedAt: String = "",
+    val fileCount: Int = 0,
+    val comboCount: Int = 0,
+    val totalBytes: Long = 0,
+    val combos: List<SetipComboPreset> = emptyList(),
+    val provinces: List<SetipProvinceInfo> = emptyList()
+)
+
+@Serializable
+data class SetipInspectResult(
+    val serverId: String = "",
+    val installed: Boolean = false,
+    val version: String = "",
+    val mode: String = SetipRunMode.LOCAL,
+    val paused: Boolean = false,
+    val enableCron: Boolean = false,
+    val rules: List<SetipRuleSpec> = emptyList(),
+    val forwards: List<SetipPortForwardSpec> = emptyList(),
+    val whitelistV4: String = "",
+    val whitelistV6: String = "",
+    val enableNpm: Boolean = false,
+    val npmGroups: List<String> = emptyList(),
+    val npmCfRealIp: Boolean = false,
+    val cacheFileCount: Int = 0,
+    val serverListUpdatedAt: String = "",
+    val localListUpdatedAt: String = "",
+    val needsListPush: Boolean = false
+)
+
+@Serializable
+data class SetipSyncPromptEvent(
+    val sessionId: String = "",
+    val serverId: String = "",
+    val serverName: String = "",
+    val serverListAt: String = "",
+    val localListAt: String = "",
+    val needsListRefresh: Boolean = false
+)
+
+@Serializable
+data class ComposeImageUpdateItem(
+    val service: String = "",
+    val image: String = "",
+    val localDigest: String = "",
+    val remoteDigest: String = "",
+    val hasUpdate: Boolean = false
+)
+
+@Serializable
+data class ComposeUpdatePrompt(
+    val sessionId: String = "",
+    val serverId: String = "",
+    val dir: String = "",
+    val composeFile: String = "",
+    val images: List<ComposeImageUpdateItem> = emptyList(),
+    val checkedAt: String = ""
+)
+
+@Serializable
+data class ComposeUpdateProgressEvent(
+    val sessionId: String = "",
+    val dir: String = "",
+    val mode: String = "",
+    val stage: String = "",
+    val percent: Int = 0,
+    val message: String = "",
+    val done: Boolean = false,
+    val error: String = ""
+)
+
 // ---- Event stream ----
 
 /** Raw element of the JSON array returned by WaitEvents (Go engine.CoreEventEnvelope). */
@@ -690,13 +844,17 @@ data class CoreEventEnvelope(
     val sessionId: String = "",
     val path: String = "",
     val cwd: String = "",
+    val dir: String = "",
     val dataB64: String = "",
     val session: SessionInfo? = null,
     val progress: TransferProgress? = null,
     val items: List<SyncInboxItem>? = null,
     val status: SyncFlowStatus? = null,
     val serverId: String? = null,
-    val tunnel: TunnelView? = null
+    val tunnel: TunnelView? = null,
+    val setipPrompt: SetipSyncPromptEvent? = null,
+    val composePrompt: ComposeUpdatePrompt? = null,
+    val composeProgress: ComposeUpdateProgressEvent? = null
 )
 
 // ---- Legacy Android vault import (importLegacyVault RPC) ----
