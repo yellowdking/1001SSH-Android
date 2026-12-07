@@ -3,6 +3,7 @@ package com.gravityssh.app.features.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -10,8 +11,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gravityssh.app.core.ProxyConfig
+import com.gravityssh.app.core.ProxyType
 import com.gravityssh.app.features.diagnostics.DiagnosticsCard
 import com.gravityssh.app.features.diagnostics.DiagnosticsStore
 import com.gravityssh.app.features.hosts.HostsStore
@@ -20,8 +24,11 @@ import com.gravityssh.app.features.snapshots.SnapshotsCard
 import com.gravityssh.app.features.snapshots.SnapshotsStore
 import com.gravityssh.app.shared.components.AgBadge
 import com.gravityssh.app.shared.components.AgCard
+import com.gravityssh.app.shared.components.AgFilterChip
 import com.gravityssh.app.shared.components.AgIcons
+import com.gravityssh.app.shared.components.AgPasswordField
 import com.gravityssh.app.shared.components.AgSwitchRow
+import com.gravityssh.app.shared.components.AgTextField
 import com.gravityssh.app.shared.theme.*
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
@@ -143,12 +150,201 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsAppProxyCard(settings = settings)
             SettingsTouchCursorCard(settings = settings)
             SettingsSecuritySection(settings = settings, lock = lock, hosts = hosts)
             SnapshotsCard(store = snapshots)
             SettingsUpdateCard(settings = settings)
             DiagnosticsCard(store = diagnostics)
             Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsAppProxyCard(settings: SettingsStore) {
+    val appSettings by settings.appSettings.collectAsStateWithLifecycle()
+    val testing by settings.testingProxy.collectAsStateWithLifecycle()
+    val testStatus by settings.proxyTestStatus.collectAsStateWithLifecycle()
+
+    var host by remember(appSettings.appProxyHost) { mutableStateOf(appSettings.appProxyHost) }
+    var portText by remember(appSettings.appProxyPort) {
+        mutableStateOf(if (appSettings.appProxyPort > 0) appSettings.appProxyPort.toString() else "")
+    }
+    var username by remember(appSettings.appProxyUsername) { mutableStateOf(appSettings.appProxyUsername) }
+    var password by remember(appSettings.appProxyPassword) { mutableStateOf(appSettings.appProxyPassword) }
+    val proxyType = if (appSettings.appProxyType.equals(ProxyType.SOCKS5, ignoreCase = true)) {
+        ProxyType.SOCKS5
+    } else {
+        ProxyType.HTTP
+    }
+
+    val parsedPort = portText.trim().toIntOrNull() ?: 0
+    val dirty = host.trim() != appSettings.appProxyHost ||
+        parsedPort != appSettings.appProxyPort ||
+        username.trim() != appSettings.appProxyUsername ||
+        password != appSettings.appProxyPassword
+
+    val commitProxyFields: () -> Unit = {
+        settings.update {
+            it.copy(
+                appProxyType = proxyType,
+                appProxyHost = host.trim(),
+                appProxyPort = parsedPort.coerceIn(0, 65535),
+                appProxyUsername = username.trim(),
+                appProxyPassword = password
+            )
+        }
+    }
+
+    AgCard {
+        Text("全局代理", style = MaterialTheme.typography.titleMedium, color = AgText)
+        Spacer(Modifier.height(6.dp))
+        AgSwitchRow("启用代理", appSettings.appProxyEnabled) { enabled ->
+            settings.clearProxyTestStatus()
+            settings.update {
+                it.copy(
+                    appProxyEnabled = enabled,
+                    appProxyType = proxyType,
+                    appProxyHost = host.trim(),
+                    appProxyPort = parsedPort.coerceIn(0, 65535),
+                    appProxyUsername = username.trim(),
+                    appProxyPassword = password
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AgFilterChip(
+                selected = proxyType == ProxyType.HTTP,
+                onClick = {
+                    settings.clearProxyTestStatus()
+                    settings.update {
+                        it.copy(
+                            appProxyType = ProxyType.HTTP,
+                            appProxyHost = host.trim(),
+                            appProxyPort = parsedPort.coerceIn(0, 65535),
+                            appProxyUsername = username.trim(),
+                            appProxyPassword = password
+                        )
+                    }
+                },
+                label = "HTTP"
+            )
+            AgFilterChip(
+                selected = proxyType == ProxyType.SOCKS5,
+                onClick = {
+                    settings.clearProxyTestStatus()
+                    settings.update {
+                        it.copy(
+                            appProxyType = ProxyType.SOCKS5,
+                            appProxyHost = host.trim(),
+                            appProxyPort = parsedPort.coerceIn(0, 65535),
+                            appProxyUsername = username.trim(),
+                            appProxyPassword = password
+                        )
+                    }
+                },
+                label = "SOCKS5"
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AgTextField(
+                value = host,
+                onValueChange = {
+                    host = it
+                    settings.clearProxyTestStatus()
+                },
+                label = "地址",
+                placeholder = "127.0.0.1",
+                mono = true,
+                modifier = Modifier.weight(2f)
+            )
+            AgTextField(
+                value = portText,
+                onValueChange = {
+                    portText = it.filter { ch -> ch.isDigit() }.take(5)
+                    settings.clearProxyTestStatus()
+                },
+                label = "端口",
+                placeholder = "7890",
+                mono = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AgTextField(
+                value = username,
+                onValueChange = {
+                    username = it
+                    settings.clearProxyTestStatus()
+                },
+                label = "账号",
+                mono = true,
+                modifier = Modifier.weight(1f)
+            )
+            AgPasswordField(
+                value = password,
+                onValueChange = {
+                    password = it
+                    settings.clearProxyTestStatus()
+                },
+                label = "密码",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = {
+                        if (dirty) commitProxyFields()
+                        settings.testAppProxy(
+                            ProxyConfig(
+                                type = proxyType,
+                                host = host.trim(),
+                                port = parsedPort.coerceIn(0, 65535),
+                                username = username.trim(),
+                                password = password
+                            )
+                        )
+                    },
+                    enabled = !testing
+                ) {
+                    if (testing) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = AgCyan)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text("测试连通", color = AgCyan)
+                }
+                if (dirty) {
+                    Button(
+                        onClick = commitProxyFields,
+                        colors = ButtonDefaults.buttonColors(containerColor = AgAccent)
+                    ) {
+                        Text("保存", color = Color.White)
+                    }
+                }
+            }
+            testStatus?.let { st ->
+                val statusLabel = if (st.ok) {
+                    "已连通 ${st.latencyMs}ms"
+                } else {
+                    st.message.ifBlank { "连接失败" }
+                }
+                Text(
+                    text = statusLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (st.ok) AgSuccess else AgDanger
+                )
+            }
         }
     }
 }
