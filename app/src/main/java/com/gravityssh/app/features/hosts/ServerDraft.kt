@@ -52,6 +52,8 @@ data class ServerDraft(
     val keepAliveSeconds: Int = 30,
     val defaultRemotePath: String = "",
     val startupCommand: String = "",
+    val tmuxAutoAttach: Boolean = false,
+    val tmuxSessionName: String = "",
     val notes: String = ""
 )
 
@@ -91,6 +93,8 @@ internal fun ServerView.toDraft(): ServerDraft = ServerDraft(
     keepAliveSeconds = keepAliveSeconds,
     defaultRemotePath = defaultRemotePath,
     startupCommand = startupCommand,
+    tmuxAutoAttach = tmuxAutoAttach,
+    tmuxSessionName = tmuxSessionName,
     notes = notes
 )
 
@@ -131,6 +135,8 @@ internal fun ServerDraft.toSaveRequest(): ServerSaveRequest = ServerSaveRequest(
     keepAliveSeconds = keepAliveSeconds,
     defaultRemotePath = defaultRemotePath,
     startupCommand = startupCommand,
+    tmuxAutoAttach = tmuxAutoAttach,
+    tmuxSessionName = tmuxSessionName,
     notes = notes
 )
 
