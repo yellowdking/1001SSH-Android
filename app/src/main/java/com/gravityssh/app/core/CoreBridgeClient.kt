@@ -26,6 +26,7 @@ sealed interface CoreEvent {
     data class SessionStatus(val session: SessionInfo) : CoreEvent
     data class SessionCwd(val sessionId: String, val path: String) : CoreEvent
     data class SftpProgress(val progress: TransferProgress) : CoreEvent
+    data class SftpPeerDone(val sessionId: String, val path: String) : CoreEvent
     data class SyncInbox(val items: List<SyncInboxItem>) : CoreEvent
     data class SyncFlow(val status: SyncFlowStatus) : CoreEvent
     data class TunnelStatus(val tunnel: TunnelView) : CoreEvent
