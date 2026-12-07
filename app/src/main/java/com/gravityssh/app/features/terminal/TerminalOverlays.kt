@@ -15,6 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gravityssh.app.core.CommandShortcut
+import com.gravityssh.app.core.ComposeUpdateProgressEvent
+import com.gravityssh.app.core.ComposeUpdatePrompt
+import com.gravityssh.app.core.SetipSyncPromptEvent
 import com.gravityssh.app.features.hosts.HostsStore
 import com.gravityssh.app.features.ops.OpsSheet
 import com.gravityssh.app.features.ops.OpsStore
@@ -50,11 +53,38 @@ internal fun TerminalSearchStrip(query: String, onQueryChange: (String) -> Unit)
 internal fun TerminalBottomAccessory(
     isAltScreen: Boolean,
     isNano: Boolean,
+    autocomplete: FloatingAutocompleteState = FloatingAutocompleteState(
+        visible = false,
+        suggestions = emptyList(),
+        onPick = {},
+        onDismiss = {}
+    ),
+    composeProgress: ComposeUpdateProgressEvent? = null,
+    composePrompt: ComposeUpdatePrompt? = null,
+    setipPrompt: SetipSyncPromptEvent? = null,
+    setipUpdating: Boolean = false,
+    onComposeDirectUpdate: () -> Unit = {},
+    onComposeProxyUpdate: () -> Unit = {},
+    onDismissComposePrompt: () -> Unit = {},
+    onSetipPushLists: () -> Unit = {},
+    onDismissSetipPrompt: () -> Unit = {},
     onSendArrow: (CursorDir) -> Unit,
     onSendControl: (Char) -> Unit,
     onSendSequence: (String) -> Unit
 ) {
     NanoQuickActionBar(visible = isNano, onSendControl = onSendControl, onSendRaw = onSendSequence)
+    AutocompleteBar(
+        state = autocomplete,
+        composeProgress = composeProgress,
+        composePrompt = composePrompt,
+        setipPrompt = setipPrompt,
+        setipUpdating = setipUpdating,
+        onComposeDirectUpdate = onComposeDirectUpdate,
+        onComposeProxyUpdate = onComposeProxyUpdate,
+        onDismissComposePrompt = onDismissComposePrompt,
+        onSetipPushLists = onSetipPushLists,
+        onDismissSetipPrompt = onDismissSetipPrompt
+    )
     HorizontalDivider(color = AgBorder)
     ExtraKeysBar(onSendArrow = onSendArrow, onSendSequence = onSendSequence)
 }
@@ -136,6 +166,7 @@ internal fun TerminalOverlays(
         OpsSheet(
             ops = ops,
             sessionId = activeSessionId,
+            serverId = activeTab?.serverId.orEmpty(),
             serverName = activeTab?.serverName.orEmpty(),
             onDismiss = onDismissOps
         )
