@@ -169,13 +169,6 @@ private fun GravityUnlockedContent(
         backStackRoute = backStack?.destination?.route,
         liveDestinationRoute = navController.currentDestination?.route
     )
-    val terminalState by graph.terminal.state.collectAsStateWithLifecycle()
-    val activeSessionId = terminalState.activeSessionId
-    val visibleTerminalSessionId = if (currentRoute == Routes.TERMINAL) activeSessionId else null
-
-    LaunchedEffect(visibleTerminalSessionId) {
-        graph.terminal.setActiveSessionId(visibleTerminalSessionId)
-    }
     DisposableEffect(graph) {
         onDispose {
             graph.terminal.setActiveSessionId(null)
@@ -252,6 +245,8 @@ private fun GravityUnlockedContent(
                         hosts = graph.hosts,
                         keys = graph.keys,
                         batch = graph.batch,
+                        tunnels = graph.tunnels,
+                        tools = graph.tools,
                         onConnectAndOpenTerminal = { server ->
                             graph.terminal.openSessionAsync(server)
                             onSelectTab(Routes.TERMINAL)
@@ -285,6 +280,7 @@ private fun GravityUnlockedContent(
                         tools = graph.tools,
                         hosts = graph.hosts,
                         batch = graph.batch,
+                        terminal = graph.terminal,
                         activeSessionId = graph.activeSessionId,
                         onJumpToTerminal = { onSelectTab(Routes.TERMINAL) },
                         onOpenTunnels = { navController.navigate(Routes.TUNNELS) { launchSingleTop = true } },
