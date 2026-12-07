@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.gravityssh.app.shared.components.AgSwitchRow
 import com.gravityssh.app.shared.components.AgTextField
 import com.gravityssh.app.shared.theme.AgDanger
 
@@ -43,6 +44,25 @@ fun ServerAdvancedTab(
             mono = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f)
+        )
+    }
+    AgSwitchRow(
+        label = "tmux 自动续接",
+        checked = draft.tmuxAutoAttach,
+        onCheckedChange = { onChange(draft.copy(tmuxAutoAttach = it)) }
+    )
+    if (draft.tmuxAutoAttach) {
+        AgTextField(
+            value = draft.tmuxSessionName,
+            onValueChange = { raw ->
+                val sanitized = raw.filter { c ->
+                    (c in 'a'..'z') || (c in 'A'..'Z') || (c in '0'..'9') || c == '_' || c == '-'
+                }.take(32)
+                onChange(draft.copy(tmuxSessionName = sanitized))
+            },
+            label = "会话名",
+            placeholder = "gssh",
+            mono = true
         )
     }
     AgTextField(draft.defaultRemotePath, { onChange(draft.copy(defaultRemotePath = it)) }, "默认路径", placeholder = "/root 或 /var/www", mono = true)
