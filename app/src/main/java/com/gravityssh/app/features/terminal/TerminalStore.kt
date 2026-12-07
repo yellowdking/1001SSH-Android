@@ -34,6 +34,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 /** One terminal tab: core [SessionInfo] plus client-side cwd and metrics. */
 data class TerminalSession(
@@ -266,6 +267,9 @@ class TerminalStore(
     private val idAlias = ConcurrentHashMap<String, String>()
     private val resizeJobs = ConcurrentHashMap<String, Job>()
     private val scriptJobs = ConcurrentHashMap<String, Job>()
+    private val tmuxAutoAttachByServer = ConcurrentHashMap<String, Boolean>()
+    private val lastCompletionQueryBySession = ConcurrentHashMap<String, String>()
+    private val completionReqSeq = AtomicLong(0L)
     private val broadcastMutex = Mutex()
 
     @Volatile
@@ -300,6 +304,7 @@ class TerminalStore(
             is CoreEvent.TerminalData -> onTerminalData(event.sessionId, event.bytes)
             is CoreEvent.SessionStatus -> onSessionStatus(event.session)
             is CoreEvent.SessionCwd -> updateCwd(event.sessionId, event.path)
+            is CoreEvent.AutocompleteDirReady -> onAutocompleteDirReady(event.sessionId)
             is CoreEvent.HistoryUpdated -> Unit
             CoreEvent.VaultLocked -> onVaultLocked()
             else -> Unit
@@ -316,7 +321,10 @@ class TerminalStore(
     private fun onSessionStatus(info: SessionInfo) {
         val sid = info.sessionId
         if (sid.isEmpty() || sid in closedIds || sid in reconnecting) return
-        ensureController(sid)
+        val ctrl = ensureController(sid)
+        if (tmuxAutoAttachByServer[info.serverId] == true) {
+            ctrl.setTmuxAutoAttach(true)
+        }
         mutate { st ->
             val existing = st.sessions.find { it.sessionId == sid }
             if (existing != null) {
@@ -345,13 +353,21 @@ class TerminalStore(
 
     private fun resolveId(sessionId: String): String = idAlias[sessionId] ?: sessionId
 
-    private fun ensureController(sessionId: String, cols: Int = 80, rows: Int = 24): TerminalSessionController =
-        controllers.getOrPut(sessionId) { makeController(sessionId, cols, rows) }
+    private fun ensureController(
+        sessionId: String,
+        cols: Int = 80,
+        rows: Int = 24,
+        tmuxAutoAttach: Boolean = false
+    ): TerminalSessionController =
+        controllers.getOrPut(sessionId) { makeController(sessionId, cols, rows, tmuxAutoAttach) }.also {
+            if (tmuxAutoAttach) it.setTmuxAutoAttach(true)
+        }
 
-    private fun makeController(sessionId: String, cols: Int, rows: Int) = TerminalSessionController(
+    private fun makeController(sessionId: String, cols: Int, rows: Int, tmuxAutoAttach: Boolean = false) = TerminalSessionController(
         sessionId = sessionId,
         initialCols = cols,
         initialRows = rows,
+        initialTmuxAutoAttach = tmuxAutoAttach,
         keywordHighlightEnabled = { appSettings.value.keywordHighlightEnabled },
         onCwdDetected = { path -> onCwdDetected(resolveId(sessionId), path) },
         onSendInput = { text -> sendInput(resolveId(sessionId), text) },
@@ -514,28 +530,87 @@ class TerminalStore(
 
     // ---- Autocomplete & metrics ----
 
-    fun requestCompletions(sessionId: String, input: String) {
+    fun requestCompletions(sessionId: String, input: String, immediate: Boolean = false) {
         completionJob?.cancel()
+        val seq = completionReqSeq.incrementAndGet()
         if (!appSettings.value.autocompleteEnabled || input.isBlank()) {
-            clearCompletions()
+            lastCompletionQueryBySession.remove(sessionId)
+            if (_state.value.completions.isNotEmpty()) mutate { it.copy(completions = emptyList()) }
             return
         }
+        val activeSid = _state.value.activeSession?.sessionId
+        if (activeSid != null && activeSid != sessionId) {
+            return
+        }
+        lastCompletionQueryBySession[sessionId] = input
         val serverId = session(sessionId)?.serverId.orEmpty()
+        val delayMs = if (immediate || input.codePointCount(0, input.length) <= 1 || input.endsWith("/") || input.endsWith(" ")) {
+            0L
+        } else {
+            35L
+        }
         completionJob = scope.launch {
-            delay(70L)
+            if (delayMs > 0L) delay(delayMs)
             val items = runCatchingNonCancel {
                 core.call<List<CompletionItem>>(
                     "suggestCommands",
                     rpc("input" to input, "serverId" to serverId, "sessionId" to sessionId)
                 ).getOrThrow()
             }.getOrNull().orEmpty()
-            if (!isActive) return@launch
-            mutate { it.copy(completions = items.take(5)) }
+            if (!isActive || seq != completionReqSeq.get()) return@launch
+            mutate {
+                if (seq == completionReqSeq.get() && (it.activeSessionId == sessionId || it.activeSession?.sessionId == sessionId)) {
+                    it.copy(completions = items.take(5))
+                } else {
+                    it
+                }
+            }
         }
     }
 
-    fun clearCompletions() {
+    private fun onAutocompleteDirReady(sessionId: String) {
+        val activeSid = _state.value.activeSession?.sessionId ?: return
+        if (activeSid != sessionId) return
+        val ctrl = controllers[sessionId] ?: return
+        if (ctrl.isTuiSuppressed() || ctrl.awaitingSecret.value) return
+        val query = lastCompletionQueryBySession[sessionId]?.takeIf { it.isNotBlank() }
+            ?: ctrl.committedLine.takeIf { it.isNotBlank() }
+            ?: return
+        requestCompletions(sessionId, query, immediate = true)
+    }
+
+    fun applyCompletion(sessionId: String, item: CompletionItem) {
+        val snap = _state.value
+        val targets = snap.broadcastTargetIds
+        if (targets.size >= 2 && sessionId in targets) {
+            targets.forEach { tid ->
+                val peerCtrl = controllers[tid] ?: ensureController(tid)
+                val edit = TerminalInputLine.computeCompletionInsert(peerCtrl.committedLine, item.insertText)
+                val delta = "\u007F".repeat(edit.backspaces) + edit.insertText
+                if (delta.isNotEmpty()) {
+                    peerCtrl.onLocalInput(delta)
+                    enqueueWrite(tid, delta.toByteArray(Charsets.UTF_8))
+                }
+            }
+            return
+        }
+        val ctrl = controllers[sessionId] ?: ensureController(sessionId)
+        val edit = TerminalInputLine.computeCompletionInsert(ctrl.committedLine, item.insertText)
+        val delta = "\u007F".repeat(edit.backspaces) + edit.insertText
+        if (delta.isNotEmpty()) {
+            ctrl.onLocalInput(delta)
+            enqueueWrite(sessionId, delta.toByteArray(Charsets.UTF_8))
+        }
+    }
+
+    fun clearCompletions(sessionId: String? = null) {
         completionJob?.cancel()
+        completionReqSeq.incrementAndGet()
+        if (sessionId != null) {
+            lastCompletionQueryBySession.remove(sessionId)
+        } else {
+            _state.value.activeSession?.sessionId?.let { lastCompletionQueryBySession.remove(it) }
+        }
         if (_state.value.completions.isNotEmpty()) mutate { it.copy(completions = emptyList()) }
     }
 
@@ -556,6 +631,7 @@ class TerminalStore(
         if (sessionId != null && session(sessionId) == null) return
         if (_state.value.activeSessionId == sessionId) return
         completionJob?.cancel()
+        completionReqSeq.incrementAndGet()
         mutate { it.copy(activeSessionId = sessionId, completions = emptyList()) }
     }
 
@@ -567,6 +643,9 @@ class TerminalStore(
     suspend fun openSession(server: ServerView, cols: Int = 80, rows: Int = 24): String? {
         val c = cols.coerceAtLeast(10)
         val r = rows.coerceAtLeast(5)
+        if (server.id.isNotBlank()) {
+            tmuxAutoAttachByServer[server.id] = server.tmuxAutoAttach
+        }
         val placeholderId = PENDING_PREFIX + UUID.randomUUID().toString()
         val startDir = server.defaultRemotePath.ifBlank { "/" }
         val placeholder = TerminalSession(
@@ -611,7 +690,7 @@ class TerminalStore(
         }
         val sid = info.sessionId
         closedIds.remove(sid)
-        val ctrl = ensureController(sid, c, r)
+        val ctrl = ensureController(sid, c, r, server.tmuxAutoAttach)
         if (ctrl.screenSize() != (r to c)) ctrl.resize(c, r)
         val initialDir = (server.defaultRemotePath.ifBlank { info.homeDir }).ifBlank { "/" }
         mutate { st ->
@@ -664,9 +743,11 @@ class TerminalStore(
         reconnecting.remove(sessionId)
         resizeJobs.remove(sessionId)?.cancel()
         scriptJobs.remove(sessionId)?.cancel()
+        lastCompletionQueryBySession.remove(sessionId)
         idAlias.entries.removeAll { it.key == sessionId || it.value == sessionId }
         if (!existed) return false
         completionJob?.cancel()
+        completionReqSeq.incrementAndGet()
         mutate { st ->
             val rest = st.sessions.filterNot { it.sessionId == sessionId }
             st.copy(
@@ -735,7 +816,10 @@ class TerminalStore(
             }
             decoders.remove(sessionId)
         }
-        if (controllers[newSid] == null) ensureController(newSid, cols, rows)
+            if (controllers[newSid] == null) {
+                ensureController(newSid, cols, rows, tmuxAutoAttachByServer[old.serverId] == true)
+            }
+            lastCompletionQueryBySession.remove(sessionId)
         mutate { st ->
             val earlyNewSess = if (newSid != sessionId) st.sessions.find { it.sessionId == newSid } else null
             val mergedInfo = if (earlyNewSess != null && (earlyNewSess.info.status != SessionStatus.CONNECTING || earlyNewSess.info.sftpReady)) {
@@ -768,6 +852,7 @@ class TerminalStore(
         val ids = _state.value.sessions.map { it.sessionId } + controllers.keys
         closedIds.addAll(ids)
         completionJob?.cancel()
+        completionReqSeq.incrementAndGet()
         resizeJobs.values.forEach { it.cancel() }
         resizeJobs.clear()
         scriptJobs.values.forEach { it.cancel() }
@@ -776,6 +861,8 @@ class TerminalStore(
         decoders.clear()
         reconnecting.clear()
         idAlias.clear()
+        tmuxAutoAttachByServer.clear()
+        lastCompletionQueryBySession.clear()
         mutate { TerminalUiState() }
     }
 
