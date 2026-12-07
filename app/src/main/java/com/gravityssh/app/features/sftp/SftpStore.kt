@@ -127,11 +127,15 @@ class SftpStore internal constructor(
     init {
         scope.launch {
             core.events.collect { ev ->
-                if (ev is CoreEvent.SftpProgress) {
-                    val p = ev.progress
-                    if (jobs.containsKey(p.sessionId)) {
-                        _state.update { it.copy(transfers = it.transfers + (p.sessionId to p)) }
+                when (ev) {
+                    is CoreEvent.SftpProgress -> {
+                        val p = ev.progress
+                        if (jobs.containsKey(p.sessionId)) {
+                            _state.update { it.copy(transfers = it.transfers + (p.sessionId to p)) }
+                        }
                     }
+                    is CoreEvent.SftpPeerDone -> bumpTick()
+                    else -> Unit
                 }
             }
         }
@@ -149,10 +153,16 @@ class SftpStore internal constructor(
     override fun onVaultUnlocked() {}
 
     override fun onVaultLocked() {
+        val activeIds = jobs.keys.toList()
         val running = jobs.values.toList()
         running.forEach { it.cancel() }
         pendingDownloads.clear()
         _state.value = SftpUiState(mutatedTick = _state.value.mutatedTick)
+        activeIds.forEach { sid ->
+            scope.launch(NonCancellable) {
+                runCatchingNonCancel { core.callUnit("sftpCancelTransfer", rpc("sessionId" to sid)) }
+            }
+        }
         scope.launch(ioDispatcher) {
             running.forEach { it.join() }
             purgeTempFiles()
@@ -204,7 +214,7 @@ class SftpStore internal constructor(
             core.callUnit(
                 "sftpChmod",
                 rpc("sessionId" to sessionId, "remotePath" to remotePath, "modeOctal" to modeOctal)
-            )
+            ).onSuccess { toaster.show("权限已修改") }
         }
     }
 
@@ -262,6 +272,11 @@ class SftpStore internal constructor(
 
     fun cancelTransfer(sessionId: String) {
         jobs[sessionId]?.cancel()
+        if (sessionId.isNotBlank()) {
+            scope.launch(NonCancellable) {
+                runCatchingNonCancel { core.callUnit("sftpCancelTransfer", rpc("sessionId" to sessionId)) }
+            }
+        }
     }
 
     /** Deletes a partial SAF document (picker result that is no longer used). */
@@ -282,6 +297,7 @@ class SftpStore internal constructor(
         srcPaths: List<String>,
         dstServerId: String,
         dstDir: String,
+        dstSessionId: String = "",
         onDone: (Result<SFTPPeerTransferResult>) -> Unit = {}
     ) {
         val targetDir = dstDir.trim().ifBlank { "/tmp" }
@@ -302,6 +318,7 @@ class SftpStore internal constructor(
             val req = SFTPPeerTransferRequest(
                 srcSessionId = srcSessionId,
                 srcPaths = srcPaths,
+                dstSessionId = dstSessionId.trim(),
                 dstServerId = dstServerId,
                 dstDir = targetDir
             )
@@ -417,9 +434,15 @@ class SftpStore internal constructor(
     }
 
     private fun cancelSession(sessionId: String) {
+        val hadJob = jobs.containsKey(sessionId)
         jobs[sessionId]?.cancel()
         pendingDownloads.remove(sessionId)
         _state.update { it.copy(transfers = it.transfers - sessionId) }
+        if (hadJob && sessionId.isNotBlank()) {
+            scope.launch(NonCancellable) {
+                runCatchingNonCancel { core.callUnit("sftpCancelTransfer", rpc("sessionId" to sessionId)) }
+            }
+        }
     }
 
     private fun bumpTick() {
