@@ -118,6 +118,8 @@ fun SettingsScreen(
                 Text("终端", style = MaterialTheme.typography.titleMedium, color = AgText)
                 Spacer(Modifier.height(6.dp))
                 AgSwitchRow("自动补全", appSettings.autocompleteEnabled) { v -> settings.update { it.copy(autocompleteEnabled = v) } }
+                AgSwitchRow("历史命令补全", appSettings.autocompleteFromHistory) { v -> settings.update { it.copy(autocompleteFromHistory = v) } }
+                AgSwitchRow("SFTP 跟随终端目录", appSettings.sftpFollowTerminal) { v -> settings.update { it.copy(sftpFollowTerminal = v) } }
                 AgSwitchRow("主机监控", appSettings.monitorBarEnabled) { v -> settings.update { it.copy(monitorBarEnabled = v) } }
                 AgSwitchRow("粘贴拦截", appSettings.pasteGuardEnabled) { v -> settings.update { it.copy(pasteGuardEnabled = v) } }
                 AgSwitchRow("关键字高亮", appSettings.keywordHighlightEnabled) { v -> settings.update { it.copy(keywordHighlightEnabled = v) } }
