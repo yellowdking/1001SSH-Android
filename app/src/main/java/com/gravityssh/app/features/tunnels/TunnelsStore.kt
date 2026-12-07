@@ -13,8 +13,12 @@ import com.gravityssh.app.core.rpc
 import com.gravityssh.app.shared.Toaster
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
@@ -32,6 +36,11 @@ class TunnelsStore(
 ) : VaultAware {
     private val _state = MutableStateFlow(TunnelsUiState())
     val state: StateFlow<TunnelsUiState> = _state.asStateFlow()
+
+    val runningCount: StateFlow<Int> = _state
+        .map { st -> st.tunnels.count { it.status == TunnelStatusValue.RUNNING } }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, 0)
 
     private val epoch = AtomicInteger(0)
 
@@ -155,6 +164,32 @@ class TunnelsStore(
             startTunnel(tunnel.id)
         }
     }
+
+    fun stopAll() {
+        val ticket = epoch.get()
+        val runningIds = _state.value.tunnels
+            .filter { it.status == TunnelStatusValue.RUNNING }
+            .map { it.id }
+            .filter { it.isNotBlank() }
+        if (runningIds.isEmpty()) return
+        _state.update { st ->
+            st.copy(
+                tunnels = st.tunnels.map { t ->
+                    if (t.id in runningIds) t.copy(status = TunnelStatusValue.STOPPED, activeConns = 0) else t
+                },
+                busyIds = st.busyIds - runningIds.toSet()
+            )
+        }
+        scope.launch {
+            runningIds.forEach { id ->
+                if (ticket == epoch.get()) {
+                    core.callUnit("stopTunnel", rpc("id" to id))
+                }
+            }
+        }
+    }
+
+    fun showToast(message: String) = toaster.show(message)
 
     private fun upsertTunnel(view: TunnelView) {
         if (view.id.isBlank()) return
