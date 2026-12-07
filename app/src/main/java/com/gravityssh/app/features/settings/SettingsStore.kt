@@ -23,6 +23,8 @@ data class SettingsNavSummary(
     val shortcutCount: Int = 0,
     val templateCount: Int = 0,
     val historyCount: Int = 0,
+    val tunnelCount: Int = 0,
+    val runningTunnelCount: Int = 0,
     val relayMode: String = "",
     val inboxCount: Int = 0
 )
@@ -61,6 +63,12 @@ class SettingsStore(
     override fun onVaultLocked() {
         _appSettings.value = AppSettings()
         _updateResult.value = null
+    }
+
+    fun refresh() {
+        scope.launch {
+            core.call<AppSettings>("getSettings").onSuccess { _appSettings.value = it }
+        }
     }
 
     /** Applies [transform] to the current core settings and persists via `saveSettings`. */
