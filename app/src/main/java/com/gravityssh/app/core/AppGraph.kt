@@ -179,7 +179,7 @@ class AppGraph(private val app: GravitySshApp) : ViewModel() {
     fun onAppStop() {
         appStarted = false
         sync.onAppBackground()
-        // Keep SSH TCP keepalives running while the foreground service holds live sessions.
+        // Keep SSH TCP keepalives & port-forwarding tunnels running while active.
         if (activeSessionCount.value == 0 && tunnels.runningCount.value == 0) {
             core.setSuspended(true)
         }
