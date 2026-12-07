@@ -42,6 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +56,7 @@ import com.gravityssh.app.core.TunnelView
 import com.gravityssh.app.shared.components.AgBadge
 import com.gravityssh.app.shared.components.AgConfirmDialog
 import com.gravityssh.app.shared.components.AgEmptyState
+import com.gravityssh.app.shared.components.AgFilterChip
 import com.gravityssh.app.shared.components.AgIcons
 import com.gravityssh.app.shared.theme.AgAccent
 import com.gravityssh.app.shared.theme.AgBorder
@@ -73,10 +76,16 @@ internal fun formatTunnelStatusLabel(status: String): String = when (status) {
 }
 
 internal fun formatTunnelRouteLine(tunnel: TunnelView): String {
-    val listen = tunnel.listenAddr.ifBlank { "${tunnel.bindHost}:${tunnel.listenPort}" }
+    val listen = resolveTunnelListenAddr(tunnel)
     if (tunnel.mode == TunnelMode.DYNAMIC) return listen
     val target = tunnel.targetAddr.ifBlank { "${tunnel.targetHost}:${tunnel.targetPort}" }
     return "$listen → $target"
+}
+
+internal fun resolveTunnelListenAddr(tunnel: TunnelView): String {
+    if (tunnel.listenAddr.isNotBlank()) return tunnel.listenAddr
+    val portLabel = if (tunnel.listenPort == 0) "随机" else tunnel.listenPort.toString()
+    return "${tunnel.bindHost.ifBlank { "127.0.0.1" }}:$portLabel"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,8 +97,18 @@ fun TunnelsSheet(
     onDismiss: () -> Unit
 ) {
     val state by tunnels.state.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
+    var filterCurrentHost by remember(defaultServerId) { mutableStateOf(defaultServerId.isNotBlank()) }
     var editingRule by remember { mutableStateOf<TunnelRule?>(null) }
     var deletingTunnel by remember { mutableStateOf<TunnelView?>(null) }
+
+    val displayedTunnels = remember(state.tunnels, filterCurrentHost, defaultServerId) {
+        if (filterCurrentHost && defaultServerId.isNotBlank()) {
+            state.tunnels.filter { it.serverId == defaultServerId }
+        } else {
+            state.tunnels
+        }
+    }
 
     LaunchedEffect(tunnels) { tunnels.refresh() }
 
@@ -121,13 +140,38 @@ fun TunnelsSheet(
                     }
                 }
             }
+            if (defaultServerId.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AgFilterChip(
+                        selected = filterCurrentHost,
+                        onClick = { filterCurrentHost = true },
+                        label = "当前主机",
+                        selectedColor = AgCyan
+                    )
+                    AgFilterChip(
+                        selected = !filterCurrentHost,
+                        onClick = { filterCurrentHost = false },
+                        label = "全部",
+                        selectedColor = AgAccent
+                    )
+                }
+            }
             HorizontalDivider(color = AgBorder)
             TunnelsListBody(
-                tunnels = state.tunnels,
+                tunnels = displayedTunnels,
                 loading = state.loading,
                 busyIds = state.busyIds,
                 onCreateNew = { editingRule = TunnelRule(serverId = defaultServerId) },
                 onToggle = { t -> tunnels.toggleTunnel(t) },
+                onCopyAddr = { addr ->
+                    clipboard.setText(AnnotatedString(addr))
+                    tunnels.showToast("已复制 $addr")
+                },
                 onEdit = { t -> editingRule = t.toRule() },
                 onDelete = { t -> deletingTunnel = t }
             )
@@ -170,6 +214,7 @@ internal fun TunnelsListBody(
     busyIds: Set<String>,
     onCreateNew: () -> Unit,
     onToggle: (TunnelView) -> Unit,
+    onCopyAddr: (String) -> Unit = {},
     onEdit: (TunnelView) -> Unit,
     onDelete: (TunnelView) -> Unit
 ) {
@@ -200,6 +245,12 @@ internal fun TunnelsListBody(
                         tunnel = item,
                         busy = item.id in busyIds,
                         onToggle = { onToggle(item) },
+                        onCopyAddr = {
+                            val addr = item.listenAddr.ifBlank {
+                                if (item.listenPort > 0) "${item.bindHost.ifBlank { "127.0.0.1" }}:${item.listenPort}" else ""
+                            }
+                            if (addr.isNotBlank()) onCopyAddr(addr)
+                        },
                         onEdit = { onEdit(item) },
                         onDelete = { onDelete(item) }
                     )
@@ -215,6 +266,7 @@ internal fun TunnelCardItem(
     tunnel: TunnelView,
     busy: Boolean,
     onToggle: () -> Unit,
+    onCopyAddr: () -> Unit = {},
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -289,6 +341,12 @@ internal fun TunnelCardItem(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val canCopyAddr = tunnel.listenAddr.isNotBlank() || tunnel.listenPort > 0
+                    if (canCopyAddr) {
+                        IconButton(onClick = onCopyAddr, modifier = Modifier.size(32.dp)) {
+                            Icon(AgIcons.ContentCopy, "复制地址", tint = AgCyan, modifier = Modifier.size(16.dp))
+                        }
+                    }
                     IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Rounded.Edit, "编辑", tint = AgMuted, modifier = Modifier.size(17.dp))
                     }
