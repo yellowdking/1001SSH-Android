@@ -133,14 +133,17 @@ class HostsStoreTest {
     @Test
     fun deleteKnownHostAndClearAll() = runTest(UnconfinedTestDispatcher()) {
         core.respond("deleteKnownHostKey")
-        core.respond("clearAllSSHCache", """{"removed":2,"removedKnownHosts":1}""")
+        core.respond("clearAllSSHCache", """{"removed":2,"removedKnownHosts":2}""")
         core.respond("getSSHCacheInfo", "{}")
         val toasts = collectToasts()
         val store = newStore()
+        var mutatedCount = 0
+        store.onMutated = { mutatedCount++ }
         store.deleteKnownHostKey("h:22")
         assertEquals("h:22", core.callsOf("deleteKnownHostKey").single().payload["hostPort"]!!.jsonPrimitive.content)
         store.clearAllKnownHosts()
-        assertEquals(listOf("已清除 h:22", "已清除 3 条主机指纹"), toasts)
+        assertEquals(listOf("已清除 h:22", "已清除 2 条主机指纹"), toasts)
+        assertEquals(0, mutatedCount)
     }
 
     @Test
@@ -195,18 +198,43 @@ class HostsStoreTest {
     }
 
     @Test
-    fun tmuxFieldsRoundTripThroughDraftAndSaveRequest() {
+    fun tmuxFieldsRoundTripThroughDraftEditorAndSaveRequest() {
         val view = ServerView(
             id = "srv-tmux",
             host = "10.0.0.5",
-            tmuxAutoAttach = true,
-            tmuxSessionName = "prod_ops"
+            tmuxAutoAttach = false,
+            tmuxSessionName = ""
         )
-        val draft = view.toDraft()
-        assertTrue(draft.tmuxAutoAttach)
-        assertEquals("prod_ops", draft.tmuxSessionName)
-        val saveReq = draft.toSaveRequest()
+        var tmuxAutoAttach = view.toDraft().tmuxAutoAttach
+        var tmuxSessionName = view.toDraft().tmuxSessionName
+        assertFalse(tmuxAutoAttach)
+        assertEquals("", tmuxSessionName)
+
+        // Simulate ServerEditorSheet rememberSaveable state + updateDraft()
+        val updateDraft: (ServerDraft) -> Unit = { next ->
+            tmuxAutoAttach = next.tmuxAutoAttach
+            tmuxSessionName = next.tmuxSessionName
+        }
+        val currentDraft = {
+            view.toDraft().copy(
+                tmuxAutoAttach = tmuxAutoAttach,
+                tmuxSessionName = tmuxSessionName
+            )
+        }
+        updateDraft(currentDraft().copy(tmuxAutoAttach = true))
+        updateDraft(currentDraft().copy(tmuxSessionName = "prod_ops"))
+
+        val saveReq = currentDraft().toSaveRequest()
         assertTrue(saveReq.tmuxAutoAttach)
         assertEquals("prod_ops", saveReq.tmuxSessionName)
+
+        val editorSrc = sequenceOf(
+            java.io.File("src/main/java/com/gravityssh/app/features/hosts/ServerEditorSheet.kt"),
+            java.io.File("app/src/main/java/com/gravityssh/app/features/hosts/ServerEditorSheet.kt")
+        ).first { it.isFile }.readText()
+        assertTrue(editorSrc.contains("var tmuxAutoAttach by rememberSaveable(draftKey)"))
+        assertTrue(editorSrc.contains("var tmuxSessionName by rememberSaveable(draftKey)"))
+        assertTrue(editorSrc.contains("tmuxAutoAttach = next.tmuxAutoAttach"))
+        assertTrue(editorSrc.contains("tmuxSessionName = next.tmuxSessionName"))
     }
 }
