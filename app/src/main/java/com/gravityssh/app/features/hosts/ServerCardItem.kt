@@ -38,6 +38,7 @@ import com.gravityssh.app.core.ProxyType
 import com.gravityssh.app.core.ServerLatencyResult
 import com.gravityssh.app.core.ServerView
 import com.gravityssh.app.shared.components.AgBadge
+import com.gravityssh.app.shared.components.AgIcons
 import com.gravityssh.app.shared.theme.AgAccent
 import com.gravityssh.app.shared.theme.AgBorder
 import com.gravityssh.app.shared.theme.AgCyan
@@ -50,9 +51,6 @@ import com.gravityssh.app.shared.theme.AgViolet
 import com.gravityssh.app.shared.theme.AgWarning
 import com.gravityssh.app.shared.theme.MonoFontFamily
 import com.gravityssh.app.shared.theme.parseHexColor
-
-internal fun formatLatencyBadgeText(latency: ServerLatencyResult): String =
-    if (latency.reachable) "${latency.latencyMs}ms" else "超时"
 
 internal fun latencyBadgeColor(latency: ServerLatencyResult): Color = when {
     !latency.reachable -> AgDanger
@@ -68,6 +66,7 @@ fun ServerCardItem(
     onConnect: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onTunnels: (() -> Unit)? = null,
     latency: ServerLatencyResult? = null
 ) {
     val accent = remember(server.color) { parseHexColor(server.color) }
@@ -114,6 +113,11 @@ fun ServerCardItem(
                     if (latency != null) {
                         AgBadge(formatLatencyBadgeText(latency), latencyBadgeColor(latency))
                     }
+                }
+            }
+            if (onTunnels != null) {
+                IconButton(onClick = onTunnels) {
+                    Icon(AgIcons.SwapHoriz, "隧道", tint = AgCyan, modifier = Modifier.size(18.dp))
                 }
             }
             IconButton(onClick = onEdit) {
