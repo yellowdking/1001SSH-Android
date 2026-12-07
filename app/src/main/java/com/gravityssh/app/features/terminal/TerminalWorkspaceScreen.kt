@@ -106,6 +106,8 @@ fun TerminalWorkspaceScreen(
     var sel by remember(sid) { mutableStateOf<TextSelection?>(null) }
     var off by remember(sid) { mutableIntStateOf(0) }
     var dis by remember(sid) { mutableStateOf<String?>(null) }
+    var composingAscii by remember(sid) { mutableStateOf("") }
+    var imeResetNonce by remember(sid) { mutableIntStateOf(0) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -139,12 +141,16 @@ fun TerminalWorkspaceScreen(
     }
     val activeSid = activeTab.sessionId
     LaunchedEffect(activeSid, ctrl) {
-        off = 0; dis = null; sel = null
+        off = 0; dis = null; sel = null; composingAscii = ""
     }
 
-    val ln by ctrl.currentInputLine.collectState()
+    val lineState by ctrl.inputLineState.collectState()
+    val committedLn = lineState.activeQuery
+    val lnDirty = lineState.dirty || lineState.cursor < lineState.codePointLen
+    val secretPrompt by ctrl.awaitingSecret.collectState()
     val bk by ctrl.bracketedPaste.collectState()
     val alt by ctrl.alternateScreen.collectState()
+    val tuiSuppressed by ctrl.tuiSuppressed.collectState()
     val nn by ctrl.nanoDetected.collectState()
     LaunchedEffect(alt) { sel = null }
 
@@ -152,14 +158,24 @@ fun TerminalWorkspaceScreen(
     val tm = remember(local.touchCursorMode) { TouchCursorMode.fromId(local.touchCursorMode) }
     val ts = remember(local.touchCursorSensitivity) { TouchSensitivity.fromId(local.touchCursorSensitivity) }
 
-    LaunchedEffect(activeSid, ln, alt, connected, cfg.autocompleteEnabled) {
-        if (alt || !connected || !cfg.autocompleteEnabled || ln.isBlank()) {
-            terminal.clearCompletions()
+    val effectiveLine = if (lnDirty || secretPrompt) "" else (committedLn + composingAscii)
+
+    LaunchedEffect(
+        activeSid,
+        effectiveLine,
+        tuiSuppressed,
+        secretPrompt,
+        connected,
+        cfg.autocompleteEnabled,
+        cfg.autocompleteFromHistory
+    ) {
+        if (tuiSuppressed || secretPrompt || !connected || !cfg.autocompleteEnabled || effectiveLine.isBlank()) {
+            terminal.clearCompletions(activeSid)
         } else {
-            terminal.requestCompletions(activeSid, ln)
+            terminal.requestCompletions(activeSid, effectiveLine)
         }
     }
-    val sg = if (alt) emptyList() else completions
+    val sg = if (tuiSuppressed || secretPrompt) emptyList() else completions
 
     val send: (String) -> Unit = { t ->
         if (sel != null) sel = null
@@ -203,32 +219,63 @@ fun TerminalWorkspaceScreen(
         off = 0
         send(formatPastePayload(t, bk))
     }
-    val onPickSuggestion = remember(activeSid, ln, terminal) {
+    val onPickSuggestion = remember(activeSid, committedLn, broadcastTargetCount, terminal) {
         { item: com.gravityssh.app.core.CompletionItem ->
-            val e = TerminalInputLine.computeCompletionInsert(ln, item.insertText)
+            imeResetNonce++
+            composingAscii = ""
             dis = if (item.insertText.endsWith("/") || item.insertText.endsWith(" ")) null else item.insertText
             if (sel != null) sel = null
-            terminal.sendInput(activeSid, "\u007F".repeat(e.backspaces) + e.insertText)
+            if (broadcastTargetCount >= 2) {
+                terminal.applyCompletion(activeSid, item)
+            } else {
+                val e = TerminalInputLine.computeCompletionInsert(committedLn, item.insertText)
+                terminal.sendInput(activeSid, "\u007F".repeat(e.backspaces) + e.insertText)
+            }
         }
     }
-    val onDismissSuggestion = remember(ln) { { dis = ln } }
-    val ac = remember(alt, dis, ln, sg, onPickSuggestion, onDismissSuggestion) {
+    val onDismissSuggestion = remember(effectiveLine) { { dis = effectiveLine } }
+    val ac = remember(tuiSuppressed, secretPrompt, dis, effectiveLine, sg, onPickSuggestion, onDismissSuggestion) {
         FloatingAutocompleteState(
-            visible = !alt && dis != ln,
+            visible = !tuiSuppressed && !secretPrompt && effectiveLine.isNotBlank() && dis != effectiveLine,
             suggestions = sg,
             onPick = onPickSuggestion,
             onDismiss = onDismissSuggestion,
-            inputLine = ln
+            inputLine = effectiveLine
         )
     }
 
     val acPopupOpen = ac.visible && ac.suggestions.isNotEmpty() && off == 0 && sel == null
+    val sAcPopupOpen by rememberUpdatedState(acPopupOpen)
+    val sSuggestions by rememberUpdatedState(ac.suggestions)
+    val sOnPickSuggestion by rememberUpdatedState(onPickSuggestion)
+
+    val tryAcceptFirstCompletionOnTab: () -> Boolean = {
+        val top = sSuggestions.firstOrNull()
+        if (sAcPopupOpen && top != null) {
+            cOn = false
+            aOn = false
+            off = 0
+            sOnPickSuggestion(top)
+            true
+        } else {
+            false
+        }
+    }
+
+    val sendWithModifiersAndTab: (String) -> Unit = { raw ->
+        if (raw == "\t" && !cOn && !aOn && tryAcceptFirstCompletionOnTab()) {
+            // Accepted top suggestion instead of sending raw shell Tab.
+        } else {
+            sendWithModifiers(raw)
+        }
+    }
+
     BackHandler(enabled = sel != null || sr || mk || acPopupOpen) {
         when {
             sel != null -> sel = null
             sr -> { sr = false; sq = "" }
             mk -> mk = false
-            acPopupOpen -> dis = ln
+            acPopupOpen -> dis = effectiveLine
         }
     }
 
@@ -280,7 +327,7 @@ fun TerminalWorkspaceScreen(
             onToggleMoreKeys = { mk = !mk },
             onToggleCtrl = { cOn = !cOn },
             onToggleAlt = { aOn = !aOn },
-            onSendSequence = sendWithModifiers
+            onSendSequence = sendWithModifiersAndTab
         )
         if (sr) TerminalSearchStrip(sq) { sq = it }
         MonitorBarObserver(
@@ -325,6 +372,10 @@ fun TerminalWorkspaceScreen(
             },
             isConnected = connected,
             onHardwareArrow = sendArrowWithModifiers,
+            onComposingPreviewChanged = { composingAscii = it },
+            imeResetNonce = imeResetNonce,
+            autoSwitchEnglishIme = cfg.autoSwitchEnglishIme,
+            onInterceptTab = tryAcceptFirstCompletionOnTab,
             imeFocusRequester = imeFocusRequester,
             onSelectionChange = { sel = it },
             onCopySelection = { t -> if (t.isNotEmpty()) { clip.setText(AnnotatedString(t)); terminal.toast("已复制") } else terminal.toast("选中内容为空") },
@@ -335,7 +386,7 @@ fun TerminalWorkspaceScreen(
             isNano = nn,
             onSendArrow = { d -> sendArrowWithModifiers(d, false, false) },
             onSendControl = { ch -> cOn = false; aOn = false; off = 0; send((ch.uppercaseChar().code - 64).toChar().toString()) },
-            onSendSequence = sendWithModifiers
+            onSendSequence = sendWithModifiersAndTab
         )
     }
 
