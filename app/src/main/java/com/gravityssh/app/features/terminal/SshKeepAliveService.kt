@@ -27,25 +27,28 @@ class SshKeepAliveService : Service() {
         if (intent?.action == ACTION_DISCONNECT_ALL) {
             val needsFgs = synchronized(stateLock) {
                 startPending = false
-                latestActiveCount = 0
+                latestSessionCount = 0
+                latestTunnelCount = 0
                 !isRunning && startedAsFgs
             }
             if (needsFgs) {
-                tryStartForeground(0)
+                tryStartForeground(0, 0)
             }
             runCatching { GravitySshApp.from(applicationContext).terminalDisconnectAll?.invoke() }
             stopAndClear(startId)
             return START_NOT_STICKY
         }
 
-        val (effectiveCount, alreadyRunning) = synchronized(stateLock) {
+        val (sessCount, tunCount, alreadyRunning) = synchronized(stateLock) {
             startPending = false
-            val count = if (intent == null) 0 else latestActiveCount
-            count to isRunning
+            val sc = if (intent == null) 0 else latestSessionCount
+            val tc = if (intent == null) 0 else latestTunnelCount
+            Triple(sc, tc, isRunning)
         }
+        val effectiveCount = sessCount + tunCount
         if (intent == null || effectiveCount <= 0) {
             if (!alreadyRunning && startedAsFgs) {
-                tryStartForeground(0)
+                tryStartForeground(0, 0)
             }
             stopAndClear(startId)
             return START_NOT_STICKY
@@ -54,7 +57,7 @@ class SshKeepAliveService : Service() {
         ensureChannel(this)
         if (alreadyRunning) {
             val stillRunning = synchronized(stateLock) {
-                if (isRunning && latestActiveCount > 0) {
+                if (isRunning && latestSessionCount + latestTunnelCount > 0) {
                     notifyIfRunningLocked(this)
                     true
                 } else {
@@ -67,14 +70,14 @@ class SshKeepAliveService : Service() {
             return START_NOT_STICKY
         }
 
-        if (tryStartForeground(effectiveCount)) {
+        if (tryStartForeground(sessCount, tunCount)) {
             val shouldStopNow = synchronized(stateLock) {
-                if (latestActiveCount <= 0) {
+                if (latestSessionCount + latestTunnelCount <= 0) {
                     isRunning = false
                     true
                 } else {
                     isRunning = true
-                    if (latestActiveCount != effectiveCount) {
+                    if (latestSessionCount != sessCount || latestTunnelCount != tunCount) {
                         notifyIfRunningLocked(this)
                     }
                     false
@@ -112,9 +115,9 @@ class SshKeepAliveService : Service() {
         stopSelf(startId)
     }
 
-    private fun tryStartForeground(count: Int): Boolean {
+    private fun tryStartForeground(sessionCount: Int, tunnelCount: Int): Boolean {
         ensureChannel(this)
-        val notification = buildNotification(this, count)
+        val notification = buildNotification(this, sessionCount, tunnelCount)
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         } else {
@@ -140,6 +143,7 @@ class SshKeepAliveService : Service() {
         private const val CHANNEL_ID = "gravityssh_keepalive"
         private const val NOTIFICATION_ID = 4102
         private const val EXTRA_COUNT = "active_count"
+        private const val EXTRA_TUNNEL_COUNT = "tunnel_count"
         private const val EXTRA_STARTED_AS_FGS = "started_as_fgs"
         const val ACTION_DISCONNECT_ALL = "com.gravityssh.app.action.DISCONNECT_ALL"
 
@@ -147,27 +151,38 @@ class SshKeepAliveService : Service() {
 
         private var isRunning: Boolean = false
         private var startPending: Boolean = false
-        private var latestActiveCount: Int = 0
+        private var latestSessionCount: Int = 0
+        private var latestTunnelCount: Int = 0
 
-        fun update(context: Context, activeCount: Int) {
+        internal fun formatKeepAliveNotificationText(sessionCount: Int, tunnelCount: Int): String = when {
+            sessionCount > 0 && tunnelCount > 0 -> "$sessionCount 个会话 · $tunnelCount 条隧道"
+            sessionCount > 0 -> "$sessionCount 个会话"
+            tunnelCount > 0 -> "$tunnelCount 条隧道"
+            else -> "正在断开..."
+        }
+
+        fun update(context: Context, sessionCount: Int, tunnelCount: Int = 0) {
             val appCtx = context.applicationContext
-            val clamped = activeCount.coerceAtLeast(0)
+            val clampedSessions = sessionCount.coerceAtLeast(0)
+            val clampedTunnels = tunnelCount.coerceAtLeast(0)
+            val total = clampedSessions + clampedTunnels
             synchronized(stateLock) {
-                latestActiveCount = clamped
-                if (clamped > 0) {
+                latestSessionCount = clampedSessions
+                latestTunnelCount = clampedTunnels
+                if (total > 0) {
                     if (isRunning) {
                         notifyIfRunningLocked(appCtx)
                     } else if (!startPending) {
                         startPending = true
                         val intent = Intent(appCtx, SshKeepAliveService::class.java).apply {
-                            putExtra(EXTRA_COUNT, clamped)
+                            putExtra(EXTRA_COUNT, clampedSessions)
+                            putExtra(EXTRA_TUNNEL_COUNT, clampedTunnels)
                             putExtra(EXTRA_STARTED_AS_FGS, true)
                         }
                         val started = try {
                             ContextCompat.startForegroundService(appCtx, intent)
                             true
                         } catch (_: SecurityException) {
-                            // Background FGS restriction on Android 14/15
                             false
                         } catch (e: IllegalStateException) {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
@@ -175,7 +190,6 @@ class SshKeepAliveService : Service() {
                             }
                             false
                         } catch (_: RuntimeException) {
-                            // Ignore OS-level FGS start rejection
                             false
                         }
                         if (!started) {
@@ -188,17 +202,15 @@ class SshKeepAliveService : Service() {
                     runCatching { appCtx.stopService(intent) }
                     cancelNotificationLocked(appCtx)
                 }
-                // If clamped == 0 and startPending == true, do NOT call stopService() prematurely;
-                // onStartCommand() will observe latestActiveCount <= 0, call tryStartForeground(0), then stopSelf().
             }
         }
 
         private fun notifyIfRunningLocked(context: Context) {
-            if (!isRunning || latestActiveCount <= 0) return
+            if (!isRunning || latestSessionCount + latestTunnelCount <= 0) return
             runCatching {
                 ensureChannel(context)
                 context.getSystemService(NotificationManager::class.java)
-                    ?.notify(NOTIFICATION_ID, buildNotification(context, latestActiveCount))
+                    ?.notify(NOTIFICATION_ID, buildNotification(context, latestSessionCount, latestTunnelCount))
             }
         }
 
@@ -224,7 +236,7 @@ class SshKeepAliveService : Service() {
             }
         }
 
-        private fun buildNotification(context: Context, activeCount: Int): Notification {
+        private fun buildNotification(context: Context, sessionCount: Int, tunnelCount: Int): Notification {
             val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
             val openPending = if (launchIntent != null) {
                 PendingIntent.getActivity(
@@ -245,11 +257,7 @@ class SshKeepAliveService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val contentText = if (activeCount > 0) {
-                "$activeCount 个活跃连接"
-            } else {
-                "正在断开..."
-            }
+            val contentText = formatKeepAliveNotificationText(sessionCount, tunnelCount)
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_ssh)
