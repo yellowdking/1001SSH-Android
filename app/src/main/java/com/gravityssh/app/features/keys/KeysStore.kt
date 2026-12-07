@@ -32,6 +32,8 @@ class KeysStore(
     private val _state = MutableStateFlow(KeysUiState())
     val state: StateFlow<KeysUiState> = _state.asStateFlow()
 
+    var onMutated: (() -> Unit)? = null
+
     override fun onVaultUnlocked() {
         refresh()
     }
@@ -118,6 +120,7 @@ class KeysStore(
             res.onSuccess {
                 _state.update { s -> s.copy(keys = s.keys.filterNot { it.id == id }) }
                 toaster.show("已删除密钥")
+                onMutated?.invoke()
             }.onFailure { toaster.show("删除失败: ${it.userMessage()}") }
         }
     }
@@ -139,7 +142,10 @@ class KeysStore(
             val res = runCatchingNonCancel {
                 core.call<List<KeyDeployResult>>("deploySSHKey", payload).getOrThrow()
             }
-            if (res.isSuccess) reload(silent = true)
+            if (res.isSuccess) {
+                reload(silent = true)
+                onMutated?.invoke()
+            }
             return res
         } finally {
             _state.update { it.copy(deploying = false) }
