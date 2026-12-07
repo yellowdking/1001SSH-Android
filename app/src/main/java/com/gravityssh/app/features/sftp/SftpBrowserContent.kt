@@ -96,8 +96,13 @@ internal fun SftpBrowserContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val dirLabel = when (t.direction) {
+                        "upload" -> "上传"
+                        "peer" -> "跨机传输"
+                        else -> "下载"
+                    }
                     Text(
-                        "${if (t.direction == "upload") "上传" else "下载"} ${t.fileName} (${t.percent}%)",
+                        "$dirLabel ${t.fileName} (${t.percent}%)",
                         fontSize = 11.sp,
                         color = AgCyan,
                         maxLines = 1,
