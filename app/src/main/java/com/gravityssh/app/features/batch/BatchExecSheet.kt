@@ -38,11 +38,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gravityssh.app.core.BatchExecResult
+import com.gravityssh.app.core.BuiltinTemplate
+import com.gravityssh.app.core.CommandShortcut
 import com.gravityssh.app.core.ServerView
 import com.gravityssh.app.shared.components.AgBadge
 import com.gravityssh.app.shared.components.AgFilterChip
@@ -59,14 +63,23 @@ import com.gravityssh.app.shared.theme.AgSuccess
 import com.gravityssh.app.shared.theme.AgText
 import com.gravityssh.app.shared.theme.MonoFontFamily
 
+internal fun formatBatchResultStatus(result: BatchExecResult): String =
+    if (result.ok) "成功 ${result.durationMs}ms"
+    else if (result.exitCode != 0) "失败 (${result.exitCode})"
+    else "失败"
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BatchExecSheet(
     batch: BatchStore,
     servers: List<ServerView>,
+    shortcuts: List<CommandShortcut> = emptyList(),
+    templates: List<BuiltinTemplate> = emptyList(),
     onDismiss: () -> Unit
 ) {
     val state by batch.state.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
+    var showQuickFill by remember { mutableStateOf(false) }
     val groups = remember(servers) {
         servers.map { it.group.ifBlank { "默认分组" } }.distinct().sorted()
     }
@@ -159,6 +172,61 @@ fun BatchExecSheet(
 
             item(key = "cmd") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (shortcuts.isNotEmpty() || templates.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = { showQuickFill = !showQuickFill },
+                                enabled = !state.running,
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(if (showQuickFill) "收起快捷填充" else "快捷命令 / 模板", color = AgCyan, fontSize = 12.sp)
+                            }
+                            if (state.results.isNotEmpty()) {
+                                TextButton(
+                                    onClick = { batch.clearResults() },
+                                    enabled = !state.running,
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                ) {
+                                    Text("清空结果", color = AgMuted, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        if (showQuickFill) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                shortcuts.take(12).forEach { sc ->
+                                    AgFilterChip(
+                                        selected = state.command == sc.command,
+                                        onClick = {
+                                            batch.setCommand(sc.command)
+                                            showQuickFill = false
+                                        },
+                                        label = sc.name.ifBlank { sc.command.take(16) },
+                                        enabled = !state.running,
+                                        selectedColor = AgAccent
+                                    )
+                                }
+                                templates.take(10).forEach { tpl ->
+                                    AgFilterChip(
+                                        selected = state.command == tpl.command,
+                                        onClick = {
+                                            batch.setCommand(tpl.command)
+                                            showQuickFill = false
+                                        },
+                                        label = tpl.name,
+                                        enabled = !state.running,
+                                        selectedColor = AgCyan
+                                    )
+                                }
+                            }
+                        }
+                    }
                     AgTextField(
                         value = state.command,
                         onValueChange = { batch.setCommand(it) },
@@ -197,7 +265,13 @@ fun BatchExecSheet(
                     HorizontalDivider(color = AgBorder)
                 }
                 items(state.results, key = { it.serverId }) { res ->
-                    BatchResultCard(res)
+                    BatchResultCard(
+                        result = res,
+                        onCopy = { text ->
+                            clipboard.setText(AnnotatedString(text))
+                            batch.showToast("已复制")
+                        }
+                    )
                 }
             }
         }
@@ -205,7 +279,10 @@ fun BatchExecSheet(
 }
 
 @Composable
-private fun BatchResultCard(result: BatchExecResult) {
+private fun BatchResultCard(
+    result: BatchExecResult,
+    onCopy: (String) -> Unit = {}
+) {
     var expanded by remember(result.serverId, result.output, result.error) {
         mutableStateOf(!result.ok || result.output.length <= 240)
     }
@@ -240,10 +317,23 @@ private fun BatchResultCard(result: BatchExecResult) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                AgBadge(
-                    text = if (result.ok) "成功 ${result.durationMs}ms" else "失败",
-                    color = if (result.ok) AgSuccess else AgDanger
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (detailText.isNotEmpty()) {
+                        TextButton(
+                            onClick = { onCopy(detailText) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text("复制", color = AgCyan, fontSize = 11.sp)
+                        }
+                    }
+                    AgBadge(
+                        text = formatBatchResultStatus(result),
+                        color = if (result.ok) AgSuccess else AgDanger
+                    )
+                }
             }
             if (expanded && detailText.isNotEmpty()) {
                 Box(
