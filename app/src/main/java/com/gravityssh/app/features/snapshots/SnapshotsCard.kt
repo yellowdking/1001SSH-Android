@@ -32,27 +32,6 @@ import com.gravityssh.app.shared.theme.AgDanger
 import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgText
 import com.gravityssh.app.shared.theme.MonoFontFamily
-import java.time.OffsetDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-
-private val SNAPSHOT_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
-
-internal fun formatSnapshotTime(raw: String): String {
-    val trimmed = raw.trim()
-    if (trimmed.isEmpty()) return "--"
-    return runCatching {
-        OffsetDateTime.parse(trimmed)
-            .atZoneSameInstant(ZoneId.systemDefault())
-            .format(SNAPSHOT_TIME_FMT)
-    }.getOrElse { trimmed.take(16).replace('T', ' ') }
-}
-
-internal fun formatSnapshotSummary(snap: VaultSnapshotInfo): String {
-    val time = formatSnapshotTime(snap.createdAt)
-    return "$time · 主机 ${snap.serverCount} · 密钥 ${snap.keyCount}"
-}
-
 @Composable
 fun SnapshotsCard(store: SnapshotsStore) {
     val state by store.state.collectAsStateWithLifecycle()
