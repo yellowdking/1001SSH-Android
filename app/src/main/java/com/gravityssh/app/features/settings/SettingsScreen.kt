@@ -16,6 +16,8 @@ import com.gravityssh.app.features.diagnostics.DiagnosticsCard
 import com.gravityssh.app.features.diagnostics.DiagnosticsStore
 import com.gravityssh.app.features.hosts.HostsStore
 import com.gravityssh.app.features.lock.LockStore
+import com.gravityssh.app.features.snapshots.SnapshotsCard
+import com.gravityssh.app.features.snapshots.SnapshotsStore
 import com.gravityssh.app.shared.components.AgBadge
 import com.gravityssh.app.shared.components.AgCard
 import com.gravityssh.app.shared.components.AgIcons
@@ -30,6 +32,12 @@ internal fun formatSettingsRelaySubtitle(mode: String): String = when (mode) {
     else -> "未配置中继"
 }
 
+internal fun formatSettingsTunnelSubtitle(total: Int, running: Int): String? = when {
+    running > 0 -> "$running 运行中 · 共 $total"
+    total > 0 -> "$total 条"
+    else -> null
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -37,10 +45,12 @@ fun SettingsScreen(
     lock: LockStore,
     diagnostics: DiagnosticsStore,
     hosts: HostsStore,
+    snapshots: SnapshotsStore,
     navSummary: StateFlow<SettingsNavSummary>,
     onOpenSync: () -> Unit,
     onOpenKeys: () -> Unit,
-    onOpenTools: () -> Unit
+    onOpenTools: () -> Unit,
+    onOpenTunnels: () -> Unit
 ) {
     val appSettings by settings.appSettings.collectAsStateWithLifecycle()
     val summary by navSummary.collectAsStateWithLifecycle()
@@ -89,6 +99,14 @@ fun SettingsScreen(
                 onClick = onOpenKeys
             )
             SettingsNavCard(
+                icon = AgIcons.SwapHoriz,
+                tint = AgCyan,
+                title = "隧道",
+                subtitle = formatSettingsTunnelSubtitle(summary.tunnelCount, summary.runningTunnelCount),
+                badgeText = if (summary.runningTunnelCount > 0) "${summary.runningTunnelCount}" else null,
+                onClick = onOpenTunnels
+            )
+            SettingsNavCard(
                 icon = AgIcons.Bolt,
                 tint = AgCyan,
                 title = "快捷",
@@ -124,6 +142,7 @@ fun SettingsScreen(
 
             SettingsTouchCursorCard(settings = settings)
             SettingsSecuritySection(settings = settings, lock = lock, hosts = hosts)
+            SnapshotsCard(store = snapshots)
             SettingsUpdateCard(settings = settings)
             DiagnosticsCard(store = diagnostics)
             Spacer(Modifier.height(20.dp))
