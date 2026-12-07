@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
@@ -53,7 +55,8 @@ data class TerminalSession(
 data class TerminalUiState(
     val sessions: List<TerminalSession> = emptyList(),
     val activeSessionId: String? = null,
-    val completions: List<CompletionItem> = emptyList()
+    val completions: List<CompletionItem> = emptyList(),
+    val broadcastEnabled: Boolean = false
 ) {
     /** Active tab, falling back to the first one. */
     val activeSession: TerminalSession?
@@ -155,6 +158,7 @@ class TerminalStore(
     private val idAlias = ConcurrentHashMap<String, String>()
     private val resizeJobs = ConcurrentHashMap<String, Job>()
     private val scriptJobs = ConcurrentHashMap<String, Job>()
+    private val broadcastMutex = Mutex()
 
     @Volatile
     private var completionJob: Job? = null
@@ -242,7 +246,8 @@ class TerminalStore(
         initialRows = rows,
         keywordHighlightEnabled = { appSettings.value.keywordHighlightEnabled },
         onCwdDetected = { path -> onCwdDetected(resolveId(sessionId), path) },
-        onSendInput = { text -> sendInput(resolveId(sessionId), text) }
+        onSendInput = { text -> sendInput(resolveId(sessionId), text) },
+        onSendReply = { reply -> enqueueWrite(resolveId(sessionId), reply.toByteArray(Charsets.UTF_8)) }
     )
 
     private fun onCwdDetected(sessionId: String, path: String) {
@@ -266,11 +271,46 @@ class TerminalStore(
 
     // ---- Input ----
 
-    /** Tracks the line locally and writes UTF-8 bytes to the PTY in order. */
+    fun setBroadcastEnabled(enabled: Boolean) {
+        val canBroadcast = _state.value.sessions.size >= 2
+        val target = enabled && canBroadcast
+        if (_state.value.broadcastEnabled == target) return
+        mutate { it.copy(broadcastEnabled = target) }
+    }
+
+    fun toggleBroadcast() {
+        setBroadcastEnabled(!_state.value.broadcastEnabled)
+    }
+
+    /** Tracks the line locally and writes UTF-8 bytes to the PTY in order (or broadcasts when enabled). */
     fun sendInput(sessionId: String, text: String) {
         if (text.isEmpty()) return
+        val snap = _state.value
+        if (snap.broadcastEnabled) {
+            val targets = snap.sessions
+                .filter { it.isConnected && !it.isPending }
+                .map { it.sessionId }
+            if (targets.size >= 2 && sessionId in targets) {
+                targets.forEach { id -> controllers[id]?.onLocalInput(text) }
+                enqueueBroadcast(targets, text)
+                return
+            }
+        }
         controllers[sessionId]?.onLocalInput(text)
         enqueueWrite(sessionId, text.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun enqueueBroadcast(sessionIds: List<String>, data: String) {
+        scope.launch {
+            broadcastMutex.withLock {
+                runCatchingNonCancel {
+                    core.call<Int>(
+                        "broadcastTerminalInput",
+                        rpc("sessionIds" to sessionIds, "data" to data)
+                    )
+                }
+            }
+        }
     }
 
     private fun enqueueWrite(sessionId: String, data: ByteArray) {
@@ -565,7 +605,14 @@ class TerminalStore(
     }
 
     private fun mutate(transform: (TerminalUiState) -> TerminalUiState) {
-        _state.update(transform)
+        _state.update { cur ->
+            val next = transform(cur)
+            if (next.broadcastEnabled && next.sessions.size < 2) {
+                next.copy(broadcastEnabled = false)
+            } else {
+                next
+            }
+        }
         val sessions = _state.value.sessions
         val live = sessions.filter { it.isConnected || it.isConnecting }
         _sessionIds.value = live.filterNot { it.isPending }.map { it.sessionId }
