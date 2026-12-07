@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -139,14 +141,98 @@ fun SftpDeleteConfirmDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SftpChmodDialog(
+    entry: SFTPFileEntry,
+    onConfirm: (modeOctal: String, onDone: (Result<Unit>) -> Unit) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val initialOctal = remember(entry.mode, entry.isDir) {
+        parseModeStringToOctal(entry.mode, entry.isDir)
+    }
+    var modeText by remember(initialOctal) { mutableStateOf(initialOctal) }
+    var busy by remember { mutableStateOf(false) }
+    var submitError by remember { mutableStateOf<String?>(null) }
+
+    val trimmed = modeText.trim()
+    val validOctal = trimmed.length in 3..4 && trimmed.all { it in '0'..'7' }
+    val canSubmit = validOctal && !busy
+    val presets = if (entry.isDir) listOf("755", "700", "775") else listOf("644", "600", "755")
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = AgPanel,
+        title = { Text("修改权限 · ${entry.name}", color = AgText, style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    presets.forEach { p ->
+                        AgFilterChip(
+                            selected = trimmed == p,
+                            onClick = { if (!busy) { modeText = p; submitError = null } },
+                            label = p,
+                            selectedColor = AgCyan
+                        )
+                    }
+                }
+                AgTextField(
+                    value = modeText,
+                    onValueChange = { raw ->
+                        modeText = raw.filter { it in '0'..'7' }.take(4)
+                        submitError = null
+                    },
+                    label = "权限 (八进制)",
+                    placeholder = if (entry.isDir) "755" else "644",
+                    mono = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    enabled = !busy
+                )
+                val err = if (trimmed.isNotEmpty() && !validOctal) "请输入八进制权限（如 755 或 644）" else submitError
+                if (err != null) {
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = AgDanger)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (!canSubmit) return@Button
+                    busy = true
+                    submitError = null
+                    onConfirm(trimmed) { res ->
+                        busy = false
+                        res.onSuccess { onDismiss() }
+                            .onFailure { submitError = it.message ?: "操作失败" }
+                    }
+                },
+                enabled = canSubmit,
+                colors = ButtonDefaults.buttonColors(containerColor = AgAccent)
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = Color.White)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(if (busy) "处理中..." else "保存", color = Color.White)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("取消", color = AgMuted) } }
+    )
+}
+
 @Composable
 fun SftpEntryActionDialog(
     entry: SFTPFileEntry,
     loadingEdit: Boolean = false,
     onEdit: () -> Unit,
     onDownload: () -> Unit,
+    onCopyPath: () -> Unit,
     onPeerTransfer: () -> Unit,
     onRename: () -> Unit,
+    onChmod: () -> Unit,
     onCompress: () -> Unit,
     onExtract: () -> Unit,
     onAlignPerms: () -> Unit,
@@ -159,7 +245,10 @@ fun SftpEntryActionDialog(
         containerColor = AgPanel,
         title = { Text(entry.name, color = AgText, style = MaterialTheme.typography.titleMedium) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            ) {
                 if (!entry.isDir) {
                     ActionItem(
                         label = if (loadingEdit) "读取中..." else "编辑",
@@ -168,10 +257,12 @@ fun SftpEntryActionDialog(
                         busy = loadingEdit,
                         onClick = onEdit
                     )
-                    ActionItem("下载", AgText, !loadingEdit, false, onDownload)
                 }
+                ActionItem("下载", AgText, !loadingEdit, false, onDownload)
+                ActionItem("复制路径", AgText, !loadingEdit, false, onCopyPath)
                 ActionItem("跨机传输", AgCyan, !loadingEdit, false, onPeerTransfer)
                 ActionItem("重命名", AgText, !loadingEdit, false, onRename)
+                ActionItem("修改权限", AgText, !loadingEdit, false, onChmod)
                 ActionItem("压缩", AgText, !loadingEdit, false, onCompress)
                 if (isArchive) ActionItem("解压", AgCyan, !loadingEdit, false, onExtract)
                 ActionItem("权限对齐", AgText, !loadingEdit, false, onAlignPerms)
@@ -188,13 +279,18 @@ fun SftpEntryActionDialog(
 fun SftpPeerTransferDialog(
     entry: SFTPFileEntry,
     servers: List<ServerView>,
+    activeSessionCwds: Map<String, String> = emptyMap(),
     onConfirm: (dstServerId: String, dstDir: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val firstServer = servers.firstOrNull()
     var selectedServerId by remember(servers) {
-        mutableStateOf(servers.firstOrNull()?.id.orEmpty())
+        mutableStateOf(firstServer?.id.orEmpty())
     }
-    var dstDir by remember { mutableStateOf("/tmp") }
+    var dstDir by remember(servers) {
+        mutableStateOf(resolvePeerDefaultDstDir(firstServer, activeSessionCwds))
+    }
+    var dstDirEdited by remember { mutableStateOf(false) }
 
     val canSubmit = selectedServerId.isNotBlank() && dstDir.trim().startsWith("/")
 
@@ -220,7 +316,12 @@ fun SftpPeerTransferDialog(
                         servers.forEach { srv ->
                             AgFilterChip(
                                 selected = selectedServerId == srv.id,
-                                onClick = { selectedServerId = srv.id },
+                                onClick = {
+                                    selectedServerId = srv.id
+                                    if (!dstDirEdited) {
+                                        dstDir = resolvePeerDefaultDstDir(srv, activeSessionCwds)
+                                    }
+                                },
                                 label = srv.name.ifBlank { srv.host },
                                 selectedColor = AgCyan
                             )
@@ -229,7 +330,10 @@ fun SftpPeerTransferDialog(
                 }
                 AgTextField(
                     value = dstDir,
-                    onValueChange = { dstDir = it },
+                    onValueChange = {
+                        dstDir = it
+                        dstDirEdited = true
+                    },
                     label = "目标目录",
                     placeholder = "/tmp",
                     mono = true
