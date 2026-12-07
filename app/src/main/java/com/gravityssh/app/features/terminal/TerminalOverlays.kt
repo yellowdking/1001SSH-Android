@@ -54,7 +54,7 @@ internal fun TerminalBottomAccessory(
     onSendControl: (Char) -> Unit,
     onSendSequence: (String) -> Unit
 ) {
-    NanoQuickActionBar(visible = isNano || isAltScreen, onSendControl = onSendControl, onSendRaw = onSendSequence)
+    NanoQuickActionBar(visible = isNano, onSendControl = onSendControl, onSendRaw = onSendSequence)
     HorizontalDivider(color = AgBorder)
     ExtraKeysBar(onSendArrow = onSendArrow, onSendSequence = onSendSequence)
 }
