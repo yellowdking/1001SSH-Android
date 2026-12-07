@@ -77,6 +77,10 @@ fun TerminalWorkspaceScreen(
     val broadcastEnabled by remember(terminal) {
         terminal.state.map { it.broadcastEnabled }.distinctUntilChanged()
     }.collectState(initialValue = terminal.state.value.broadcastEnabled)
+    val broadcastTargetCount by remember(terminal) {
+        terminal.state.map { it.broadcastTargetIds.size }.distinctUntilChanged()
+    }.collectState(initialValue = terminal.state.value.broadcastTargetIds.size)
+    val runningTunnelCount by tunnels.runningCount.collectState()
 
     val clip = LocalClipboardManager.current
     val density = LocalDensity.current
@@ -253,6 +257,7 @@ fun TerminalWorkspaceScreen(
                 keyboard?.hide()
                 tn = true
             },
+            runningTunnelCount = runningTunnelCount,
             onOpenOps = {
                 if (!connected) {
                     terminal.toast("会话尚未连接")
@@ -289,6 +294,12 @@ fun TerminalWorkspaceScreen(
                 }
             }
         )
+        if (broadcastTargetCount >= 2) {
+            TerminalBroadcastBanner(
+                targetCount = broadcastTargetCount,
+                onDisable = { terminal.setBroadcastEnabled(false) }
+            )
+        }
         HorizontalDivider(color = AgBorder)
         TerminalCanvas(
             controller = ctrl,
@@ -335,6 +346,7 @@ fun TerminalWorkspaceScreen(
         hosts = hosts,
         tunnels = tunnels,
         ops = ops,
+        sftpFollowTerminal = cfg.sftpFollowTerminal,
         activeSessionId = activeSid,
         bracketedPaste = bk,
         showSftp = sf,
@@ -350,7 +362,7 @@ fun TerminalWorkspaceScreen(
         onDismissOps = { op = false },
         onRunScript = { cmd, ex -> terminal.runScript(activeSid, cmd, ex); dt = null },
         onRunShortcut = { sc ->
-            tools.runShortcut(activeSid, sc.id, sc.autoExecute)
+            terminal.runShortcut(activeSid, sc.id, sc.autoExecute, onSuccess = { tools.refreshShortcuts() })
             dt = null
         },
         onDismissDrawer = { dt = null },
