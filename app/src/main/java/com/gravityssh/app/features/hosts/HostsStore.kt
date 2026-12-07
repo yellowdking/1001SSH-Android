@@ -3,6 +3,7 @@ package com.gravityssh.app.features.hosts
 import com.gravityssh.app.core.CoreBridgeClient
 import com.gravityssh.app.core.SSHCacheClearResult
 import com.gravityssh.app.core.SSHCacheInfo
+import com.gravityssh.app.core.ServerLatencyResult
 import com.gravityssh.app.core.ServerSaveRequest
 import com.gravityssh.app.core.ServerView
 import com.gravityssh.app.core.VaultAware
@@ -22,7 +23,9 @@ import java.util.concurrent.atomic.AtomicInteger
 data class HostsUiState(
     val servers: List<ServerView> = emptyList(),
     val loading: Boolean = false,
-    val sshCache: SSHCacheInfo? = null
+    val sshCache: SSHCacheInfo? = null,
+    val latencies: Map<String, ServerLatencyResult> = emptyMap(),
+    val probingLatency: Boolean = false
 )
 
 class HostsStore(
@@ -125,6 +128,31 @@ class HostsStore(
                     loadSshCache()
                 }
                 .onFailure { err -> toaster.show("清除主机指纹失败: ${err.message}") }
+        }
+    }
+
+    fun probeLatency(serverIds: List<String> = emptyList()) {
+        if (_state.value.probingLatency) return
+        val ticket = epoch.get()
+        _state.update { it.copy(probingLatency = true) }
+        scope.launch {
+            val res = core.call<List<ServerLatencyResult>>(
+                "probeServersLatency",
+                rpc("serverIds" to serverIds)
+            )
+            if (ticket != epoch.get()) return@launch
+            res.onSuccess { list ->
+                val byId = list.associateBy { it.serverId }
+                _state.update { st ->
+                    st.copy(
+                        latencies = st.latencies + byId,
+                        probingLatency = false
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(probingLatency = false) }
+                toaster.show("测速失败: ${err.message}")
+            }
         }
     }
 }
