@@ -8,10 +8,13 @@ import com.gravityssh.app.core.CoreBridgeClient
 import com.gravityssh.app.core.CoreEvent
 import com.gravityssh.app.core.RemoteFileContent
 import com.gravityssh.app.core.SFTPListResult
+import com.gravityssh.app.core.SFTPPeerTransferRequest
+import com.gravityssh.app.core.SFTPPeerTransferResult
 import com.gravityssh.app.core.TransferProgress
 import com.gravityssh.app.core.VaultAware
 import com.gravityssh.app.core.call
 import com.gravityssh.app.core.callUnit
+import com.gravityssh.app.core.payloadOf
 import com.gravityssh.app.core.rpc
 import com.gravityssh.app.shared.Toaster
 import com.gravityssh.app.shared.runCatchingNonCancel
@@ -273,6 +276,40 @@ class SftpStore internal constructor(
     /** [isDir] downloads the folder as tar.gz; [fileName] is the picked document's name. */
     fun startDownload(sessionId: String, remotePath: String, fileName: String, isDir: Boolean, uri: Uri) =
         startDownloadTo(sessionId, remotePath, fileName, isDir, uri.toString())
+
+    fun transferToServer(
+        srcSessionId: String,
+        srcPaths: List<String>,
+        dstServerId: String,
+        dstDir: String,
+        onDone: (Result<SFTPPeerTransferResult>) -> Unit = {}
+    ) {
+        val targetDir = dstDir.trim().ifBlank { "/tmp" }
+        var outcome: Result<SFTPPeerTransferResult>? = null
+        launchTransfer(
+            sessionId = srcSessionId,
+            reloadOnSuccess = false,
+            successMsg = {
+                val count = outcome?.getOrNull()?.filesTransferred ?: srcPaths.size
+                "跨机传输完成 ($count)"
+            },
+            cancelMsg = { "已取消跨机传输" },
+            failMsg = { err ->
+                onDone(Result.failure(err))
+                "跨机传输失败: ${err.message}"
+            }
+        ) {
+            val req = SFTPPeerTransferRequest(
+                srcSessionId = srcSessionId,
+                srcPaths = srcPaths,
+                dstServerId = dstServerId,
+                dstDir = targetDir
+            )
+            val res = core.call<SFTPPeerTransferResult>("sftpTransferToServer", payloadOf(req)).getOrThrow()
+            outcome = Result.success(res)
+            onDone(Result.success(res))
+        }
+    }
 
     internal fun startUploadFrom(sessionId: String, remoteDir: String, uri: String) {
         var fileName = "upload.bin"
