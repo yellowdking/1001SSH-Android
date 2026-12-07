@@ -62,7 +62,7 @@ fun ServerBasicTab(
                         .size(28.dp)
                         .clip(CircleShape)
                         .background(parseHexColor(hex))
-                        .border(if (selected) 2.5.dp else 0.dp, Color.White, CircleShape)
+                        .border(if (selected) 2.5.dp else 0.dp, AgText, CircleShape)
                         .clickable { onChange(draft.copy(color = hex)) }
                 )
             }
