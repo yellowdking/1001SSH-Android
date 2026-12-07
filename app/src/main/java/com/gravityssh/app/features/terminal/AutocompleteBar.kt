@@ -17,11 +17,45 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.gravityssh.app.core.CompletionItem
+import com.gravityssh.app.core.ComposeUpdateProgressEvent
+import com.gravityssh.app.core.ComposeUpdatePrompt
+import com.gravityssh.app.core.SetipSyncPromptEvent
 import com.gravityssh.app.shared.components.AgBadge
 import com.gravityssh.app.shared.theme.*
 import kotlin.math.roundToInt
 
 private val HIDE_DESC = setOf("dir", "file", "history", "history_local")
+
+/**
+ * Normalizes any core [CompletionItem] (`source` + `category`) into one of the crisp 2-char tags:
+ * `目录`, `文件`, `容器`, `镜像`, `服务`, `编排`, `分支`, `端口`, `区域`, `参数`, `命令`, `快捷`, `历史`.
+ */
+internal fun resolveCompletionCategoryTag(item: CompletionItem): Pair<String, Color> {
+    when (item.source) {
+        "dir" -> return "目录" to AgCyan
+        "file" -> return "文件" to AgSuccess
+        "flag" -> return "参数" to AgWarning
+        "shortcut" -> return "快捷" to AgCyan
+        "history", "history_local" -> return "历史" to AgMuted
+    }
+    val rawCat = item.category.trim()
+    val loCat = rawCat.lowercase()
+    return when {
+        rawCat == "目录" -> "目录" to AgCyan
+        rawCat == "文件" -> "文件" to AgSuccess
+        rawCat == "参数" -> "参数" to AgWarning
+        rawCat == "快捷" -> "快捷" to AgCyan
+        rawCat == "历史" || rawCat == "本机历史" -> "历史" to AgMuted
+        rawCat.contains("编排") || loCat == "compose" -> "编排" to AgCyan
+        rawCat.contains("容器") || loCat == "docker" || loCat == "podman" -> "容器" to AgAccentLight
+        rawCat.contains("镜像") -> "镜像" to AgAccentLight
+        rawCat.contains("服务") || loCat == "systemd" || loCat == "nginx" -> "服务" to AgAccentLight
+        rawCat.contains("分支") || loCat == "git" -> "分支" to AgCyan
+        rawCat.contains("端口") -> "端口" to AgWarning
+        rawCat.contains("区域") || rawCat.contains("地区") -> "区域" to AgCyan
+        else -> "命令" to if (item.source == "subcmd") AgAccentLight else AgAccent
+    }
+}
 
 data class FloatingAutocompleteState(
     val visible: Boolean,
@@ -229,12 +263,272 @@ internal object AutocompleteHighlightHelper {
 }
 
 @Composable
+fun AutocompleteBar(
+    state: FloatingAutocompleteState,
+    composeProgress: ComposeUpdateProgressEvent? = null,
+    composePrompt: ComposeUpdatePrompt? = null,
+    setipPrompt: SetipSyncPromptEvent? = null,
+    setipUpdating: Boolean = false,
+    onComposeDirectUpdate: () -> Unit = {},
+    onComposeProxyUpdate: () -> Unit = {},
+    onDismissComposePrompt: () -> Unit = {},
+    onSetipPushLists: () -> Unit = {},
+    onDismissSetipPrompt: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val items = if (state.visible) state.suggestions.take(TerminalStore.MAX_COMPLETION_ITEMS) else emptyList()
+    val activeProgress = composeProgress?.takeIf { !it.done }
+    val showComposePrompt = activeProgress == null && items.isEmpty() && composePrompt != null && composePrompt.images.isNotEmpty()
+    val showSetipPrompt = activeProgress == null && items.isEmpty() && !showComposePrompt && setipPrompt != null && setipPrompt.needsListRefresh
+
+    if (activeProgress == null && items.isEmpty() && !showComposePrompt && !showSetipPrompt) return
+
+    val haptic = LocalHapticFeedback.current
+    val parsedCtx = remember(state.inputLine) {
+        AutocompleteHighlightHelper.parseInputContext(state.inputLine)
+    }
+
+    Column(modifier = modifier.fillMaxWidth().background(AgSurface)) {
+        HorizontalDivider(color = AgBorder)
+        when {
+            activeProgress != null -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = AgCyan
+                    )
+                    val label = activeProgress.message.ifBlank {
+                        if (activeProgress.percent > 0) "拉取镜像 ${activeProgress.percent}%" else "更新中..."
+                    }
+                    Text(
+                        text = label,
+                        color = AgText,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (activeProgress.percent in 1..99 && !label.contains("%")) {
+                        Text(
+                            text = "${activeProgress.percent}%",
+                            color = AgCyan,
+                            fontFamily = MonoFontFamily,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+
+            items.isNotEmpty() -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = 6.dp, end = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items.forEach { item ->
+                            AutocompleteChipItem(
+                                item = item,
+                                parsedCtx = parsedCtx,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    state.onPick(item)
+                                }
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = state.onDismiss,
+                        modifier = Modifier.size(28.dp).padding(end = 4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Close, "关闭", tint = AgMuted, modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+
+            showComposePrompt -> {
+                val firstImage = composePrompt?.images?.firstOrNull()?.image.orEmpty()
+                val extraCount = ((composePrompt?.images?.size ?: 1) - 1).coerceAtLeast(0)
+                val titleText = buildString {
+                    append("检测到新版本")
+                    if (firstImage.isNotBlank()) {
+                        append(" · ")
+                        append(firstImage)
+                    }
+                    if (extraCount > 0) {
+                        append(" +$extraCount")
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .padding(start = 10.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = titleText,
+                        color = AgText,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    InlineSlotActionChip(text = "直接更新", color = AgCyan, onClick = onComposeDirectUpdate)
+                    InlineSlotActionChip(text = "代理更新", color = AgAccentLight, onClick = onComposeProxyUpdate)
+                    IconButton(onClick = onDismissComposePrompt, modifier = Modifier.size(26.dp)) {
+                        Text("✕", color = AgMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            showSetipPrompt -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .padding(start = 10.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "区域列表可更新",
+                        color = AgText,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (setipUpdating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = AgCyan
+                        )
+                    } else {
+                        InlineSlotActionChip(text = "更新并推送", color = AgCyan, onClick = onSetipPushLists)
+                    }
+                    IconButton(onClick = onDismissSetipPrompt, enabled = !setipUpdating, modifier = Modifier.size(26.dp)) {
+                        Text("✕", color = AgMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineSlotActionChip(
+    text: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    Surface(
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        shape = RoundedCornerShape(6.dp),
+        color = color.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.65f)),
+        modifier = Modifier.height(26.dp)
+    ) {
+        Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun AutocompleteChipItem(
+    item: CompletionItem,
+    parsedCtx: ParsedInputContext,
+    onClick: () -> Unit
+) {
+    val (lbl, clr) = remember(item.source, item.category) {
+        resolveCompletionCategoryTag(item)
+    }
+    val showD = item.source !in HIDE_DESC && item.description.isNotBlank() && item.description != lbl
+    val matchLen = remember(item.command, item.source, parsedCtx) {
+        AutocompleteHighlightHelper.computeMatchedPrefixLength(item, parsedCtx)
+    }
+    val cmd = remember(item.command, matchLen) {
+        buildAnnotatedString {
+            if (matchLen > 0) {
+                val n = matchLen.coerceAtMost(item.command.length)
+                withStyle(SpanStyle(color = AgCyan, fontWeight = FontWeight.Bold)) {
+                    append(item.command.take(n))
+                }
+                withStyle(SpanStyle(color = AgText)) {
+                    append(item.command.drop(n))
+                }
+            } else {
+                withStyle(SpanStyle(color = AgText)) {
+                    append(item.command)
+                }
+            }
+        }
+    }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(7.dp),
+        color = AgElevated,
+        border = BorderStroke(1.dp, AgBorder),
+        modifier = Modifier.height(32.dp)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 8.dp),
+            Arrangement.spacedBy(5.dp),
+            Alignment.CenterVertically
+        ) {
+            AgBadge(text = lbl, color = clr)
+            Text(
+                cmd,
+                fontFamily = MonoFontFamily,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 220.dp)
+            )
+            if (showD) {
+                Text(
+                    item.description,
+                    color = AgMuted,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 68.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun FloatingAutocompletePopup(
     state: FloatingAutocompleteState, cursorRow: Int, cursorCol: Int,
     cellW: Float, cellH: Float, canvasSize: IntSize, density: Float, modifier: Modifier = Modifier
 ) {
     if (!state.visible) return
-    val items = state.suggestions.take(5)
+    val items = state.suggestions.take(TerminalStore.MAX_COMPLETION_ITEMS)
     if (items.isEmpty() || canvasSize.width <= 0 || canvasSize.height <= 0) return
 
     val haptic = LocalHapticFeedback.current
@@ -283,72 +577,14 @@ fun FloatingAutocompletePopup(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEach { item ->
-                    val (lbl, clr) = when (item.source) {
-                        "dir" -> "目录" to AgCyan
-                        "file" -> "文件" to AgSuccess
-                        "subcmd" -> item.category.ifBlank { "命令" } to AgAccentLight
-                        "flag" -> "参数" to AgWarning
-                        "history_local" -> "本机历史" to AgMuted
-                        "history" -> "历史" to AgMuted
-                        else -> item.category.ifBlank { "命令" } to AgAccent
-                    }
-                    val showD = item.source !in HIDE_DESC && item.description.isNotBlank() && item.description != lbl
-                    val matchLen = remember(item.command, item.source, parsedCtx) {
-                        AutocompleteHighlightHelper.computeMatchedPrefixLength(item, parsedCtx)
-                    }
-                    val cmd = remember(item.command, matchLen) {
-                        buildAnnotatedString {
-                            if (matchLen > 0) {
-                                val n = matchLen.coerceAtMost(item.command.length)
-                                withStyle(SpanStyle(color = AgCyan, fontWeight = FontWeight.Bold)) {
-                                    append(item.command.take(n))
-                                }
-                                withStyle(SpanStyle(color = AgText)) {
-                                    append(item.command.drop(n))
-                                }
-                            } else {
-                                withStyle(SpanStyle(color = AgText)) {
-                                    append(item.command)
-                                }
-                            }
-                        }
-                    }
-                    Surface(
+                    AutocompleteChipItem(
+                        item = item,
+                        parsedCtx = parsedCtx,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             state.onPick(item)
-                        },
-                        shape = RoundedCornerShape(7.dp),
-                        color = AgElevated,
-                        border = BorderStroke(1.dp, AgBorder),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 8.dp),
-                            Arrangement.spacedBy(5.dp),
-                            Alignment.CenterVertically
-                        ) {
-                            Text(
-                                cmd,
-                                fontFamily = MonoFontFamily,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 220.dp)
-                            )
-                            if (showD) {
-                                Text(
-                                    item.description,
-                                    color = AgMuted,
-                                    fontSize = 10.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 68.dp)
-                                )
-                            }
-                            AgBadge(text = lbl, color = clr)
                         }
-                    }
+                    )
                 }
             }
         }
