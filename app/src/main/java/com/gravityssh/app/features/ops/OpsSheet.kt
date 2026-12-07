@@ -62,6 +62,7 @@ import com.gravityssh.app.shared.components.AgBadge
 import com.gravityssh.app.shared.components.AgConfirmDialog
 import com.gravityssh.app.shared.components.AgEmptyState
 import com.gravityssh.app.shared.components.AgIcons
+import com.gravityssh.app.shared.components.AgTextField
 import com.gravityssh.app.shared.theme.AgAccent
 import com.gravityssh.app.shared.theme.AgBg
 import com.gravityssh.app.shared.theme.AgBorder
@@ -89,16 +90,43 @@ fun OpsSheet(
     val loading = sessionId in state.loadingSessions
     val clipboard = LocalClipboardManager.current
     var tabIndex by remember(sessionId) { mutableIntStateOf(0) }
-    var confirmKillProcess by remember(sessionId) { mutableStateOf<ProcessItem?>(null) }
+    var searchQuery by remember(sessionId) { mutableStateOf("") }
+    var confirmKillProcess by remember(sessionId) { mutableStateOf<Pair<ProcessItem, Boolean>?>(null) }
 
     LaunchedEffect(ops, sessionId) {
         ops.inspect(sessionId)
     }
 
+    val q = remember(searchQuery) { searchQuery.trim().lowercase() }
+    val filteredSnap = remember(snap, q) {
+        val base = snap ?: OpsSnapshot()
+        if (q.isEmpty()) base
+        else base.copy(
+            ports = base.ports.filter {
+                it.port.toString().contains(q) ||
+                    it.localAddr.lowercase().contains(q) ||
+                    it.process.lowercase().contains(q) ||
+                    it.proto.lowercase().contains(q) ||
+                    it.pid.toString().contains(q)
+            },
+            processes = base.processes.filter {
+                it.command.lowercase().contains(q) ||
+                    it.user.lowercase().contains(q) ||
+                    it.pid.toString().contains(q)
+            },
+            containers = base.containers.filter {
+                it.name.lowercase().contains(q) ||
+                    it.image.lowercase().contains(q) ||
+                    it.id.lowercase().contains(q) ||
+                    it.ports.lowercase().contains(q)
+            }
+        )
+    }
+
     val tabTitles = listOf(
-        if (snap != null) "端口(${snap.ports.size})" else "端口",
-        if (snap != null) "进程(${snap.processes.size})" else "进程",
-        if (snap != null) "容器(${snap.containers.size})" else "容器"
+        if (snap != null) "端口(${filteredSnap.ports.size})" else "端口",
+        if (snap != null) "进程(${filteredSnap.processes.size})" else "进程",
+        if (snap != null) "容器(${filteredSnap.containers.size})" else "容器"
     )
 
     ModalBottomSheet(
@@ -150,6 +178,14 @@ fun OpsSheet(
                 }
             }
 
+            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                AgTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = "搜索"
+                )
+            }
+
             if (loading && snap == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = AgAccent)
@@ -157,9 +193,9 @@ fun OpsSheet(
             } else {
                 OpsTabBody(
                     tabIndex = tabIndex,
-                    snapshot = snap ?: OpsSnapshot(),
+                    snapshot = filteredSnap,
                     actionBusy = state.actionBusy,
-                    onKillProcess = { proc -> confirmKillProcess = proc },
+                    onKillProcess = { proc, force -> confirmKillProcess = proc to force },
                     onDockerAction = { id, act -> ops.dockerAction(sessionId, id, act) },
                     onDockerLogs = { item ->
                         ops.loadDockerLogs(sessionId, item.id, item.name.ifBlank { item.id })
@@ -169,14 +205,14 @@ fun OpsSheet(
         }
     }
 
-    confirmKillProcess?.let { proc ->
+    confirmKillProcess?.let { (proc, force) ->
         AgConfirmDialog(
-            title = "结束进程",
-            message = "确定结束进程 PID ${proc.pid} (${proc.command.take(40)})？",
-            confirmLabel = "结束",
+            title = if (force) "强制结束" else "结束进程",
+            message = "PID ${proc.pid} (${proc.command.take(40)})",
+            confirmLabel = if (force) "强制结束" else "结束",
             dangerous = true,
             onConfirm = {
-                ops.killProcess(sessionId, proc.pid)
+                ops.killProcess(sessionId, proc.pid, force = force)
                 confirmKillProcess = null
             },
             onDismiss = { confirmKillProcess = null }
@@ -243,7 +279,7 @@ private fun OpsTabBody(
     tabIndex: Int,
     snapshot: OpsSnapshot,
     actionBusy: Boolean,
-    onKillProcess: (ProcessItem) -> Unit,
+    onKillProcess: (ProcessItem, Boolean) -> Unit,
     onDockerAction: (containerId: String, action: String) -> Unit,
     onDockerLogs: (DockerContainerItem) -> Unit
 ) {
@@ -278,7 +314,8 @@ private fun OpsTabBody(
                         ProcessRow(
                             item = proc,
                             busy = actionBusy,
-                            onKill = { onKillProcess(proc) }
+                            onKill = { onKillProcess(proc, false) },
+                            onForceKill = { onKillProcess(proc, true) }
                         )
                     }
                 }
@@ -359,7 +396,8 @@ private fun PortRow(item: ListeningPortItem) {
 private fun ProcessRow(
     item: ProcessItem,
     busy: Boolean,
-    onKill: () -> Unit
+    onKill: () -> Unit,
+    onForceKill: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -398,8 +436,13 @@ private fun ProcessRow(
                 )
             }
             if (item.pid > 1) {
-                TextButton(onClick = onKill, enabled = !busy) {
-                    Text("结束", color = AgDanger, fontSize = 12.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onKill, enabled = !busy, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
+                        Text("结束", color = AgWarning, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = onForceKill, enabled = !busy, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
+                        Text("强制结束", color = AgDanger, fontSize = 12.sp)
+                    }
                 }
             }
         }
