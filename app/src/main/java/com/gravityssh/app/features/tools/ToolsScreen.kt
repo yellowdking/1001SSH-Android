@@ -17,6 +17,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gravityssh.app.core.BuiltinTemplate
 import com.gravityssh.app.core.CommandShortcut
+import com.gravityssh.app.features.batch.BatchExecSheet
+import com.gravityssh.app.features.batch.BatchStore
+import com.gravityssh.app.features.hosts.HostsStore
 import com.gravityssh.app.shared.components.AgCommandConfirmDialog
 import com.gravityssh.app.shared.components.AgConfirmDialog
 import com.gravityssh.app.shared.components.AgEmptyState
@@ -36,14 +39,19 @@ private data class PendingToolCommand(
 @Composable
 fun ToolsScreen(
     tools: ToolsStore,
+    hosts: HostsStore,
+    batch: BatchStore,
     activeSessionId: StateFlow<String?>,
     onJumpToTerminal: () -> Unit,
+    onOpenTunnels: () -> Unit,
     onBack: () -> Unit
 ) {
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     var search by rememberSaveable { mutableStateOf("") }
+    var showBatchSheet by remember { mutableStateOf(false) }
 
     val toolsState by tools.state.collectAsStateWithLifecycle()
+    val hostsState by hosts.state.collectAsStateWithLifecycle()
     val shortcuts = toolsState.shortcuts
     val templates = toolsState.templates
     val history = toolsState.history
@@ -176,6 +184,12 @@ fun ToolsScreen(
                 },
                 title = { Text("快捷中心", style = MaterialTheme.typography.titleLarge, color = AgText) },
                 actions = {
+                    TextButton(onClick = onOpenTunnels) {
+                        Text("隧道", color = AgCyan)
+                    }
+                    TextButton(onClick = { showBatchSheet = true }) {
+                        Text("批量", color = AgAccent)
+                    }
                     when (tabIndex) {
                         0 -> IconButton(onClick = { openShortcutEditor(CommandShortcut()) }) { Icon(Icons.Rounded.Add, "新建", tint = AgAccent) }
                         1 -> {
@@ -347,5 +361,12 @@ fun ToolsScreen(
     }
     if (confirmClearHistory) {
         AgConfirmDialog("清空命令历史", "确定清空所有本地命令历史？", "清空", dangerous = true, onConfirm = { tools.clearHistory(); confirmClearHistory = false }, onDismiss = { confirmClearHistory = false })
+    }
+    if (showBatchSheet) {
+        BatchExecSheet(
+            batch = batch,
+            servers = hostsState.servers,
+            onDismiss = { showBatchSheet = false }
+        )
     }
 }
