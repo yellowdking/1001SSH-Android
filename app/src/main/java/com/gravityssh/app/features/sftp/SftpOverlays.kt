@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import com.gravityssh.app.core.RemoteFileContent
 import com.gravityssh.app.core.SFTPFileEntry
 import com.gravityssh.app.core.ServerView
@@ -17,10 +19,13 @@ internal fun SftpOverlays(
     sessionId: String,
     currentPath: String,
     peerTargets: List<ServerView>,
+    activeSessionCwds: Map<String, String> = emptyMap(),
+    activeSessionIdsByServer: Map<String, String> = emptyMap(),
     showMkdir: Boolean,
     selectedEntry: SFTPFileEntry?,
     peerTransferEntry: SFTPFileEntry?,
     renamingEntry: SFTPFileEntry?,
+    chmodEntry: SFTPFileEntry?,
     deletingEntry: SFTPFileEntry?,
     deletingBusy: Boolean,
     editingFile: RemoteFileContent?,
@@ -30,6 +35,8 @@ internal fun SftpOverlays(
     onDismissPeerTransfer: () -> Unit,
     onStartRename: (SFTPFileEntry) -> Unit,
     onDismissRename: () -> Unit,
+    onStartChmod: (SFTPFileEntry) -> Unit,
+    onDismissChmod: () -> Unit,
     onStartDelete: (SFTPFileEntry) -> Unit,
     onDismissDelete: () -> Unit,
     onSetDeleteBusy: (Boolean) -> Unit,
@@ -38,6 +45,7 @@ internal fun SftpOverlays(
     onStartDownload: (SFTPFileEntry) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
     var loadingEdit by remember { mutableStateOf(false) }
 
     if (showMkdir) {
@@ -72,8 +80,14 @@ internal fun SftpOverlays(
                 }
             },
             onDownload = { onStartDownload(entry) },
+            onCopyPath = {
+                onDismissSelected()
+                clipboard.setText(AnnotatedString(entry.path))
+                sftp.showToast("已复制")
+            },
             onPeerTransfer = { onStartPeerTransfer(entry) },
             onRename = { onStartRename(entry) },
+            onChmod = { onStartChmod(entry) },
             onCompress = {
                 onDismissSelected()
                 sftp.compress(sessionId, currentPath, entry.name)
@@ -95,9 +109,11 @@ internal fun SftpOverlays(
         SftpPeerTransferDialog(
             entry = entry,
             servers = peerTargets,
+            activeSessionCwds = activeSessionCwds,
             onConfirm = { dstServerId, dstDir ->
                 onDismissPeerTransfer()
-                sftp.transferToServer(sessionId, listOf(entry.path), dstServerId, dstDir)
+                val dstSessId = activeSessionIdsByServer[dstServerId].orEmpty()
+                sftp.transferToServer(sessionId, listOf(entry.path), dstServerId, dstDir, dstSessId)
             },
             onDismiss = onDismissPeerTransfer
         )
@@ -113,6 +129,16 @@ internal fun SftpOverlays(
                 sftp.rename(sessionId, entry.path, newName, onDone)
             },
             onDismiss = onDismissRename
+        )
+    }
+
+    chmodEntry?.let { entry ->
+        SftpChmodDialog(
+            entry = entry,
+            onConfirm = { modeOctal, onDone ->
+                sftp.chmod(sessionId, entry.path, modeOctal, onDone)
+            },
+            onDismiss = onDismissChmod
         )
     }
 
