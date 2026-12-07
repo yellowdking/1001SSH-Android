@@ -79,6 +79,8 @@ fun ServerEditorSheet(
     var keepAliveSeconds by rememberSaveable(draftKey) { mutableIntStateOf(initialDraft.keepAliveSeconds) }
     var defaultRemotePath by rememberSaveable(draftKey) { mutableStateOf(initialDraft.defaultRemotePath) }
     var startupCommand by rememberSaveable(draftKey) { mutableStateOf(initialDraft.startupCommand) }
+    var tmuxAutoAttach by rememberSaveable(draftKey) { mutableStateOf(initialDraft.tmuxAutoAttach) }
+    var tmuxSessionName by rememberSaveable(draftKey) { mutableStateOf(initialDraft.tmuxSessionName) }
     var notes by rememberSaveable(draftKey) { mutableStateOf(initialDraft.notes) }
 
     var portText by rememberSaveable(draftKey) { mutableStateOf(initPort) }
@@ -123,6 +125,8 @@ fun ServerEditorSheet(
         keepAliveSeconds = keepAliveSeconds,
         defaultRemotePath = defaultRemotePath,
         startupCommand = startupCommand,
+        tmuxAutoAttach = tmuxAutoAttach,
+        tmuxSessionName = tmuxSessionName,
         notes = notes
     )
 
@@ -178,6 +182,8 @@ fun ServerEditorSheet(
         keepAliveSeconds = next.keepAliveSeconds
         defaultRemotePath = next.defaultRemotePath
         startupCommand = next.startupCommand
+        tmuxAutoAttach = next.tmuxAutoAttach
+        tmuxSessionName = next.tmuxSessionName
         notes = next.notes
         testResult = null
         validationError = null
