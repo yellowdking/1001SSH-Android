@@ -57,6 +57,7 @@ internal fun CoreEventEnvelope.toCoreEvent(): CoreEvent = when (type) {
     "sync:flow" -> status?.let { CoreEvent.SyncFlow(it) } ?: CoreEvent.Unknown(type)
     "tunnel:status" -> tunnel?.let { CoreEvent.TunnelStatus(it) } ?: CoreEvent.Unknown(type)
     "history:updated" -> CoreEvent.HistoryUpdated(serverId)
+    "autocomplete:dir-ready" -> if (sessionId.isEmpty()) CoreEvent.Unknown(type) else CoreEvent.AutocompleteDirReady(sessionId, path)
     "vault:locked" -> CoreEvent.VaultLocked
     else -> CoreEvent.Unknown(type)
 }
