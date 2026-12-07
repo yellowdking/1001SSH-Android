@@ -12,6 +12,7 @@ class TerminalSessionController(
     val sessionId: String,
     initialCols: Int = 80,
     initialRows: Int = 24,
+    private val initialTmuxAutoAttach: Boolean = false,
     private val keywordHighlightEnabled: () -> Boolean = { true },
     private val onCwdDetected: (String) -> Unit = {},
     private val onCommandCommitted: (String) -> Unit = {},
@@ -42,8 +43,14 @@ class TerminalSessionController(
     private val _frameVersion = MutableStateFlow(0L)
     val frameVersion: StateFlow<Long> = _frameVersion.asStateFlow()
 
+    private val _inputLineState = MutableStateFlow(InputLineState())
+    val inputLineState: StateFlow<InputLineState> = _inputLineState.asStateFlow()
+
     private val _currentInputLine = MutableStateFlow("")
     val currentInputLine: StateFlow<String> = _currentInputLine.asStateFlow()
+
+    val committedLine: String
+        get() = _inputLineState.value.activeQuery
 
     private val _bracketedPaste = MutableStateFlow(false)
     val bracketedPaste: StateFlow<Boolean> = _bracketedPaste.asStateFlow()
@@ -51,22 +58,42 @@ class TerminalSessionController(
     private val _alternateScreen = MutableStateFlow(false)
     val alternateScreen: StateFlow<Boolean> = _alternateScreen.asStateFlow()
 
+    private val _tuiSuppressed = MutableStateFlow(false)
+    val tuiSuppressed: StateFlow<Boolean> = _tuiSuppressed.asStateFlow()
+
     private val _nanoDetected = MutableStateFlow(false)
     val nanoDetected: StateFlow<Boolean> = _nanoDetected.asStateFlow()
 
+    private val _awaitingSecret = MutableStateFlow(false)
+    val awaitingSecret: StateFlow<Boolean> = _awaitingSecret.asStateFlow()
+
     @Volatile
     private var lineHasLeadingSpace = false
+
+    @Volatile
+    private var isMultiplexerAlt = initialTmuxAutoAttach
+
+    @Volatile
+    private var lastSubmittedPrimaryCmd = ""
 
     fun setInputSender(sender: (String) -> Unit) {
         inputSender = sender
     }
 
+    fun setTmuxAutoAttach(enabled: Boolean) {
+        if (enabled) {
+            isMultiplexerAlt = true
+            syncModeFlows()
+        }
+    }
+
     fun onRemoteOutput(rawText: String) {
         if (rawText.isEmpty()) return
         synchronized(outputLock) {
+            val wasAlt = buffer.isAltScreen
             val pendingPrefix = highlighter.peekPending().ifEmpty { parser.pendingEscapePrefix() }
             val combinedCheck = if (pendingPrefix.isEmpty()) rawText else pendingPrefix + rawText
-            val skipHighlight = buffer.isAltScreen || TerminalModes.containsAltScreenEnter(combinedCheck)
+            val skipHighlight = wasAlt || TerminalModes.containsAltScreenEnter(combinedCheck)
             val processed = if (skipHighlight) {
                 val pending = highlighter.flushAndReset()
                 if (pending.isEmpty()) rawText else pending + rawText
@@ -78,7 +105,17 @@ class TerminalSessionController(
             }
             if (processed.isNotEmpty()) {
                 parser.feed(processed)
+                val nowAlt = buffer.isAltScreen
+                if (!wasAlt && nowAlt) {
+                    if (initialTmuxAutoAttach || lastSubmittedPrimaryCmd == "tmux" || lastSubmittedPrimaryCmd == "screen") {
+                        isMultiplexerAlt = true
+                    }
+                } else if (wasAlt && !nowAlt) {
+                    isMultiplexerAlt = initialTmuxAutoAttach
+                    lastSubmittedPrimaryCmd = ""
+                }
                 syncModeFlows()
+                inspectCursorRowForSecretAndResync()
                 notifyFrameUpdated(immediate = false)
             }
         }
@@ -91,8 +128,11 @@ class TerminalSessionController(
                 parser.reset()
             }
             buffer.resetForReconnect()
-            _currentInputLine.value = ""
+            isMultiplexerAlt = initialTmuxAutoAttach
+            lastSubmittedPrimaryCmd = ""
+            updateInputState(InputLineState())
             lineHasLeadingSpace = false
+            _awaitingSecret.value = false
             syncModeFlows()
             if (!notice.isNullOrEmpty()) {
                 parser.feed(notice)
@@ -104,22 +144,26 @@ class TerminalSessionController(
 
     fun onLocalInput(data: String) {
         if (data.isEmpty()) return
-        var cur = _currentInputLine.value
+        var curState = _inputLineState.value
+        if (curState.dirty && data.any { it.code >= 32 && it != '\u007F' && it != '\u009B' }) {
+            tryResyncDirtyFromBuffer()?.let { curState = it }
+        }
+
         val isBracketedPastePayload = data.length >= 12 &&
             data.startsWith("\u001B[200~") &&
             data.endsWith("\u001B[201~")
 
         if (isBracketedPastePayload) {
             val inner = data.substring(6, data.length - 6)
-            if (cur.isEmpty() && !lineHasLeadingSpace &&
+            if (curState.text.isEmpty() && !curState.dirty && !lineHasLeadingSpace &&
                 inner.firstOrNull()?.let { it == ' ' || it == '\t' } == true &&
                 inner.none { it == '\r' || it == '\n' }
             ) {
                 lineHasLeadingSpace = true
             }
-            val next = TerminalInputLine.apply(cur, data)
-            _currentInputLine.value = next
-            if (next.isEmpty()) {
+            val next = TerminalInputLine.applyState(curState, data)
+            updateInputState(next)
+            if (next.text.isEmpty() && !next.dirty) {
                 lineHasLeadingSpace = false
             }
             return
@@ -127,14 +171,14 @@ class TerminalSessionController(
 
         val hasLineBreak = data.contains('\r') || data.contains('\n')
         if (!hasLineBreak) {
-            if (cur.isEmpty() && !lineHasLeadingSpace && (data[0] == ' ' || data[0] == '\t')) {
+            if (curState.text.isEmpty() && !curState.dirty && !lineHasLeadingSpace && (data[0] == ' ' || data[0] == '\t')) {
                 lineHasLeadingSpace = true
             }
-            val next = TerminalInputLine.apply(cur, data)
-            _currentInputLine.value = next
+            val next = TerminalInputLine.applyState(curState, data)
+            updateInputState(next)
             if (data.any { it == '\u0003' || it == '\u0004' || it == '\u0015' }) {
                 lineHasLeadingSpace = false
-            } else if (next.isEmpty() && !(cur.isEmpty() && data.all { it == '\t' })) {
+            } else if (next.text.isEmpty() && !next.dirty && !(curState.text.isEmpty() && data.all { it == '\t' })) {
                 lineHasLeadingSpace = false
             }
             return
@@ -148,20 +192,31 @@ class TerminalSessionController(
             if (ch == '\r' || ch == '\n') {
                 val seg = data.substring(segStart, i)
                 val segLeading = lineHasLeadingSpace ||
-                    (cur.isEmpty() && seg.firstOrNull()?.let { it == ' ' || it == '\t' } == true)
-                val rawLine = if (seg.isNotEmpty()) {
-                    TerminalInputLine.apply(cur, seg)
+                    (curState.text.isEmpty() && !curState.dirty && seg.firstOrNull()?.let { it == ' ' || it == '\t' } == true)
+                val endState = if (seg.isNotEmpty()) {
+                    TerminalInputLine.applyState(curState, seg)
                 } else {
-                    cur
+                    curState
+                }
+                val rawLine = if (endState.dirty) {
+                    tryResyncDirtyFromBuffer()?.text.orEmpty()
+                } else {
+                    endState.text
                 }
                 val hasLeadingSpace = segLeading ||
                     rawLine.firstOrNull()?.let { it == ' ' || it == '\t' } == true
                 val committed = rawLine.trim()
-                if (committed.isNotEmpty() && !buffer.isAltScreen && !hasLeadingSpace && !isSensitivePromptActive()) {
-                    onCommandCommitted(committed)
+                if (committed.isNotEmpty()) {
+                    if (!buffer.isAltScreen) {
+                        lastSubmittedPrimaryCmd = TerminalInputLine.extractPrimaryCommandName(committed)
+                    }
+                    if (!computeTuiSuppressed() && !hasLeadingSpace && !isSensitivePromptActive()) {
+                        onCommandCommitted(committed)
+                    }
                 }
-                cur = ""
+                curState = InputLineState()
                 lineHasLeadingSpace = false
+                _awaitingSecret.value = false
                 if (ch == '\r' && i + 1 < n && data[i + 1] == '\n') {
                     i += 2
                 } else {
@@ -177,21 +232,72 @@ class TerminalSessionController(
             if (tail[0] == ' ' || tail[0] == '\t') {
                 lineHasLeadingSpace = true
             }
-            val next = TerminalInputLine.apply(cur, tail)
-            _currentInputLine.value = next
+            val next = TerminalInputLine.applyState(curState, tail)
+            updateInputState(next)
             if (tail.any { it == '\u0003' || it == '\u0004' || it == '\u0015' }) {
                 lineHasLeadingSpace = false
-            } else if (next.isEmpty() && !tail.all { it == '\t' }) {
+            } else if (next.text.isEmpty() && !next.dirty && !tail.all { it == '\t' }) {
                 lineHasLeadingSpace = false
             }
         } else {
-            _currentInputLine.value = ""
+            updateInputState(InputLineState())
             lineHasLeadingSpace = false
         }
     }
 
+    private fun updateInputState(next: InputLineState) {
+        _inputLineState.value = next
+        _currentInputLine.value = next.activeQuery
+    }
+
+    private fun inspectCursorRowForSecretAndResync() {
+        if (computeTuiSuppressed()) {
+            _awaitingSecret.value = false
+            return
+        }
+        val row = buffer.inspectActiveCursorRow()
+        val prefixTrimmed = row.prefixBeforeCursor.trimEnd()
+        val promptCtx = if (prefixTrimmed.isEmpty()) {
+            row.prevLineTrimmed
+        } else if (row.prevLineTrimmed.isNotEmpty() &&
+            (prefixTrimmed.endsWith(":") || prefixTrimmed.endsWith("：") || prefixTrimmed.endsWith("?"))
+        ) {
+            "${row.prevLineTrimmed} $prefixTrimmed"
+        } else {
+            prefixTrimmed
+        }
+        val secret = isSecretPromptLine(row.prefixBeforeCursor) || isSensitivePromptText(promptCtx)
+        _awaitingSecret.value = secret
+        if (secret) return
+
+        if (_inputLineState.value.dirty) {
+            TerminalInputLine.tryExtractPromptCommand(row.prefixBeforeCursor, row.trailingBlank)?.let { resynced ->
+                updateInputState(resynced)
+                lineHasLeadingSpace = resynced.text.firstOrNull()?.let { it == ' ' || it == '\t' } == true
+            }
+        }
+    }
+
+    private fun tryResyncDirtyFromBuffer(): InputLineState? {
+        if (computeTuiSuppressed()) return null
+        val row = buffer.inspectActiveCursorRow()
+        if (isSecretPromptLine(row.prefixBeforeCursor)) return null
+        val resynced = TerminalInputLine.tryExtractPromptCommand(row.prefixBeforeCursor, row.trailingBlank) ?: return null
+        updateInputState(resynced)
+        lineHasLeadingSpace = resynced.text.firstOrNull()?.let { it == ' ' || it == '\t' } == true
+        return resynced
+    }
+
     private fun isSensitivePromptActive(): Boolean =
-        isSensitivePromptText(buffer.currentPromptContext())
+        _awaitingSecret.value || isSensitivePromptText(buffer.currentPromptContext())
+
+    private fun computeTuiSuppressed(): Boolean {
+        val alt = buffer.isAltScreen
+        val appKeys = buffer.applicationCursorKeys
+        return (alt && !isMultiplexerAlt) || (alt && isMultiplexerAlt && appKeys)
+    }
+
+    fun isTuiSuppressed(): Boolean = computeTuiSuppressed()
 
     fun resize(cols: Int, rows: Int) {
         buffer.resize(cols, rows)
@@ -257,6 +363,7 @@ class TerminalSessionController(
         _bracketedPaste.value = buffer.bracketedPaste
         val alt = buffer.isAltScreen
         _alternateScreen.value = alt
+        _tuiSuppressed.value = computeTuiSuppressed()
         _nanoDetected.value = if (alt) buffer.isNanoScreenHint() else false
     }
 
@@ -290,15 +397,29 @@ class TerminalSessionController(
     companion object {
         private const val FRAME_COALESCE_NS = 16_000_000L
         private val SENSITIVE_PROMPT_RE = Regex(
-            "(?i)(?:password|passphrase|passcode|passwd|pin\\s*code|\\bpin\\b|otp|one[- ]?time|2fa|two[- ]?factor|mfa|totp|authenticator|verification\\s*code|auth(?:entication)?\\s*code|security\\s*code|token|secret|密码|口令|动态码|验证码)[^\\r\\n]{0,80}[:：?]\\s*$"
+            "(?i)(?:\\[sudo\\]|password|passphrase|passcode|passwd|pin\\s*code|\\bpin\\b|otp|one[- ]?time|2fa|two[- ]?factor|mfa|totp|authenticator|verification\\s*code|auth(?:entication)?\\s*code|security\\s*code|token|secret|密码|口令|动态码|验证码)[^\\r\\n]{0,80}[:：?]\\s*$"
         )
+        private val SECRET_LINE_KEYWORDS_RE = Regex(
+            "(?i)(?:\\[sudo\\][^\\r\\n]{0,80}|\\bpassword\\s*[:：]|\\bpassphrase\\s*[:：]|密码\\s*[:：]?|口令\\s*[:：]?|验证码\\s*[:：]?)"
+        )
+        private val SHELL_PROMPT_MARKER_RE = Regex("(?:#|\\$|%|❯|➜)\\s")
+
         private val frameFlushExecutor = Executors.newSingleThreadScheduledExecutor { runnable ->
             Thread(runnable, "TerminalFrameCoalescer").apply { isDaemon = true }
         }
 
         internal fun isSensitivePromptText(text: String): Boolean {
             if (text.isBlank()) return false
+            if (SHELL_PROMPT_MARKER_RE.containsMatchIn(text)) return false
             return SENSITIVE_PROMPT_RE.containsMatchIn(text.trimEnd())
+        }
+
+        internal fun isSecretPromptLine(prefixBeforeCursor: String): Boolean {
+            val trimmed = prefixBeforeCursor.trimEnd()
+            if (trimmed.isEmpty()) return false
+            // Do not falsely flag ordinary shell command lines like `user@host:~$ grep password:`!
+            if (SHELL_PROMPT_MARKER_RE.containsMatchIn(prefixBeforeCursor)) return false
+            return SENSITIVE_PROMPT_RE.containsMatchIn(trimmed) || SECRET_LINE_KEYWORDS_RE.containsMatchIn(trimmed)
         }
     }
 }
