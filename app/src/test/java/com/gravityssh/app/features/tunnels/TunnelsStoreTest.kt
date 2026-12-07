@@ -101,10 +101,12 @@ class TunnelsStoreTest {
         advanceUntilIdle()
         assertEquals("t1", core.callsOf("startTunnel").single().payload["id"]!!.jsonPrimitive.content)
         assertEquals(TunnelStatusValue.RUNNING, store.state.value.tunnels.single().status)
+        assertEquals(1, store.runningCount.value)
 
-        // Toggle running -> stopTunnel
-        store.toggleTunnel(store.state.value.tunnels.single())
+        // stopAll stops active tunnels and resets runningCount to 0
+        store.stopAll()
         advanceUntilIdle()
+        assertEquals(0, store.runningCount.value)
         assertEquals("t1", core.callsOf("stopTunnel").single().payload["id"]!!.jsonPrimitive.content)
         assertEquals(TunnelStatusValue.STOPPED, store.state.value.tunnels.single().status)
 
@@ -113,7 +115,7 @@ class TunnelsStoreTest {
         advanceUntilIdle()
         assertEquals("t1", core.callsOf("deleteTunnel").single().payload["id"]!!.jsonPrimitive.content)
         assertTrue(store.state.value.tunnels.isEmpty())
-        assertEquals(listOf("已保存隧道", "已启动", "已停止", "已删除隧道"), toasts)
+        assertEquals(listOf("已保存隧道", "已启动", "已删除隧道"), toasts)
     }
 
     @Test
