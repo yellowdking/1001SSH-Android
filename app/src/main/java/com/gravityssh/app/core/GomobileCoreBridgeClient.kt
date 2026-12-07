@@ -58,6 +58,13 @@ internal fun CoreEventEnvelope.toCoreEvent(): CoreEvent = when (type) {
     "tunnel:status" -> tunnel?.let { CoreEvent.TunnelStatus(it) } ?: CoreEvent.Unknown(type)
     "history:updated" -> CoreEvent.HistoryUpdated(serverId)
     "autocomplete:dir-ready" -> if (sessionId.isEmpty()) CoreEvent.Unknown(type) else CoreEvent.AutocompleteDirReady(sessionId, path)
+    "setip:sync-prompt" -> setipPrompt?.let { CoreEvent.SetipSyncPrompt(it) } ?: CoreEvent.Unknown(type)
+    "compose:update-available" -> composePrompt?.let { CoreEvent.ComposeUpdateAvailable(it) } ?: CoreEvent.Unknown(type)
+    "compose:update-cleared" -> {
+        val cleanDir = dir.ifBlank { path }
+        if (sessionId.isEmpty()) CoreEvent.Unknown(type) else CoreEvent.ComposeUpdateCleared(sessionId, cleanDir)
+    }
+    "compose:update-progress" -> composeProgress?.let { CoreEvent.ComposeUpdateProgress(it) } ?: CoreEvent.Unknown(type)
     "vault:locked" -> CoreEvent.VaultLocked
     else -> CoreEvent.Unknown(type)
 }
