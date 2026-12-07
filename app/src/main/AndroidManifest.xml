@@ -37,7 +37,7 @@
         </activity>
 
         <service
-            android:name=".ssh.SshKeepAliveService"
+            android:name=".features.terminal.SshKeepAliveService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="specialUse">
