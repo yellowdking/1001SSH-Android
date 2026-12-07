@@ -1,6 +1,7 @@
 package com.gravityssh.app.features.terminal
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -30,11 +31,13 @@ import java.util.Locale
 @Composable
 fun MonitorBar(
     metrics: HostMetrics,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
     if (!metrics.supported) return
+    val baseModifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
     Row(
-        modifier = modifier
+        modifier = baseModifier
             .fillMaxWidth()
             .background(AgPanel)
             .horizontalScroll(rememberScrollState())
