@@ -34,31 +34,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-enum class SyncQrKind {
-    PAIR,
-    RELAY,
-    ANY
-}
-
-internal fun isValidGravitySshQrPayload(
-    raw: String,
-    kind: SyncQrKind = SyncQrKind.ANY
-): Boolean {
-    val trimmed = normalizeSyncInput(raw)
-    if (trimmed.isEmpty()) return false
-    val validPair = {
-        trimmed.startsWith("synctool://pair", ignoreCase = true)
-    }
-    val validRelay = {
-        trimmed.startsWith("synctool://relay", ignoreCase = true)
-    }
-    return when (kind) {
-        SyncQrKind.PAIR -> validPair()
-        SyncQrKind.RELAY -> validRelay()
-        SyncQrKind.ANY -> validPair() || validRelay()
-    }
-}
-
 @Composable
 fun QrCameraPreview(
     qrKind: SyncQrKind = SyncQrKind.ANY,
