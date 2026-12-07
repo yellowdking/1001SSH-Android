@@ -58,6 +58,16 @@ data class TerminalUiState(
     val completions: List<CompletionItem> = emptyList(),
     val broadcastEnabled: Boolean = false
 ) {
+    val connectedSessionCount: Int
+        get() = sessions.count { it.isConnected && !it.isPending }
+
+    val broadcastTargetIds: List<String>
+        get() {
+            if (!broadcastEnabled) return emptyList()
+            val targets = sessions.filter { it.isConnected && !it.isPending }.map { it.sessionId }
+            return if (targets.size >= 2) targets else emptyList()
+        }
+
     /** Active tab, falling back to the first one. */
     val activeSession: TerminalSession?
         get() = sessions.find { it.sessionId == activeSessionId } ?: sessions.firstOrNull()
@@ -84,17 +94,115 @@ internal class Utf8StreamDecoder {
 
 /** Payload shaping for scripts typed into the terminal (templates, history, fill vs execute). */
 internal object TerminalScriptFormat {
+    private data class HeredocSpec(val delim: String, val stripTabs: Boolean)
+
+    private fun extractHeredocSpecs(line: String): List<HeredocSpec> {
+        val specs = mutableListOf<HeredocSpec>()
+        var q = '\u0000'
+        var esc = false
+        var i = 0
+        while (i < line.length) {
+            val c = line[i]
+            if (esc) {
+                esc = false
+                i++
+                continue
+            }
+            if (q != '\u0000') {
+                if (q == '"' && c == '\\') esc = true
+                else if (c == q) q = '\u0000'
+                i++
+                continue
+            }
+            when (c) {
+                '\\' -> esc = true
+                '\'', '"' -> q = c
+                '#' -> if (i == 0 || line[i - 1] == ' ' || line[i - 1] == '\t' || line[i - 1] == ';') return specs
+                '<' -> if (i + 1 < line.length && line[i + 1] == '<') {
+                    if (i + 2 < line.length && line[i + 2] == '<') {
+                        i += 3
+                        continue
+                    }
+                    var j = i + 2
+                    var stripTabs = false
+                    if (j < line.length && line[j] == '-') {
+                        stripTabs = true
+                        j++
+                    }
+                    while (j < line.length && (line[j] == ' ' || line[j] == '\t')) j++
+                    val d = StringBuilder()
+                    var dq = '\u0000'
+                    var desc = false
+                    while (j < line.length) {
+                        val ch = line[j]
+                        if (desc) {
+                            d.append(ch)
+                            desc = false
+                            j++
+                            continue
+                        }
+                        if (dq != '\u0000') {
+                            if (dq == '"' && ch == '\\') desc = true
+                            else if (ch == dq) dq = '\u0000'
+                            else d.append(ch)
+                            j++
+                            continue
+                        }
+                        if (ch == '\\') {
+                            desc = true
+                            j++
+                            continue
+                        }
+                        if (ch == '\'' || ch == '"') {
+                            dq = ch
+                            j++
+                            continue
+                        }
+                        if (ch in " \t;|&<>()") break
+                        d.append(ch)
+                        j++
+                    }
+                    val delim = d.toString()
+                    if (delim.isNotEmpty()) specs += HeredocSpec(delim, stripTabs)
+                    i = j
+                    continue
+                }
+            }
+            i++
+        }
+        return specs
+    }
+
+    /** Strips empty/comment lines outside heredocs while preserving heredoc bodies verbatim. */
+    fun splitScriptExecLines(command: String): List<String> {
+        val norm = command.replace("\r\n", "\n").replace("\r", "\n")
+        val lines = mutableListOf<String>()
+        val heredocs = ArrayDeque<HeredocSpec>()
+        for (line in norm.split('\n')) {
+            if (heredocs.isNotEmpty()) {
+                lines += line
+                val first = heredocs.first()
+                val candidate = if (first.stripTabs) line.trimStart('\t') else line
+                if (candidate == first.delim) heredocs.removeFirst()
+                continue
+            }
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
+            lines += line
+            val specs = extractHeredocSpecs(line)
+            if (specs.isNotEmpty()) heredocs.addAll(specs)
+        }
+        return lines
+    }
+
     fun formatAutoExecImmediatePayload(script: String, bracketedPasteEnabled: Boolean): String? {
+        val execLines = splitScriptExecLines(script)
+        if (execLines.isEmpty()) return ""
+        if (execLines.size == 1 && '\n' !in execLines[0]) return "${execLines[0]}\r"
         val trimmed = script.replace("\r\n", "\n").replace("\r", "\n").trim('\n')
-        if (trimmed.isBlank()) return ""
-        if ('\n' !in trimmed) return "$trimmed\r"
-        if (bracketedPasteEnabled) {
+        if (bracketedPasteEnabled && extractHeredocSpecs(trimmed).isEmpty()) {
             val safe = PasteGuard.sanitizePasteText(trimmed).replace("\n", "\r")
             return if (safe.isBlank()) "" else "\u001B[200~$safe\u001B[201~\r"
-        }
-        val outer = trimmed.trim()
-        if (outer.startsWith("(") && outer.endsWith(")")) {
-            return "$trimmed\r"
         }
         return null
     }
@@ -253,11 +361,9 @@ class TerminalStore(
     private fun onCwdDetected(sessionId: String, path: String) {
         if (path.isBlank()) return
         updateCwd(sessionId, path)
-        if (appSettings.value.sftpFollowTerminal) {
-            scope.launch {
-                runCatchingNonCancel {
-                    core.callUnit("setSessionCWD", rpc("sessionId" to sessionId, "remotePath" to path))
-                }
+        scope.launch {
+            runCatchingNonCancel {
+                core.callUnit("setSessionCWD", rpc("sessionId" to sessionId, "remotePath" to path))
             }
         }
     }
@@ -319,31 +425,76 @@ class TerminalStore(
         }
     }
 
-    /** Runs or fills [script] in the session (templates, history). */
-    fun runScript(sessionId: String, script: String, autoExecute: Boolean = true) {
-        val ctrl = controllers[sessionId] ?: return
+    /** Runs or fills [script] in [sessionId] (or active session), respecting active Broadcast targets. */
+    fun runScript(sessionId: String, script: String, autoExecute: Boolean = true): Boolean {
+        val snap = _state.value
+        val targetId = sessionId.ifBlank { snap.activeSession?.sessionId.orEmpty() }
+        val targetSession = snap.sessions.find { it.sessionId == targetId }
+        if (targetId.isBlank() || targetSession == null || !targetSession.isConnected || targetSession.isPending) {
+            toaster.show("请先连接 SSH 终端")
+            return false
+        }
+        val ctrl = controllers[targetId] ?: ensureController(targetId)
         val normalized = script.replace("\r\n", "\n").replace("\r", "\n")
-        val bracketed = ctrl.isBracketedPasteEnabled()
+        val bcastTargets = snap.broadcastTargetIds
+        val isBroadcast = bcastTargets.size >= 2 && targetId in bcastTargets
+        val bracketed = if (isBroadcast) {
+            bcastTargets.all { controllers[it]?.isBracketedPasteEnabled() == true }
+        } else {
+            ctrl.isBracketedPasteEnabled()
+        }
         if (!autoExecute) {
             val fill = TerminalScriptFormat.formatSafeFillPayload(normalized, bracketed)
-            if (fill.isNotEmpty()) sendInput(sessionId, fill)
-            return
+            if (fill.isEmpty()) return false
+            sendInput(targetId, fill)
+            return true
         }
         val immediate = TerminalScriptFormat.formatAutoExecImmediatePayload(normalized, bracketed)
         if (immediate != null) {
-            if (immediate.isNotEmpty()) sendInput(sessionId, immediate)
-            return
+            if (immediate.isNotEmpty()) sendInput(targetId, immediate)
+            return immediate.isNotEmpty()
         }
-        val lines = normalized.trim('\n').split('\n')
-        if (lines.isEmpty()) return
-        scriptJobs.remove(sessionId)?.cancel()
-        scriptJobs[sessionId] = scope.launch {
-            for (line in lines) {
+        val lines = TerminalScriptFormat.splitScriptExecLines(normalized)
+        if (lines.isEmpty()) return false
+        scriptJobs.remove(targetId)?.cancel()
+        scriptJobs[targetId] = scope.launch {
+            for ((idx, line) in lines.withIndex()) {
                 if (!isActive) break
-                sendInput(sessionId, "$line\r")
-                delay(35L)
+                if (idx > 0) delay(35L)
+                if (!isActive) break
+                sendInput(targetId, "$line\r")
             }
         }
+        return true
+    }
+
+    /** Executes [shortcutId] via Go core's `runShortcut` RPC (heredoc-safe 35ms pacing), respecting active Broadcast targets. */
+    fun runShortcut(sessionId: String, shortcutId: String, execute: Boolean, onSuccess: () -> Unit = {}): Boolean {
+        val snap = _state.value
+        val primaryId = sessionId.ifBlank { snap.activeSession?.sessionId.orEmpty() }
+        val primarySession = snap.sessions.find { it.sessionId == primaryId }
+        if (primaryId.isBlank() || primarySession == null || !primarySession.isConnected || primarySession.isPending) {
+            toaster.show("请先连接 SSH 终端")
+            return false
+        }
+        val bcastTargets = snap.broadcastTargetIds
+        val targets = if (bcastTargets.size >= 2 && primaryId in bcastTargets) bcastTargets else listOf(primaryId)
+        scope.launch {
+            var anyOk = false
+            var firstErr: Throwable? = null
+            for (sid in targets) {
+                val payload = rpc("sessionId" to sid, "shortcutId" to shortcutId, "execute" to execute)
+                runCatchingNonCancel { core.callUnit("runShortcut", payload).getOrThrow() }
+                    .onSuccess { anyOk = true }
+                    .onFailure { if (firstErr == null) firstErr = it }
+            }
+            if (anyOk) {
+                onSuccess()
+            } else if (firstErr != null) {
+                toaster.show(firstErr!!.userMessage("执行失败"))
+            }
+        }
+        return true
     }
 
     fun resizeSession(sessionId: String, cols: Int, rows: Int) {
@@ -465,7 +616,17 @@ class TerminalStore(
         val initialDir = (server.defaultRemotePath.ifBlank { info.homeDir }).ifBlank { "/" }
         mutate { st ->
             val old = st.sessions.find { it.sessionId == sid }
-            val merged = TerminalSession(info = info, currentDir = old?.currentDir?.takeIf { it.isNotBlank() && it != "/" } ?: initialDir)
+            val mergedInfo = if (old != null && (old.info.status != SessionStatus.CONNECTING || old.info.sftpReady)) {
+                info.copy(
+                    status = old.info.status,
+                    sftpReady = old.info.sftpReady || info.sftpReady,
+                    error = old.info.error.ifBlank { info.error },
+                    homeDir = info.homeDir.ifBlank { old.info.homeDir }
+                )
+            } else {
+                info
+            }
+            val merged = TerminalSession(info = mergedInfo, currentDir = old?.currentDir?.takeIf { it.isNotBlank() && it != "/" } ?: initialDir)
             val replaced = st.sessions.filterNot { it.sessionId == placeholderId || it.sessionId == sid }
             val idx = st.sessions.indexOfFirst { it.sessionId == placeholderId }.coerceIn(0, replaced.size)
             st.copy(
@@ -556,18 +717,40 @@ class TerminalStore(
             return
         }
         val newSid = info.sessionId
+        val earlyNewCtrl = if (newSid != sessionId) controllers.remove(newSid) else null
+        val earlyNewText = earlyNewCtrl?.extractPlainText().orEmpty().trimEnd()
         if (newSid != sessionId) {
             closedIds.add(sessionId)
             closedIds.remove(newSid)
             idAlias.entries.forEach { if (it.value == sessionId) it.setValue(newSid) }
             idAlias[sessionId] = newSid
-            controllers.remove(sessionId)?.let { controllers[newSid] = it }
+            val migrated = controllers.remove(sessionId)
+            if (migrated != null) {
+                controllers[newSid] = migrated
+                if (earlyNewText.isNotEmpty()) {
+                    migrated.onRemoteOutput(earlyNewText + "\r\n")
+                }
+            } else if (earlyNewCtrl != null) {
+                controllers[newSid] = earlyNewCtrl
+            }
             decoders.remove(sessionId)
         }
         if (controllers[newSid] == null) ensureController(newSid, cols, rows)
         mutate { st ->
-            val keepDir = st.sessions.find { it.sessionId == sessionId }?.currentDir ?: "/"
-            val merged = TerminalSession(info = info, currentDir = keepDir)
+            val earlyNewSess = if (newSid != sessionId) st.sessions.find { it.sessionId == newSid } else null
+            val mergedInfo = if (earlyNewSess != null && (earlyNewSess.info.status != SessionStatus.CONNECTING || earlyNewSess.info.sftpReady)) {
+                info.copy(
+                    status = earlyNewSess.info.status,
+                    sftpReady = earlyNewSess.info.sftpReady || info.sftpReady,
+                    error = earlyNewSess.info.error.ifBlank { info.error },
+                    homeDir = info.homeDir.ifBlank { earlyNewSess.info.homeDir }
+                )
+            } else {
+                info
+            }
+            val freshDir = earlyNewSess?.currentDir?.takeIf { it.isNotBlank() && it != "/" }
+                ?: mergedInfo.homeDir.ifBlank { "/" }
+            val merged = TerminalSession(info = mergedInfo, currentDir = freshDir)
             val rest = st.sessions.filter { it.sessionId == sessionId || it.sessionId != newSid }
             st.copy(
                 sessions = rest.map { if (it.sessionId == sessionId) merged else it },
