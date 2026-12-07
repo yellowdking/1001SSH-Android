@@ -32,8 +32,6 @@ import com.gravityssh.app.shared.theme.MonoFontFamily
 
 private const val ROWS_SHOWN = 6
 
-internal fun diagnosticsStatusLine(total: Long, errors: Int): String = "记录 $total · 异常 $errors"
-
 @Composable
 fun DiagnosticsCard(store: DiagnosticsStore) {
     val state by store.state.collectAsStateWithLifecycle()
