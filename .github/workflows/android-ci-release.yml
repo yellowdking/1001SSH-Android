@@ -56,6 +56,65 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Go 1.26.0
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.0"
+          cache: true
+          cache-dependency-path: go-bridge/go.sum
+
+      - name: Cache gomobile Tools
+        id: gomobile-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/bin
+          key: gomobile-go1.26.0-${{ hashFiles('go-bridge/go.sum') }}
+          restore-keys: |
+            gomobile-go1.26.0-
+
+      - name: Build Unified Go Core AAR (gomobile)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="$SDK_ROOT"
+          export ANDROID_SDK_ROOT="$SDK_ROOT"
+          if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "${ANDROID_NDK_HOME:-}" ]; then
+            if [ ! -d "$SDK_ROOT/ndk" ]; then
+              echo "::error::Android NDK directory not found under ${SDK_ROOT}/ndk."
+              exit 1
+            fi
+            NDK_DIR="$({ find "$SDK_ROOT/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true; } | sort -V | tail -n 1)"
+            if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+              echo "::error::No Android NDK installation found under ${SDK_ROOT}/ndk."
+              exit 1
+            fi
+            export ANDROID_NDK_HOME="$NDK_DIR"
+          fi
+          echo "Using ANDROID_HOME=$ANDROID_HOME, ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+
+          GOBIN="$(go env GOPATH)/bin"
+          export PATH="$GOBIN:$PATH"
+          if [ ! -x "$GOBIN/gomobile" ] || [ ! -x "$GOBIN/gobind" ]; then
+            go install golang.org/x/mobile/cmd/gomobile@latest
+            go install golang.org/x/mobile/cmd/gobind@latest
+          fi
+          gomobile init
+
+          pushd go-bridge >/dev/null
+          go vet ./...
+          go test -count=1 ./...
+          mkdir -p ../app/libs
+          gomobile bind -v \
+            -target=android/arm64,android/amd64 \
+            -androidapi 29 \
+            -javapkg=com.gravityssh.core \
+            -ldflags="-s -w" \
+            -o ../app/libs/gravitycore.aar \
+            ./gravitycore
+          popd >/dev/null
+          ls -lh app/libs/gravitycore.aar
+
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -116,7 +175,7 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           set -o pipefail
-          gradle :synctool-sdk:test testDebugUnitTest lintDebug assembleRelease --build-cache --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          gradle testDebugUnitTest lintDebug assembleRelease --build-cache --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"
 
       - name: Clean Up Release Keystore
         if: always()
@@ -284,9 +343,13 @@ jobs:
               if frag_ver != "1.8.5":
                   sys.exit(f"::error::Expected {frag_entry} == 1.8.5, got {frag_ver!r}")
 
-              pqc_entries = [n for n in names if n.startswith("org/bouncycastle/pqc/")]
-              if pqc_entries:
-                  sys.exit(f"::error::Unexpected BouncyCastle PQC resources still packaged: {len(pqc_entries)} entries")
+              required_so_entries = [
+                  "lib/arm64-v8a/libgojni.so",
+                  "lib/x86_64/libgojni.so",
+              ]
+              missing_so = [s for s in required_so_entries if s not in names]
+              if missing_so:
+                  sys.exit(f"::error::Missing gomobile native library in release APK: {', '.join(missing_so)}")
 
               dex_entries = [n for n in names if n.startswith("classes") and n.endswith(".dex")]
               if not dex_entries:
@@ -306,19 +369,8 @@ jobs:
               if forbidden_bug in dex_blob:
                   sys.exit("::error::Found forbidden 16-bit requestCode Fragment bug string in release DEX")
 
-              required_bc_markers = [
-                  b"Lorg/bouncycastle/jcajce/provider/symmetric/SCRYPT;",
-                  b"Lorg/bouncycastle/jcajce/provider/symmetric/SCRYPT$Mappings;",
-                  b"Lorg/bouncycastle/jcajce/provider/symmetric/OpenSSLPBKDF;",
-                  b"Lorg/bouncycastle/jcajce/provider/symmetric/OpenSSLPBKDF$Mappings;",
-                  b"Lorg/bouncycastle/jcajce/provider/symmetric/Blowfish;",
-                  b"Lorg/bouncycastle/jcajce/provider/symmetric/Blowfish$Mappings;",
-                  b"Lorg/bouncycastle/math/ec/rfc7748/X25519;",
-                  b"Lorg/bouncycastle/math/ec/rfc8032/Ed25519;",
-              ]
-              missing = [m.decode("ascii") for m in required_bc_markers if m not in dex_blob]
-              if missing:
-                  sys.exit(f"::error::R8 stripped required BouncyCastle classes from release DEX: {', '.join(missing)}")
+              if b"Lcom/gravityssh/core/gravitycore/Gravitycore;" not in dex_blob:
+                  sys.exit("::error::R8 stripped com.gravityssh.core.gravitycore.Gravitycore from release DEX")
 
               sig_schemes = find_apk_sig_schemes(apk_path)
               has_v1 = any(n.startswith("META-INF/") and n.endswith(".SF") for n in names)
@@ -331,7 +383,7 @@ jobs:
               print(
                   f"R8 Release APK Smoke Test PASSED: {apk_path} "
                   f"(fragment={frag_ver}, dex_files={len(dex_entries)}, compressed_dex=true, "
-                  f"pqc_resources=0, bc_providers=ok, signing={sig_summary})"
+                  f"go_core=arm64+x86_64, signing={sig_summary})"
               )
           PY
 
