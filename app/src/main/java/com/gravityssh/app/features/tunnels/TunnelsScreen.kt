@@ -24,6 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gravityssh.app.core.TunnelRule
 import com.gravityssh.app.core.TunnelView
@@ -44,6 +46,7 @@ fun TunnelsScreen(
 ) {
     val state by tunnels.state.collectAsStateWithLifecycle()
     val hostsState by hosts.state.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
     var editingRule by remember { mutableStateOf<TunnelRule?>(null) }
     var deletingTunnel by remember { mutableStateOf<TunnelView?>(null) }
 
@@ -84,6 +87,10 @@ fun TunnelsScreen(
                 busyIds = state.busyIds,
                 onCreateNew = { editingRule = TunnelRule() },
                 onToggle = { t -> tunnels.toggleTunnel(t) },
+                onCopyAddr = { addr ->
+                    clipboard.setText(AnnotatedString(addr))
+                    tunnels.showToast("已复制 $addr")
+                },
                 onEdit = { t -> editingRule = t.toRule() },
                 onDelete = { t -> deletingTunnel = t }
             )
