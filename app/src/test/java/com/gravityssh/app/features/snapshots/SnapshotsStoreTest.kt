@@ -32,7 +32,7 @@ class SnapshotsStoreTest {
     }
 
     private val listJson = """
-        [{"id":"snap-1","createdAt":"2026-12-07T06:00:00Z","reason":"手动快照","sizeBytes":2048,"serverCount":3,"keyCount":2,"shortcutCount":4}]
+        [{"id":"snap-1","createdAt":"2026-12-07T06:00:00Z","reason":"手动快照","sizeBytes":2048,"serverCount":3,"keyCount":2,"shortcutCount":4,"tunnelCount":5}]
     """.trimIndent()
 
     @Test
@@ -40,11 +40,11 @@ class SnapshotsStoreTest {
         core.respond("listVaultSnapshots", listJson)
         core.respond(
             "createVaultSnapshot",
-            """{"id":"snap-2","createdAt":"2026-12-07T06:05:00Z","reason":"手动快照","sizeBytes":2048,"serverCount":3,"keyCount":2,"shortcutCount":4}"""
+            """{"id":"snap-2","createdAt":"2026-12-07T06:05:00Z","reason":"手动快照","sizeBytes":2048,"serverCount":3,"keyCount":2,"shortcutCount":4,"tunnelCount":5}"""
         )
         core.respond(
             "restoreVaultSnapshot",
-            """{"id":"snap-1","createdAt":"2026-12-07T06:00:00Z","reason":"手动快照","sizeBytes":2048,"serverCount":3,"keyCount":2,"shortcutCount":4}"""
+            """{"id":"snap-1","createdAt":"2026-12-07T06:00:00Z","reason":"手动快照","sizeBytes":2048,"serverCount":3,"keyCount":2,"shortcutCount":4,"tunnelCount":5}"""
         )
         core.respond("deleteVaultSnapshot")
 
@@ -56,7 +56,9 @@ class SnapshotsStoreTest {
         store.onVaultUnlocked()
         advanceUntilIdle()
         assertEquals(1, store.state.value.snapshots.size)
-        assertTrue(formatSnapshotSummary(store.state.value.snapshots.single()).contains("主机 3 · 密钥 2"))
+        val summary = formatSnapshotSummary(store.state.value.snapshots.single())
+        assertTrue(summary.contains("主机 3 · 密钥 2 · 指令 4 · 隧道 5"))
+        assertTrue(Regex("""^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}""").containsMatchIn(summary))
 
         store.createSnapshot("手动快照")
         advanceUntilIdle()
