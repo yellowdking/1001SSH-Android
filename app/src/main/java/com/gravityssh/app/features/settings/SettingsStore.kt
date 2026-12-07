@@ -4,6 +4,9 @@ import com.gravityssh.app.core.AppSettings
 import com.gravityssh.app.core.CoreBridgeClient
 import com.gravityssh.app.core.LocalPrefs
 import com.gravityssh.app.core.LocalSettings
+import com.gravityssh.app.core.ProxyConfig
+import com.gravityssh.app.core.ProxyTestResult
+import com.gravityssh.app.core.ProxyType
 import com.gravityssh.app.core.UpdateCheckResult
 import com.gravityssh.app.core.VaultAware
 import com.gravityssh.app.core.call
@@ -47,6 +50,12 @@ class SettingsStore(
     private val _checkingUpdate = MutableStateFlow(false)
     val checkingUpdate: StateFlow<Boolean> = _checkingUpdate.asStateFlow()
 
+    private val _testingProxy = MutableStateFlow(false)
+    val testingProxy: StateFlow<Boolean> = _testingProxy.asStateFlow()
+
+    private val _proxyTestStatus = MutableStateFlow<ProxyTestResult?>(null)
+    val proxyTestStatus: StateFlow<ProxyTestResult?> = _proxyTestStatus.asStateFlow()
+
     private var startupUpdateChecked = false
 
     override fun onVaultUnlocked() {
@@ -63,6 +72,7 @@ class SettingsStore(
     override fun onVaultLocked() {
         _appSettings.value = AppSettings()
         _updateResult.value = null
+        _proxyTestStatus.value = null
     }
 
     fun refresh() {
@@ -106,6 +116,43 @@ class SettingsStore(
         val next = TouchSensitivity.next(TouchSensitivity.fromId(localPrefs.settings.value.touchCursorSensitivity))
         localPrefs.update { it.copy(touchCursorSensitivity = next.id) }
         toaster.show("光标灵敏度：${next.label}")
+    }
+
+    fun clearProxyTestStatus() {
+        _proxyTestStatus.value = null
+    }
+
+    fun testAppProxy(draft: ProxyConfig? = null) {
+        val cur = _appSettings.value
+        val cfg = draft ?: ProxyConfig(
+            type = cur.appProxyType.lowercase().let { if (it == ProxyType.SOCKS5) ProxyType.SOCKS5 else ProxyType.HTTP },
+            host = cur.appProxyHost.trim(),
+            port = cur.appProxyPort,
+            username = cur.appProxyUsername.trim(),
+            password = cur.appProxyPassword
+        )
+        if (cfg.host.isBlank() || cfg.port !in 1..65535) {
+            _proxyTestStatus.value = ProxyTestResult(ok = false, latencyMs = 0, message = "请填写地址和端口")
+            return
+        }
+        if (!_testingProxy.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                core.call<ProxyTestResult>("testAppProxy", payloadOf(cfg))
+                    .onSuccess { res ->
+                        _proxyTestStatus.value = res
+                    }
+                    .onFailure { err ->
+                        _proxyTestStatus.value = ProxyTestResult(
+                            ok = false,
+                            latencyMs = 0,
+                            message = err.message ?: "连接失败"
+                        )
+                    }
+            } finally {
+                _testingProxy.update { false }
+            }
+        }
     }
 
     fun checkUpdates(silent: Boolean = false) {
