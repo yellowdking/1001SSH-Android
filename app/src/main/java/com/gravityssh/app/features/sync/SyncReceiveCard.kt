@@ -26,7 +26,7 @@ fun SyncReceiveCard(
     var roomOrUriInput by remember { mutableStateOf("") }
     var showPairScanner by remember { mutableStateOf(false) }
 
-    val isReceiveFlowActive = state.flowPurpose == "oneshot" &&
+    val isReceiveFlowActive = (state.flowPurpose in setOf("oneshot", "direct", "receive")) &&
         (state.flowRole == "responder" || state.flowRole == "receiver") &&
         (state.flowStage == SyncFlowStage.WAITING_PEER ||
             state.flowStage == SyncFlowStage.AWAITING_SAS_CONFIRM ||
@@ -80,10 +80,9 @@ fun SyncReceiveCard(
                 onClick = {
                     val target = normalizeSyncInput(roomOrUriInput)
                     if (target.isNotEmpty()) {
-                        if (isValidRoomCodeOrPairUri(target)) {
-                            roomOrUriInput = ""
+                        sync.startReceive(target) { ok ->
+                            if (ok) roomOrUriInput = ""
                         }
-                        sync.startReceive(target)
                     }
                 },
                 enabled = roomOrUriInput.isNotBlank() && !anyFlowBusy,
@@ -148,8 +147,9 @@ fun SyncReceiveCard(
             title = "扫码接收",
             onResult = { scanned ->
                 showPairScanner = false
-                roomOrUriInput = ""
-                sync.startReceive(scanned)
+                sync.startReceive(scanned) { ok ->
+                    if (ok) roomOrUriInput = ""
+                }
             },
             onDismiss = { showPairScanner = false }
         )
