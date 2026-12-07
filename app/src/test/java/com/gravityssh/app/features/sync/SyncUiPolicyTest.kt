@@ -46,9 +46,15 @@ class SyncUiPolicyTest {
     fun roomCodeOrPairUriValidation() {
         assertTrue(isValidRoomCodeOrPairUri("ABCD-1234"))
         assertTrue(isValidRoomCodeOrPairUri("synctool://pair?v=1#s=x"))
+        assertFalse(isValidRoomCodeOrPairUri("synctool://pair"))
+        assertFalse(isValidRoomCodeOrPairUri("synctool://pair?v=1"))
         assertFalse(isValidRoomCodeOrPairUri("synctool://relay?v=1"))
         assertFalse(isValidRoomCodeOrPairUri("ABC"))
         assertFalse(isValidRoomCodeOrPairUri(" "))
+        assertTrue(isValidGravitySshQrPayload("synctool://pair?v=1&r=ABCD1234#s=sec", SyncQrKind.PAIR))
+        assertFalse(isValidGravitySshQrPayload("synctool://pair?v=1", SyncQrKind.PAIR))
+        assertTrue(isValidGravitySshQrPayload("synctool://relay?v=1&u=https%3A%2F%2Fr#k=sec", SyncQrKind.RELAY))
+        assertFalse(isValidGravitySshQrPayload("synctool://relay?v=1", SyncQrKind.RELAY))
     }
 
     @Test
