@@ -71,6 +71,12 @@ class SettingsStore(
         }
     }
 
+    fun loadSshCache() {
+        scope.launch {
+            core.call<com.gravityssh.app.core.SSHCacheInfo>("getSSHCacheInfo")
+        }
+    }
+
     /** Applies [transform] to the current core settings and persists via `saveSettings`. */
     fun update(onSuccess: (() -> Unit)? = null, transform: (AppSettings) -> AppSettings) {
         val next = transform(_appSettings.value)
