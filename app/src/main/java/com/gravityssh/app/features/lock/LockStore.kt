@@ -10,6 +10,7 @@ import com.gravityssh.app.core.callUnit
 import com.gravityssh.app.core.rpc
 import com.gravityssh.app.core.security.LegacyMigrationOutcome
 import com.gravityssh.app.core.security.LegacyVaultMigrator
+import com.gravityssh.app.core.security.MasterKeyProvider
 import com.gravityssh.app.shared.Toaster
 import com.gravityssh.app.shared.runCatchingNonCancel
 import com.gravityssh.app.shared.userMessage
@@ -36,7 +37,8 @@ class LockStore(
     private val toaster: Toaster,
     private val localPrefs: LocalPrefs,
     private val migrator: LegacyVaultMigrator,
-    private val configProvider: CoreInitConfigProvider
+    private val configProvider: CoreInitConfigProvider,
+    private val masterKeyProvider: MasterKeyProvider? = null
 ) {
     private val _state = MutableStateFlow(LockUiState(biometricEnabled = localPrefs.settings.value.biometricLockEnabled))
     val state: StateFlow<LockUiState> = _state.asStateFlow()
@@ -189,8 +191,16 @@ class LockStore(
     fun resetVault(onResult: (Result<Unit>) -> Unit = {}) {
         scope.launch {
             val res: Result<Unit> = if (!coreInitialized) {
-                runCatchingNonCancel { configProvider.discardLocalVault() }
-                    .mapCatching { bootstrap() }
+                runCatchingNonCancel {
+                    masterKeyProvider?.resetMasterKey()
+                    masterKeyProvider?.resetBiometricAuthKey()
+                    migrator.discardLegacy()
+                    localPrefs.update { it.copy(biometricLockEnabled = false) }
+                    configProvider.discardLocalVault()
+                    bootstrap()
+                    val err = _state.value.startupError
+                    if (err != null) throw IllegalStateException(err)
+                }
             } else {
                 core.callUnit("resetVaultWithBackup").onSuccess {
                     migrator.discardLegacy()
