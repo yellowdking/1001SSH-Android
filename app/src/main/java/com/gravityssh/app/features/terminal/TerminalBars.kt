@@ -75,7 +75,7 @@ internal fun TerminalToolbarRow(
     viaSummary: String, showSearch: Boolean, touchMode: TouchCursorMode, touchSensitivity: TouchSensitivity, isAltScreen: Boolean,
     imeVisible: Boolean, onToggleKeyboard: () -> Unit,
     onCycleTouchMode: () -> Unit, onCycleTouchSensitivity: () -> Unit, onOpenSftp: () -> Unit,
-    onOpenTunnels: () -> Unit, onOpenOps: () -> Unit,
+    onOpenTunnels: () -> Unit, runningTunnelCount: Int = 0, onOpenOps: () -> Unit,
     onOpenShortcuts: () -> Unit,
     onOpenHistory: () -> Unit, onPaste: () -> Unit, onToggleSearch: () -> Unit, onReconnect: () -> Unit,
     canBroadcast: Boolean = false, broadcastEnabled: Boolean = false, onToggleBroadcast: () -> Unit = {},
@@ -87,7 +87,7 @@ internal fun TerminalToolbarRow(
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BarIcon(AgIcons.FolderOpen, "文件", AgCyan, onOpenSftp)
-                BarIcon(AgIcons.SwapHoriz, "隧道", AgCyan, onOpenTunnels)
+                TunnelToolbarIcon(runningTunnelCount, onOpenTunnels)
                 BarIcon(AgIcons.Tune, "运维", AgAccent, onOpenOps)
                 BarIcon(AgIcons.Bolt, "快捷", AgAccent, onOpenShortcuts)
                 BarIcon(AgIcons.History, "历史", AgMuted, onOpenHistory)
@@ -127,6 +127,62 @@ internal fun TerminalToolbarRow(
 @Composable
 private fun BarIcon(icon: ImageVector, desc: String, tint: Color, onClick: () -> Unit, sz: Int = 19) {
     IconButton(onClick = onClick, modifier = Modifier.size(34.dp)) { Icon(icon, desc, tint = tint, modifier = Modifier.size(sz.dp)) }
+}
+
+@Composable
+private fun TunnelToolbarIcon(runningCount: Int, onClick: () -> Unit) {
+    val active = runningCount > 0
+    Box(contentAlignment = Alignment.TopEnd) {
+        IconButton(onClick = onClick, modifier = Modifier.size(34.dp)) {
+            Icon(
+                AgIcons.SwapHoriz,
+                "隧道",
+                tint = if (active) AgSuccess else AgCyan,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        if (active) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 4.dp, end = 4.dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(AgSuccess)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TerminalBroadcastBanner(targetCount: Int, onDisable: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(AgWarning.copy(alpha = 0.16f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(AgWarning))
+            Text(
+                text = "广播输入 · $targetCount 台主机",
+                color = AgWarning,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+        Text(
+            text = "关闭",
+            color = AgWarning,
+            fontSize = 11.sp,
+            modifier = Modifier.clickable(onClick = onDisable).padding(horizontal = 4.dp, vertical = 2.dp)
+        )
+    }
 }
 
 @Composable
