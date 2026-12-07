@@ -22,12 +22,34 @@ internal fun redactUri(raw: String): String {
     return if (idx >= 0) normalized.substring(0, idx) + "#***" else normalized
 }
 
+internal fun isValidSynctoolPairUri(raw: String): Boolean {
+    val normalized = normalizeSyncInput(raw)
+    if (!normalized.startsWith("${SYNC_URI_SCHEME}pair", ignoreCase = true)) return false
+    val qIdx = normalized.indexOf('?')
+    val hIdx = normalized.indexOf('#')
+    if (qIdx < 0 || hIdx < 0 || hIdx <= qIdx + 1 || hIdx >= normalized.length - 1) return false
+    val query = normalized.substring(qIdx + 1, hIdx)
+    val fragment = normalized.substring(hIdx + 1)
+    return '=' in query && '=' in fragment
+}
+
+internal fun isValidSynctoolRelayUri(raw: String): Boolean {
+    val normalized = normalizeSyncInput(raw)
+    if (!normalized.startsWith("${SYNC_URI_SCHEME}relay", ignoreCase = true)) return false
+    val qIdx = normalized.indexOf('?')
+    val hIdx = normalized.indexOf('#')
+    if (qIdx < 0 || hIdx < 0 || hIdx <= qIdx + 1 || hIdx >= normalized.length - 1) return false
+    val query = normalized.substring(qIdx + 1, hIdx)
+    val fragment = normalized.substring(hIdx + 1)
+    return '=' in query && '=' in fragment
+}
+
 /** True for a synctool:// pair URI or an 8-char room code (dashes/spaces ignored). */
 internal fun isValidRoomCodeOrPairUri(raw: String): Boolean {
     val normalized = normalizeSyncInput(raw)
     if (normalized.isEmpty()) return false
     if (normalized.startsWith(SYNC_URI_SCHEME, ignoreCase = true)) {
-        return normalized.startsWith("${SYNC_URI_SCHEME}pair", ignoreCase = true)
+        return isValidSynctoolPairUri(normalized)
     }
     val clean = normalized.replace("-", "").replace(" ", "")
     return clean.length == 8 && clean.all { it.isLetterOrDigit() }
