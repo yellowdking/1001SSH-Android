@@ -277,6 +277,16 @@ class NavigationPolicyTest {
         onSelectTab(Routes.SETTINGS)
         assertEquals(listOf(Routes.SERVERS, Routes.SETTINGS), nav.backStack.toList())
         assertEquals(navCallsBefore, nav.navigateCalls)
+
+        // 4. Nested sub-route `settings -> tools -> tunnels` unwinds all sub-routes cleanly on tab switch
+        nav.openSubRouteSingleTop(Routes.TOOLS)
+        nav.openSubRouteSingleTop(Routes.TUNNELS)
+        assertTrue(isSettingsSubRoute(Routes.TUNNELS))
+        assertTrue(shouldHideBottomBar(Routes.TUNNELS, imeCoversBottomBar = false))
+        assertEquals(listOf(Routes.SERVERS, Routes.SETTINGS, Routes.TOOLS, Routes.TUNNELS), nav.backStack.toList())
+        onSelectTab(Routes.TERMINAL)
+        assertEquals(listOf(Routes.SERVERS, Routes.TERMINAL), nav.backStack.toList())
+        assertEquals(listOf(Routes.SETTINGS), nav.savedStates[Routes.SETTINGS])
     }
 
     @Test
@@ -454,11 +464,11 @@ class NavigationPolicyTest {
         val versionFile = sequenceOf(File("../VERSION"), File("VERSION")).firstOrNull { it.isFile }
             ?: error("Could not locate root VERSION file")
         val versionName = versionFile.readText().trim()
-        assertEquals("2.1.0", versionName)
+        assertEquals("2.2.0", versionName)
         val parts = versionName.substringBefore('+').substringBefore('-').split('.').map { it.toInt() }
         assertEquals(3, parts.size)
         val versionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
-        assertEquals(20100, versionCode)
+        assertEquals(20200, versionCode)
 
         val relayCardText = File(uiDir, "sync/SyncRelayCard.kt").readText()
         assertTrue(relayCardText.contains("启用官方中继"))
