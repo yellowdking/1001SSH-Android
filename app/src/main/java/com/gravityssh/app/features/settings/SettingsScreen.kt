@@ -119,6 +119,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 AgSwitchRow("自动补全", appSettings.autocompleteEnabled) { v -> settings.update { it.copy(autocompleteEnabled = v) } }
                 AgSwitchRow("历史命令补全", appSettings.autocompleteFromHistory) { v -> settings.update { it.copy(autocompleteFromHistory = v) } }
+                AgSwitchRow("默认英文输入", appSettings.autoSwitchEnglishIme) { v -> settings.update { it.copy(autoSwitchEnglishIme = v) } }
                 AgSwitchRow("SFTP 跟随终端目录", appSettings.sftpFollowTerminal) { v -> settings.update { it.copy(sftpFollowTerminal = v) } }
                 AgSwitchRow("主机监控", appSettings.monitorBarEnabled) { v -> settings.update { it.copy(monitorBarEnabled = v) } }
                 AgSwitchRow("粘贴拦截", appSettings.pasteGuardEnabled) { v -> settings.update { it.copy(pasteGuardEnabled = v) } }
