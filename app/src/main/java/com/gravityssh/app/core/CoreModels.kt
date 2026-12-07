@@ -82,6 +82,8 @@ data class ServerView(
     val keepAliveSeconds: Int = 30,
     val defaultRemotePath: String = "",
     val startupCommand: String = "",
+    val tmuxAutoAttach: Boolean = false,
+    val tmuxSessionName: String = "",
     val notes: String = "",
     val createdAt: String = "",
     val updatedAt: String = "",
@@ -131,6 +133,8 @@ data class ServerSaveRequest(
     val keepAliveSeconds: Int = 30,
     val defaultRemotePath: String = "",
     val startupCommand: String = "",
+    val tmuxAutoAttach: Boolean = false,
+    val tmuxSessionName: String = "",
     val notes: String = ""
 )
 
@@ -430,6 +434,7 @@ data class SyncInboxItem(
     val keyCount: Int = 0,
     val shortcutCount: Int = 0,
     val templateCount: Int = 0,
+    val tunnelCount: Int = 0,
     val pairingBroken: Boolean = false,
     val errorMessage: String = ""
 )
@@ -458,7 +463,8 @@ data class SyncFlowSession(
     val serverCount: Int = 0,
     val keyCount: Int = 0,
     val shortcutCount: Int = 0,
-    val templateCount: Int = 0
+    val templateCount: Int = 0,
+    val tunnelCount: Int = 0
 )
 
 @Serializable
@@ -471,7 +477,8 @@ data class SyncReceivePreview(
     val serverCount: Int = 0,
     val keyCount: Int = 0,
     val shortcutCount: Int = 0,
-    val templateCount: Int = 0
+    val templateCount: Int = 0,
+    val tunnelCount: Int = 0
 )
 
 @Serializable
@@ -503,7 +510,168 @@ data class SyncImportSummary(
     val shortcutsAdded: Int = 0,
     val shortcutsUpdated: Int = 0,
     val templatesAdded: Int = 0,
-    val templatesUpdated: Int = 0
+    val templatesUpdated: Int = 0,
+    val tunnelsAdded: Int = 0,
+    val tunnelsUpdated: Int = 0
+)
+
+// ---- v2.2.0: Tunnels, Ops, Batch, Latency, Peer SFTP, Snapshots ----
+
+object TunnelMode {
+    const val LOCAL = "local"
+    const val REMOTE = "remote"
+    const val DYNAMIC = "dynamic"
+}
+
+object TunnelStatusValue {
+    const val STOPPED = "stopped"
+    const val RUNNING = "running"
+    const val ERROR = "error"
+}
+
+@Serializable
+data class TunnelRule(
+    val id: String = "",
+    val serverId: String = "",
+    val name: String = "",
+    val mode: String = TunnelMode.LOCAL,
+    val bindHost: String = "127.0.0.1",
+    val listenPort: Int = 0,
+    val targetHost: String = "",
+    val targetPort: Int = 0,
+    val autoStart: Boolean = false,
+    val createdAt: String = "",
+    val updatedAt: String = ""
+)
+
+@Serializable
+data class TunnelView(
+    val id: String = "",
+    val serverId: String = "",
+    val name: String = "",
+    val mode: String = TunnelMode.LOCAL,
+    val bindHost: String = "127.0.0.1",
+    val listenPort: Int = 0,
+    val targetHost: String = "",
+    val targetPort: Int = 0,
+    val autoStart: Boolean = false,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+    val serverName: String = "",
+    val status: String = TunnelStatusValue.STOPPED,
+    val listenAddr: String = "",
+    val targetAddr: String = "",
+    val activeConns: Int = 0,
+    val bytesTx: Long = 0,
+    val bytesRx: Long = 0,
+    val lastError: String = ""
+) {
+    fun toRule(): TunnelRule = TunnelRule(
+        id = id,
+        serverId = serverId,
+        name = name,
+        mode = mode,
+        bindHost = bindHost,
+        listenPort = listenPort,
+        targetHost = targetHost,
+        targetPort = targetPort,
+        autoStart = autoStart,
+        createdAt = createdAt,
+        updatedAt = updatedAt
+    )
+}
+
+@Serializable
+data class ListeningPortItem(
+    val proto: String = "",
+    val localAddr: String = "",
+    val port: Int = 0,
+    val pid: Int = 0,
+    val process: String = ""
+)
+
+@Serializable
+data class ProcessItem(
+    val pid: Int = 0,
+    val user: String = "",
+    val cpuPercent: Double = 0.0,
+    val memPercent: Double = 0.0,
+    val command: String = ""
+)
+
+@Serializable
+data class DockerContainerItem(
+    val id: String = "",
+    val name: String = "",
+    val image: String = "",
+    val state: String = "",
+    val status: String = "",
+    val ports: String = ""
+)
+
+@Serializable
+data class OpsSnapshot(
+    val ports: List<ListeningPortItem> = emptyList(),
+    val processes: List<ProcessItem> = emptyList(),
+    val containers: List<DockerContainerItem> = emptyList(),
+    val dockerAvailable: Boolean = false,
+    val collectedAt: String = ""
+)
+
+@Serializable
+data class BatchExecRequest(
+    val serverIds: List<String> = emptyList(),
+    val group: String = "",
+    val command: String = "",
+    val timeoutSec: Int = 0
+)
+
+@Serializable
+data class BatchExecResult(
+    val serverId: String = "",
+    val serverName: String = "",
+    val host: String = "",
+    val ok: Boolean = false,
+    val exitCode: Int = 0,
+    val durationMs: Long = 0,
+    val output: String = "",
+    val error: String = ""
+)
+
+@Serializable
+data class ServerLatencyResult(
+    val serverId: String = "",
+    val reachable: Boolean = false,
+    val latencyMs: Long = 0,
+    val checkedAt: String = "",
+    val error: String = ""
+)
+
+@Serializable
+data class SFTPPeerTransferRequest(
+    val srcSessionId: String = "",
+    val srcPaths: List<String> = emptyList(),
+    val dstSessionId: String = "",
+    val dstServerId: String = "",
+    val dstDir: String = ""
+)
+
+@Serializable
+data class SFTPPeerTransferResult(
+    val filesTransferred: Int = 0,
+    val bytesTransferred: Long = 0,
+    val dstDir: String = ""
+)
+
+@Serializable
+data class VaultSnapshotInfo(
+    val id: String = "",
+    val createdAt: String = "",
+    val reason: String = "",
+    val sizeBytes: Long = 0,
+    val serverCount: Int = 0,
+    val keyCount: Int = 0,
+    val shortcutCount: Int = 0
 )
 
 // ---- Event stream ----
@@ -519,7 +687,8 @@ data class CoreEventEnvelope(
     val progress: TransferProgress? = null,
     val items: List<SyncInboxItem>? = null,
     val status: SyncFlowStatus? = null,
-    val serverId: String? = null
+    val serverId: String? = null,
+    val tunnel: TunnelView? = null
 )
 
 // ---- Legacy Android vault import (importLegacyVault RPC) ----
@@ -565,6 +734,8 @@ data class ServerConfig(
     val keepAliveSeconds: Int = 30,
     val defaultRemotePath: String = "",
     val startupCommand: String = "",
+    val tmuxAutoAttach: Boolean = false,
+    val tmuxSessionName: String = "",
     val notes: String = "",
     val createdAt: String = "",
     val updatedAt: String = "",
@@ -585,12 +756,15 @@ data class SSHKeyRecord(
     val createdAt: String = ""
 )
 
+typealias LegacyAndroidServer = ServerConfig
+
 @Serializable
 data class LegacyAndroidImportRequest(
     val servers: List<ServerConfig> = emptyList(),
     val sshKeys: List<SSHKeyRecord> = emptyList(),
     val shortcuts: List<CommandShortcut> = emptyList(),
     val templates: List<BuiltinTemplate> = emptyList(),
+    val tunnels: List<TunnelRule> = emptyList(),
     val history: List<CommandRecord> = emptyList(),
     val settings: AppSettings? = null,
     /** models.VaultSyncState passthrough (masterSeedB64u, localLabel, devices, ...). */
