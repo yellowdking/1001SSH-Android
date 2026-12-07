@@ -177,7 +177,7 @@ class LegacyGsvaMigrator(
             return LegacyMigrationOutcome.Failed(it.message ?: "导入失败")
         }
 
-        val relay = legacyCustomRelayUri(data.syncState)
+        val relay = legacyCustomRelayUri(data.syncState, data.settings)
         if (relay.isNotBlank()) {
             core.callUnit("setCustomSyncRelay", rpc("rawUri" to relay))
         }
@@ -268,7 +268,11 @@ class LegacyGsvaMigrator(
 
         private fun JsonObject.str(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
-        internal fun legacyCustomRelayUri(state: JsonObject?): String = state?.str("customRelayUri").orEmpty().trim()
+        internal fun legacyCustomRelayUri(state: JsonObject?, settings: LegacySettings? = null): String {
+            val fromState = state?.str("customRelayUri").orEmpty().ifBlank { state?.str("customRelayUrl").orEmpty() }.trim()
+            if (fromState.isNotEmpty()) return fromState
+            return settings?.syncRelayUrl.orEmpty().trim()
+        }
 
         /** Legacy `SyncVaultState` -> Go `models.VaultSyncState` (customRelay is restored via RPC afterwards). */
         internal fun mapSyncState(state: JsonObject?): JsonElement? {
