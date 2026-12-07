@@ -11,15 +11,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import com.gravityssh.app.ui.AppViewModel
-import com.gravityssh.app.ui.AppViewModelFactory
-import com.gravityssh.app.ui.navigation.GravitySshRoot
-import com.gravityssh.app.ui.theme.GravitySshTheme
+import com.gravityssh.app.core.AppGraph
+import com.gravityssh.app.shared.navigation.GravitySshRoot
+import com.gravityssh.app.shared.theme.GravitySshTheme
 
 class MainActivity : FragmentActivity() {
 
-    private var appContainer: AppContainer? = null
+    private lateinit var graph: AppGraph
     private var backgroundedAtElapsedMs: Long = 0L
 
     private val notificationPermLauncher = registerForActivityResult(
@@ -35,43 +35,32 @@ class MainActivity : FragmentActivity() {
         )
         requestNotificationPermissionOnceIfNeeded()
 
-        val container = GravitySshApp.from(this)
-        appContainer = container
-        val viewModel = ViewModelProvider(
-            this,
-            AppViewModelFactory(container)
-        )[AppViewModel::class.java]
+        val app = GravitySshApp.from(this)
+        graph = ViewModelProvider(this, GraphFactory(app))[AppGraph::class.java]
 
         setContent {
             GravitySshTheme {
-                GravitySshRoot(viewModel = viewModel)
+                GravitySshRoot(graph = graph)
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
-        val container = appContainer
-        container?.sshSessionManager?.setAppForeground(true)
         val bgAt = backgroundedAtElapsedMs
         backgroundedAtElapsedMs = 0L
-        if (container != null && bgAt > 0L) {
-            val now = SystemClock.elapsedRealtime()
-            if (container.vaultRepository.shouldAutoLock(bgAt, now)) {
-                // Synchronous memory wipe + locked=true emission (<0.1ms) prevents 1-frame plaintext UI flash;
-                // dirty vault snapshot (if any) flushes asynchronously on VaultRepository's ioScope.
-                container.vaultRepository.lockNow()
-            }
+        if (bgAt > 0L && graph.lock.shouldAutoLock(bgAt, SystemClock.elapsedRealtime())) {
+            // UI locks synchronously (no plaintext frame); the core lock RPC follows asynchronously.
+            graph.lock.lockNow()
         }
+        graph.onAppStart()
     }
 
     override fun onStop() {
-        val container = appContainer
         if (!isChangingConfigurations) {
-            container?.sshSessionManager?.setAppForeground(false)
+            graph.onAppStop()
             backgroundedAtElapsedMs = SystemClock.elapsedRealtime()
         }
-        container?.vaultRepository?.flushPendingHistoryAsync()
         super.onStop()
     }
 
@@ -95,6 +84,12 @@ class MainActivity : FragmentActivity() {
                 notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+    }
+
+    /** Hands out the process-wide [AppGraph] so Activity recreation never re-initialises the Go core. */
+    private class GraphFactory(private val app: GravitySshApp) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = app.graph as T
     }
 
     companion object {
