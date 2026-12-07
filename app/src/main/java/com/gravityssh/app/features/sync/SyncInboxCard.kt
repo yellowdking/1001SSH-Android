@@ -123,7 +123,7 @@ internal fun SyncInboxSectionCard(
                                 }
                             } else {
                                 Text(
-                                    text = "${item.serverCount} 主机 · ${item.keyCount} 密钥 · ${item.shortcutCount} 快捷命令 · ${item.templateCount} 模板",
+                                    text = "${item.serverCount} 主机 · ${item.keyCount} 密钥 · ${item.shortcutCount} 快捷命令 · ${item.templateCount} 模板 · ${item.tunnelCount} 隧道",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = AgMuted
                                 )
