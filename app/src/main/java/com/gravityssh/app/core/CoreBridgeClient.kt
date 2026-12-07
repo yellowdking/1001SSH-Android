@@ -1,0 +1,105 @@
+package com.gravityssh.app.core
+
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.encodeToJsonElement
+import kotlinx.serialization.decodeFromJsonElement
+
+/** Failure of a Go core RPC ({ok:false,error,errorCode}) or of the bridge itself. */
+class CoreException(message: String, val code: String = "") : Exception(message)
+
+/** Decoded `{ok,data,error,errorCode}` RPC envelope. */
+data class RpcResult(
+    val ok: Boolean,
+    val data: JsonElement? = null,
+    val error: String = "",
+    val errorCode: String = ""
+)
+
+/** Typed view of one element returned by WaitEvents. */
+sealed interface CoreEvent {
+    class TerminalData(val sessionId: String, val bytes: ByteArray) : CoreEvent
+    data class SessionStatus(val session: SessionInfo) : CoreEvent
+    data class SessionCwd(val sessionId: String, val path: String) : CoreEvent
+    data class SftpProgress(val progress: TransferProgress) : CoreEvent
+    data class SyncInbox(val items: List<SyncInboxItem>) : CoreEvent
+    data class SyncFlow(val status: SyncFlowStatus) : CoreEvent
+    data class HistoryUpdated(val serverId: String?) : CoreEvent
+    data object VaultLocked : CoreEvent
+    data class Unknown(val type: String) : CoreEvent
+}
+
+data class CoreInitConfig(
+    val dataDir: String,
+    val tempDir: String,
+    val deviceName: String,
+    val appVersion: String,
+    val deviceKeyHex: String
+)
+
+/**
+ * Single seam between Kotlin and the unified Go core (gravitycore.aar).
+ * All slice stores talk to Go exclusively through this interface; unit tests use a fake.
+ */
+interface CoreBridgeClient {
+    /** Every non-RPC event pushed by the core. Collect continuously; terminal bytes are not replayed. */
+    val events: SharedFlow<CoreEvent>
+
+    suspend fun init(config: CoreInitConfig): Result<VaultLockState>
+
+    suspend fun callRaw(method: String, payloadJson: String = "{}"): RpcResult
+
+    /** Synchronous raw PTY write (call from a background thread, preserve ordering per session). */
+    fun writeInput(sessionId: String, data: ByteArray): Boolean
+
+    fun setSuspended(suspended: Boolean)
+
+    fun shutdown()
+}
+
+val EmptyPayload: JsonElement = JsonObject(emptyMap())
+
+/** Builds a JSON object payload from simple values (String/Boolean/Number/List/JsonElement/null). */
+fun rpc(vararg pairs: Pair<String, Any?>): JsonObject =
+    JsonObject(pairs.associate { (k, v) -> k to toJsonElement(v) })
+
+private fun toJsonElement(v: Any?): JsonElement = when (v) {
+    null -> JsonNull
+    is JsonElement -> v
+    is String -> JsonPrimitive(v)
+    is Boolean -> JsonPrimitive(v)
+    is Number -> JsonPrimitive(v)
+    is Iterable<*> -> JsonArray(v.map { toJsonElement(it) })
+    else -> JsonPrimitive(v.toString())
+}
+
+inline fun <reified T> payloadOf(value: T): JsonElement = CoreJson.json.encodeToJsonElement(value)
+
+/** Calls [method] and decodes `data` as [Resp]. */
+suspend inline fun <reified Resp> CoreBridgeClient.call(
+    method: String,
+    payload: JsonElement = EmptyPayload
+): Result<Resp> {
+    val res = callRaw(method, payload.toString())
+    if (!res.ok) return Result.failure(CoreException(res.error.ifBlank { "操作失败" }, res.errorCode))
+    return try {
+        val data = res.data ?: JsonNull
+        Result.success(CoreJson.json.decodeFromJsonElement<Resp>(data))
+    } catch (t: Throwable) {
+        Result.failure(CoreException("核心返回格式异常", "decode"))
+    }
+}
+
+/** Calls [method] ignoring `data`. */
+suspend fun CoreBridgeClient.callUnit(
+    method: String,
+    payload: JsonElement = EmptyPayload
+): Result<Unit> {
+    val res = callRaw(method, payload.toString())
+    return if (res.ok) Result.success(Unit)
+    else Result.failure(CoreException(res.error.ifBlank { "操作失败" }, res.errorCode))
+}
