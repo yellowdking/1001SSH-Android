@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -73,7 +74,7 @@ class SftpStoreTest {
     }
 
     @Test
-    fun listFiltersHiddenEntries() = runTest {
+    fun listFiltersHiddenEntries() = runTest(UnconfinedTestDispatcher()) {
         core.respond(
             "sftpList",
             """{"path":"/h","parent":"/","entries":[{"name":".x","path":"/h/.x"},{"name":"y","path":"/h/y"}]}"""
@@ -85,7 +86,7 @@ class SftpStoreTest {
     }
 
     @Test
-    fun mkdirSendsPathAndBumpsTick() = runTest {
+    fun mkdirSendsPathAndBumpsTick() = runTest(UnconfinedTestDispatcher()) {
         core.respond("sftpMkdir")
         val store = newStore()
         var done: Result<Unit>? = null
@@ -96,7 +97,7 @@ class SftpStoreTest {
     }
 
     @Test
-    fun failedOpToastsAndKeepsTick() = runTest {
+    fun failedOpToastsAndKeepsTick() = runTest(UnconfinedTestDispatcher()) {
         core.fail("sftpDelete", "拒绝")
         val toasts = collectToasts()
         val store = newStore()
@@ -106,7 +107,7 @@ class SftpStoreTest {
     }
 
     @Test
-    fun uploadStagesTempFileAndCleansUp() = runTest {
+    fun uploadStagesTempFileAndCleansUp() = runTest(UnconfinedTestDispatcher()) {
         var seenContent: String? = null
         var seenName: String? = null
         core.respondWith("sftpUploadFiles") { payload ->
@@ -132,7 +133,7 @@ class SftpStoreTest {
     }
 
     @Test
-    fun uploadFailureToastsAndCleansUp() = runTest {
+    fun uploadFailureToastsAndCleansUp() = runTest(UnconfinedTestDispatcher()) {
         core.fail("sftpUploadFiles", "磁盘已满")
         val toasts = collectToasts()
         val store = newStore()
@@ -143,7 +144,7 @@ class SftpStoreTest {
     }
 
     @Test
-    fun downloadCopiesToOutputAndCleansTemp() = runTest {
+    fun downloadCopiesToOutputAndCleansTemp() = runTest(UnconfinedTestDispatcher()) {
         core.respondWith("sftpDownloadFile") { payload ->
             val o = com.gravityssh.app.core.CoreJson.json.parseToJsonElement(payload) as kotlinx.serialization.json.JsonObject
             File(o["localDestPath"]!!.jsonPrimitive.content).writeText("data")
@@ -159,7 +160,7 @@ class SftpStoreTest {
     }
 
     @Test
-    fun folderDownloadUsesArchiveRpc() = runTest {
+    fun folderDownloadUsesArchiveRpc() = runTest(UnconfinedTestDispatcher()) {
         core.respondWith("sftpDownloadFolderArchive") { payload ->
             val o = com.gravityssh.app.core.CoreJson.json.parseToJsonElement(payload) as kotlinx.serialization.json.JsonObject
             File(o["localDestPath"]!!.jsonPrimitive.content).writeText("tgz")
@@ -172,7 +173,7 @@ class SftpStoreTest {
     }
 
     @Test
-    fun downloadFailureDeletesPartialDocument() = runTest {
+    fun downloadFailureDeletesPartialDocument() = runTest(UnconfinedTestDispatcher()) {
         core.fail("sftpDownloadFile", "无权限")
         val toasts = collectToasts()
         val store = newStore()
@@ -183,7 +184,7 @@ class SftpStoreTest {
     }
 
     @Test
-    fun outputOpenFailureDeletesDocument() = runTest {
+    fun outputOpenFailureDeletesDocument() = runTest(UnconfinedTestDispatcher()) {
         core.respondWith("sftpDownloadFile") { payload ->
             val o = com.gravityssh.app.core.CoreJson.json.parseToJsonElement(payload) as kotlinx.serialization.json.JsonObject
             File(o["localDestPath"]!!.jsonPrimitive.content).writeText("data")
@@ -198,14 +199,14 @@ class SftpStoreTest {
     }
 
     @Test
-    fun progressEventIgnoredWithoutActiveTransfer() = runTest {
+    fun progressEventIgnoredWithoutActiveTransfer() = runTest(UnconfinedTestDispatcher()) {
         val store = newStore()
         core.emit(CoreEvent.SftpProgress(TransferProgress(sessionId = "s1", percent = 50)))
         assertFalse(store.state.value.transfers.containsKey("s1"))
     }
 
     @Test
-    fun pendingDownloadTargetIsConsumedOnce() = runTest {
+    fun pendingDownloadTargetIsConsumedOnce() = runTest(UnconfinedTestDispatcher()) {
         val store = newStore()
         store.setPendingDownloadTarget("s1", "/a", "a", true)
         assertEquals(PendingSftpDownload("/a", "a", true), store.consumePendingDownloadTarget("s1"))
@@ -213,7 +214,7 @@ class SftpStoreTest {
     }
 
     @Test
-    fun vaultLockPurgesTempFiles() = runTest {
+    fun vaultLockPurgesTempFiles() = runTest(UnconfinedTestDispatcher()) {
         val store = newStore()
         File(cache, "sftp-tmp-stale").mkdirs()
         File(cache, "other").mkdirs()
@@ -226,5 +227,33 @@ class SftpStoreTest {
     fun archiveNameSupport() {
         assertTrue(SftpArchiveOps.isSupportedArchiveName("A.TAR.GZ"))
         assertFalse(SftpArchiveOps.isSupportedArchiveName("a.txt"))
+    }
+
+    @Test
+    fun transferToServerCallsPeerRpcAndReportsCompletion() = runTest(UnconfinedTestDispatcher()) {
+        core.respond(
+            "sftpTransferToServer",
+            """{"filesTransferred":3,"bytesTransferred":1048576,"dstDir":"/tmp"}"""
+        )
+        val toasts = collectToasts()
+        val store = newStore()
+        var doneFiles = -1
+        store.transferToServer(
+            srcSessionId = "s1",
+            srcPaths = listOf("/var/www/app.tar.gz"),
+            dstServerId = "srv-2",
+            dstDir = "/tmp"
+        ) { res ->
+            doneFiles = res.getOrThrow().filesTransferred
+        }
+        advanceUntilIdle()
+
+        assertEquals(3, doneFiles)
+        val payload = core.callsOf("sftpTransferToServer").single().payload
+        assertEquals("s1", payload["srcSessionId"]!!.jsonPrimitive.content)
+        assertEquals("srv-2", payload["dstServerId"]!!.jsonPrimitive.content)
+        assertEquals("/tmp", payload["dstDir"]!!.jsonPrimitive.content)
+        assertEquals(listOf("/var/www/app.tar.gz"), payload["srcPaths"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("跨机传输完成 (3)"), toasts)
     }
 }
