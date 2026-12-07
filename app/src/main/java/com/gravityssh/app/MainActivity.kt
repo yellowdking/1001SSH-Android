@@ -15,7 +15,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.gravityssh.app.core.AppGraph
 import com.gravityssh.app.shared.navigation.GravitySshRoot
+import com.gravityssh.app.shared.theme.AgSkin
+import com.gravityssh.app.shared.theme.AgThemeState
 import com.gravityssh.app.shared.theme.GravitySshTheme
+import com.gravityssh.app.shared.theme.palette
+import androidx.compose.ui.graphics.toArgb
 
 class MainActivity : FragmentActivity() {
 
@@ -29,13 +33,24 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         backgroundedAtElapsedMs = savedInstanceState?.getLong(KEY_BACKGROUNDED_AT_ELAPSED_MS, 0L) ?: 0L
+        val app = GravitySshApp.from(this)
+        val initialSkin = AgSkin.fromId(app.localPrefs.settings.value.theme)
+        AgThemeState.currentSkin = initialSkin
+        val initialPalette = initialSkin.palette()
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(0xFF0B0D12.toInt()),
-            navigationBarStyle = SystemBarStyle.dark(0xFF10131A.toInt())
+            statusBarStyle = if (initialSkin.isLight) {
+                SystemBarStyle.light(initialPalette.bg.toArgb(), initialPalette.border.toArgb())
+            } else {
+                SystemBarStyle.dark(initialPalette.bg.toArgb())
+            },
+            navigationBarStyle = if (initialSkin.isLight) {
+                SystemBarStyle.light(initialPalette.surface.toArgb(), initialPalette.border.toArgb())
+            } else {
+                SystemBarStyle.dark(initialPalette.surface.toArgb())
+            }
         )
         requestNotificationPermissionOnceIfNeeded()
 
-        val app = GravitySshApp.from(this)
         graph = ViewModelProvider(this, GraphFactory(app))[AppGraph::class.java]
 
         setContent {
