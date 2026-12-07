@@ -5,12 +5,13 @@ object Routes {
     const val TERMINAL = "terminal"
     const val KEYS = "keys"
     const val TOOLS = "tools"
+    const val TUNNELS = "tunnels"
     const val SETTINGS = "settings"
     const val SYNC = "sync"
 }
 
 internal fun isSettingsSubRoute(route: String?): Boolean =
-    route == Routes.SYNC || route == Routes.KEYS || route == Routes.TOOLS
+    route == Routes.SYNC || route == Routes.KEYS || route == Routes.TOOLS || route == Routes.TUNNELS
 
 internal fun isTopLevelTabSelected(currentRoute: String, tabRoute: String): Boolean =
     currentRoute == tabRoute || (tabRoute == Routes.SETTINGS && isSettingsSubRoute(currentRoute))
@@ -38,9 +39,11 @@ internal inline fun executeTopLevelTabNavigation(
     navigateSaveAndRestoreState: (route: String) -> Unit
 ) {
     if (!hasStartDestination()) return
-    val curRoute = currentRoute()
-    if (curRoute != null && isSettingsSubRoute(curRoute)) {
-        popSubRouteDiscardState(curRoute)
+    var guard = 0
+    while (guard++ < 4) {
+        val curRoute = currentRoute() ?: break
+        if (!isSettingsSubRoute(curRoute)) break
+        if (!popSubRouteDiscardState(curRoute)) break
     }
     if (currentRoute() == targetRoute) return
     if (targetRoute == Routes.SERVERS && popToServersSaveState()) {
