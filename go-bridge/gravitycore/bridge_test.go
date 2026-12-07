@@ -16,12 +16,18 @@ func TestBridgeInitAndCall(t *testing.T) {
 	dir := t.TempDir()
 	key := strings.Repeat("ab", 32)
 	var r rpcResp
-	if err := json.Unmarshal([]byte(Init(dir, dir, "test", "2.1.0", key)), &r); err != nil || !r.OK {
+	if err := json.Unmarshal([]byte(Init(dir, dir, "test", "2.2.0", key)), &r); err != nil || !r.OK {
 		t.Fatalf("init failed: %v %+v", err, r)
 	}
 	defer Shutdown()
 	if err := json.Unmarshal([]byte(CallJSON("getVaultLockState", "{}")), &r); err != nil || !r.OK {
 		t.Fatalf("getVaultLockState failed: %v %+v", err, r)
+	}
+	if err := json.Unmarshal([]byte(CallJSON("listTunnels", `{"serverId":""}`)), &r); err != nil || !r.OK {
+		t.Fatalf("listTunnels failed: %v %+v", err, r)
+	}
+	if err := json.Unmarshal([]byte(CallJSON("listVaultSnapshots", "{}")), &r); err != nil || !r.OK {
+		t.Fatalf("listVaultSnapshots failed: %v %+v", err, r)
 	}
 	if got := WaitEvents(1, 8); got != "[]" {
 		t.Fatalf("unexpected events: %s", got)
