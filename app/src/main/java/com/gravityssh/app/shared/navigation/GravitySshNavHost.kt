@@ -47,6 +47,7 @@ import com.gravityssh.app.features.settings.SettingsScreen
 import com.gravityssh.app.features.sync.SyncScreen
 import com.gravityssh.app.features.terminal.TerminalWorkspaceScreen
 import com.gravityssh.app.features.tools.ToolsScreen
+import com.gravityssh.app.features.tunnels.TunnelsScreen
 import com.gravityssh.app.shared.theme.AgAccent
 import com.gravityssh.app.shared.theme.AgBg
 import com.gravityssh.app.shared.theme.AgElevated
@@ -250,6 +251,7 @@ private fun GravityUnlockedContent(
                     ServersScreen(
                         hosts = graph.hosts,
                         keys = graph.keys,
+                        batch = graph.batch,
                         onConnectAndOpenTerminal = { server ->
                             graph.terminal.openSessionAsync(server)
                             onSelectTab(Routes.TERMINAL)
@@ -263,6 +265,9 @@ private fun GravityUnlockedContent(
                         terminal = graph.terminal,
                         sftp = graph.sftp,
                         tools = graph.tools,
+                        hosts = graph.hosts,
+                        tunnels = graph.tunnels,
+                        ops = graph.ops,
                         settings = graph.settings,
                         onJumpToServers = { onSelectTab(Routes.SERVERS) },
                         onOverlayOpenChange = { terminalOverlayOpen = it }
@@ -278,9 +283,19 @@ private fun GravityUnlockedContent(
                 composable(Routes.TOOLS) {
                     ToolsScreen(
                         tools = graph.tools,
+                        hosts = graph.hosts,
+                        batch = graph.batch,
                         activeSessionId = graph.activeSessionId,
                         onJumpToTerminal = { onSelectTab(Routes.TERMINAL) },
+                        onOpenTunnels = { navController.navigate(Routes.TUNNELS) { launchSingleTop = true } },
                         onBack = { navController.popBackStack(Routes.TOOLS, inclusive = true) }
+                    )
+                }
+                composable(Routes.TUNNELS) {
+                    TunnelsScreen(
+                        tunnels = graph.tunnels,
+                        hosts = graph.hosts,
+                        onBack = { navController.popBackStack(Routes.TUNNELS, inclusive = true) }
                     )
                 }
                 composable(Routes.SETTINGS) {
@@ -289,10 +304,12 @@ private fun GravityUnlockedContent(
                         lock = graph.lock,
                         diagnostics = graph.diagnostics,
                         hosts = graph.hosts,
+                        snapshots = graph.snapshots,
                         navSummary = graph.navSummary,
                         onOpenSync = { navController.navigate(Routes.SYNC) { launchSingleTop = true } },
                         onOpenKeys = { navController.navigate(Routes.KEYS) { launchSingleTop = true } },
-                        onOpenTools = { navController.navigate(Routes.TOOLS) { launchSingleTop = true } }
+                        onOpenTools = { navController.navigate(Routes.TOOLS) { launchSingleTop = true } },
+                        onOpenTunnels = { navController.navigate(Routes.TUNNELS) { launchSingleTop = true } }
                     )
                 }
                 composable(Routes.SYNC) {
