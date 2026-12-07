@@ -32,7 +32,7 @@ android {
         applicationId = "com.gravityssh.app"
         minSdk = 29
         targetSdk = 35
-        // Synchronized with root VERSION = "2.0.4" -> versionCode = 20004, versionName = "2.0.4"
+        // Synchronized with root VERSION = "2.1.0" -> versionCode = 20100, versionName = "2.1.0"
         versionCode = appVersionCode
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -107,19 +107,9 @@ android {
                 "META-INF/DEPENDENCIES",
                 "META-INF/LICENSE*",
                 "META-INF/NOTICE*",
-                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
-                "META-INF/versions/9/module-info.class",
                 "META-INF/*.SF",
                 "META-INF/*.DSA",
-                "META-INF/*.RSA",
-                "META-INF/BCKEY.DSA",
-                "META-INF/BCKEY.SF",
-                "META-INF/BC1024KE.DSA",
-                "META-INF/BC1024KE.SF",
-                "META-INF/BC2048KE.DSA",
-                "META-INF/BC2048KE.SF",
-                // Exclude ~1.21 MB of unused BouncyCastle Picnic PQC lookup tables
-                "org/bouncycastle/pqc/**"
+                "META-INF/*.RSA"
             )
         }
     }
@@ -140,7 +130,14 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":synctool-sdk"))
+    // Unified Go core: CI runs `gomobile bind` into app/libs/gravitycore.aar. Without the AAR (local/IDE/JVM tests)
+    // the signature-identical stub keeps everything compiling; it is never packaged.
+    if (file("libs/gravitycore.aar").exists()) {
+        implementation(files("libs/gravitycore.aar"))
+    } else {
+        compileOnly(project(":gravitycore-stub"))
+        testImplementation(project(":gravitycore-stub"))
+    }
 
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
@@ -162,14 +159,6 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-
-    // SSHJ + BouncyCastle + Ed25519
-    implementation("com.hierynomus:sshj:0.39.0")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
-    implementation("org.bouncycastle:bcpkix-jdk18on:1.79")
-    runtimeOnly("net.i2p.crypto:eddsa:0.3.0")
-    runtimeOnly("org.slf4j:slf4j-nop:2.0.16")
 
     // QR Code generation & CameraX scanning
     implementation("com.google.zxing:core:3.5.3")
