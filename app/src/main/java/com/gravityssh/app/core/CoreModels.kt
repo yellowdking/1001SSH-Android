@@ -247,6 +247,7 @@ data class CompletionItem(
 
 @Serializable
 data class AppSettings(
+    val theme: String = "dark",
     val autocompleteEnabled: Boolean = true,
     val autocompleteFromHistory: Boolean = true,
     val autoOpenSftp: Boolean = true,
