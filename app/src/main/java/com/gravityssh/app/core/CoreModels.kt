@@ -407,7 +407,12 @@ data class SyncOverview(
     val localDeviceId: String = "",
     val localDeviceLabel: String = "",
     val relay: SyncRelayStatus = SyncRelayStatus(),
-    val pairedDevices: List<SyncPairedDevice> = emptyList()
+    val pairedDevices: List<SyncPairedDevice> = emptyList(),
+    val serverCount: Int = 0,
+    val keyCount: Int = 0,
+    val shortcutCount: Int = 0,
+    val templateCount: Int = 0,
+    val tunnelCount: Int = 0
 )
 
 @Serializable
@@ -671,7 +676,9 @@ data class VaultSnapshotInfo(
     val sizeBytes: Long = 0,
     val serverCount: Int = 0,
     val keyCount: Int = 0,
-    val shortcutCount: Int = 0
+    val shortcutCount: Int = 0,
+    val templateCount: Int = 0,
+    val tunnelCount: Int = 0
 )
 
 // ---- Event stream ----
@@ -682,6 +689,7 @@ data class CoreEventEnvelope(
     val type: String = "",
     val sessionId: String = "",
     val path: String = "",
+    val cwd: String = "",
     val dataB64: String = "",
     val session: SessionInfo? = null,
     val progress: TransferProgress? = null,
