@@ -1,6 +1,8 @@
 package com.gravityssh.app.features.terminal
 
+import android.content.Context
 import android.view.KeyEvent as NativeKeyEvent
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -19,12 +21,12 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import com.gravityssh.app.features.terminal.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -32,6 +34,18 @@ import kotlinx.coroutines.launch
 
 private const val IME_SENTINEL = "\u200B"
 private val SENTINEL_VALUE = TextFieldValue(IME_SENTINEL, TextRange(IME_SENTINEL.length))
+
+internal fun extractPrintableAsciiComposing(value: TextFieldValue): String {
+    val comp = value.composition
+    if (comp == null || comp.collapsed) return ""
+    val stripped = if (value.text.startsWith(IME_SENTINEL)) {
+        value.text.removePrefix(IME_SENTINEL)
+    } else {
+        value.text.replace(IME_SENTINEL, "")
+    }
+    if (stripped.isEmpty()) return ""
+    return if (stripped.all { it.code in 0x20..0x7E }) stripped else ""
+}
 
 internal class TerminalTouchState(
     private val scope: CoroutineScope,
@@ -130,16 +144,46 @@ internal fun TerminalImeSink(
     focusRequester: FocusRequester,
     onImeInput: (String) -> Unit,
     onImePaste: (String) -> Unit = onImeInput,
-    onHardwareArrow: (CursorDir, Boolean, Boolean) -> Unit
+    onHardwareArrow: (CursorDir, Boolean, Boolean) -> Unit,
+    onComposingPreviewChanged: (String) -> Unit = {},
+    imeResetNonce: Int = 0,
+    autoSwitchEnglishIme: Boolean = false,
+    onInterceptTab: () -> Boolean = { false }
 ) {
     var imeValue by remember(sessionId) { mutableStateOf(SENTINEL_VALUE) }
+    val hostView = LocalView.current
+    val onPreviewUpdated by rememberUpdatedState(onComposingPreviewChanged)
 
-    fun flushPendingComposition() {
+    LaunchedEffect(sessionId) {
+        onPreviewUpdated("")
+    }
+
+    LaunchedEffect(imeResetNonce) {
+        if (imeResetNonce > 0) {
+            imeValue = SENTINEL_VALUE
+            onPreviewUpdated("")
+            runCatching {
+                val imm = hostView.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.restartInput(hostView)
+            }
+        }
+    }
+
+    val flushPendingComposition: () -> Unit = {
         val pending = imeValue.text.replace(IME_SENTINEL, "")
+        onPreviewUpdated("")
         if (pending.isNotEmpty()) {
             onImeInput(normalizeImeNewlinesToCr(pending))
         }
         imeValue = SENTINEL_VALUE
+    }
+
+    val keyboardOptions = remember(autoSwitchEnglishIme) {
+        KeyboardOptions(
+            keyboardType = if (autoSwitchEnglishIme) KeyboardType.Ascii else KeyboardType.Text,
+            autoCorrectEnabled = false,
+            imeAction = ImeAction.Send
+        )
     }
 
     BasicTextField(
@@ -149,9 +193,11 @@ internal fun TerminalImeSink(
             val composing = next.composition != null && !next.composition!!.collapsed
             if (composing && !next.text.contains('\n') && !next.text.contains('\r')) {
                 imeValue = next
+                onPreviewUpdated(extractPrintableAsciiComposing(next))
                 return@BasicTextField
             }
             val wasComposing = imeValue.composition?.let { !it.collapsed } == true
+            onPreviewUpdated("")
             val raw = next.text
             if (raw.isEmpty()) {
                 if (!wasComposing) onImeInput("\u007F")
@@ -171,7 +217,7 @@ internal fun TerminalImeSink(
             }
             imeValue = SENTINEL_VALUE
         },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, autoCorrectEnabled = false, imeAction = ImeAction.Send),
+        keyboardOptions = keyboardOptions,
         keyboardActions = KeyboardActions(
             onSend = {
                 flushPendingComposition()
@@ -208,12 +254,16 @@ internal fun TerminalImeSink(
                         true
                     }
                     Key.Tab -> {
+                        if (!ctrl && !alt && onInterceptTab()) {
+                            return@onPreviewKeyEvent true
+                        }
                         flushPendingComposition()
                         onImeInput(if (ctrl || alt) applyTerminalModifiers("\t", ctrl, alt) else "\t")
                         true
                     }
                     Key.Escape -> {
                         imeValue = SENTINEL_VALUE
+                        onPreviewUpdated("")
                         onImeInput("\u001B")
                         true
                     }
