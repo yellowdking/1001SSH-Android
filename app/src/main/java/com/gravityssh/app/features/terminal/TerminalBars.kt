@@ -74,8 +74,11 @@ private fun compactViaBadge(viaSummary: String): String {
 internal fun TerminalToolbarRow(
     viaSummary: String, showSearch: Boolean, touchMode: TouchCursorMode, touchSensitivity: TouchSensitivity, isAltScreen: Boolean,
     imeVisible: Boolean, onToggleKeyboard: () -> Unit,
-    onCycleTouchMode: () -> Unit, onCycleTouchSensitivity: () -> Unit, onOpenSftp: () -> Unit, onOpenShortcuts: () -> Unit,
+    onCycleTouchMode: () -> Unit, onCycleTouchSensitivity: () -> Unit, onOpenSftp: () -> Unit,
+    onOpenTunnels: () -> Unit, onOpenOps: () -> Unit,
+    onOpenShortcuts: () -> Unit,
     onOpenHistory: () -> Unit, onPaste: () -> Unit, onToggleSearch: () -> Unit, onReconnect: () -> Unit,
+    canBroadcast: Boolean = false, broadcastEnabled: Boolean = false, onToggleBroadcast: () -> Unit = {},
     showMoreKeys: Boolean, ctrlActive: Boolean, altActive: Boolean,
     onToggleMoreKeys: () -> Unit, onToggleCtrl: () -> Unit, onToggleAlt: () -> Unit, onSendSequence: (String) -> Unit
 ) {
@@ -84,6 +87,8 @@ internal fun TerminalToolbarRow(
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BarIcon(AgIcons.FolderOpen, "文件", AgCyan, onOpenSftp)
+                BarIcon(AgIcons.SwapHoriz, "隧道", AgCyan, onOpenTunnels)
+                BarIcon(AgIcons.Tune, "运维", AgAccent, onOpenOps)
                 BarIcon(AgIcons.Bolt, "快捷", AgAccent, onOpenShortcuts)
                 BarIcon(AgIcons.History, "历史", AgMuted, onOpenHistory)
                 BarIcon(AgIcons.ContentPaste, "粘贴", AgText, onPaste, 18)
@@ -102,6 +107,16 @@ internal fun TerminalToolbarRow(
             Arrangement.spacedBy(6.dp), Alignment.CenterVertically
         ) {
             KeyboardTogglePill(imeVisible = imeVisible, onToggle = onToggleKeyboard)
+            if (canBroadcast) {
+                AgHapticPill(
+                    dotColor = if (broadcastEnabled) AgSuccess else AgMuted,
+                    text = "广播",
+                    textColor = if (broadcastEnabled) AgSuccess else AgMuted,
+                    bgColor = if (broadcastEnabled) AgSuccess.copy(0.20f) else AgElevated,
+                    borderColor = if (broadcastEnabled) AgSuccess.copy(0.75f) else AgBorder,
+                    onClick = onToggleBroadcast
+                )
+            }
             TouchModeControlStrip(touchMode, touchSensitivity, isAltScreen, onCycleTouchMode, onCycleTouchSensitivity)
             FnKeysTogglePill(showMoreKeys, ctrlActive, altActive, onToggleMoreKeys)
         }
