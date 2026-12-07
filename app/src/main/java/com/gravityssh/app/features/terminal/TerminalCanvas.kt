@@ -69,6 +69,10 @@ fun TerminalCanvas(
     onHardwareArrow: (CursorDir, Boolean, Boolean) -> Unit = { dir, ctrl, alt ->
         if (ctrl || alt) onImeInput(applyArrowModifiers(dir, ctrl, alt)) else controller.sendArrow(dir, 1)
     },
+    onComposingPreviewChanged: (String) -> Unit = {},
+    imeResetNonce: Int = 0,
+    autoSwitchEnglishIme: Boolean = false,
+    onInterceptTab: () -> Boolean = { false },
     imeFocusRequester: FocusRequester = remember { FocusRequester() },
     onSelectionChange: (TextSelection?) -> Unit,
     onCopySelection: (String) -> Unit,
@@ -162,7 +166,17 @@ fun TerminalCanvas(
     }
 
     Box(modifier.fillMaxSize().background(AgBg).onSizeChanged { canvasSize = it }) {
-        TerminalImeSink(controller.sessionId, focusReq, onImeInput, onImePaste, onHardwareArrow)
+        TerminalImeSink(
+            sessionId = controller.sessionId,
+            focusRequester = focusReq,
+            onImeInput = onImeInput,
+            onImePaste = onImePaste,
+            onHardwareArrow = onHardwareArrow,
+            onComposingPreviewChanged = onComposingPreviewChanged,
+            imeResetNonce = imeResetNonce,
+            autoSwitchEnglishIme = autoSwitchEnglishIme,
+            onInterceptTab = onInterceptTab
+        )
         Canvas(
             Modifier
                 .fillMaxSize()
