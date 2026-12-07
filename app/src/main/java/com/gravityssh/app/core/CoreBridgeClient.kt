@@ -6,8 +6,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.encodeToJsonElement
-import kotlinx.serialization.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.decodeFromJsonElement
 
 /** Failure of a Go core RPC ({ok:false,error,errorCode}) or of the bridge itself. */
 class CoreException(message: String, val code: String = "") : Exception(message)
