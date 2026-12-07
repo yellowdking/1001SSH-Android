@@ -15,19 +15,23 @@ class TerminalSessionController(
     private val keywordHighlightEnabled: () -> Boolean = { true },
     private val onCwdDetected: (String) -> Unit = {},
     private val onCommandCommitted: (String) -> Unit = {},
-    onSendInput: (String) -> Unit = {}
+    onSendInput: (String) -> Unit = {},
+    onSendReply: ((String) -> Unit)? = null
 ) {
     val buffer = TerminalBuffer(initialCols, initialRows)
 
     @Volatile
     private var inputSender: (String) -> Unit = onSendInput
 
+    @Volatile
+    private var replySender: ((String) -> Unit)? = onSendReply
+
     private val outputLock = Any()
 
     private val parser = AnsiParser(
         buffer = buffer,
         onCwdChanged = onCwdDetected,
-        onReply = { reply -> inputSender(reply) }
+        onReply = { reply -> (replySender ?: inputSender)(reply) }
     )
     private val highlighter = KeywordHighlighter.Session()
 
