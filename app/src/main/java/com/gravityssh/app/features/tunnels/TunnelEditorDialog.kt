@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
@@ -59,7 +60,13 @@ fun TunnelEditorDialog(
     var mode by remember(initial) { mutableStateOf(initial.mode.ifBlank { TunnelMode.LOCAL }) }
     var bindHost by remember(initial) { mutableStateOf(initial.bindHost.ifBlank { "127.0.0.1" }) }
     var listenPortText by remember(initial) {
-        mutableStateOf(if (initial.listenPort > 0) initial.listenPort.toString() else "")
+        mutableStateOf(
+            when {
+                initial.listenPort > 0 -> initial.listenPort.toString()
+                initial.id.isNotBlank() && initial.mode != TunnelMode.REMOTE -> "0"
+                else -> ""
+            }
+        )
     }
     var targetHost by remember(initial) {
         mutableStateOf(initial.targetHost.ifBlank { "127.0.0.1" })
@@ -133,14 +140,17 @@ fun TunnelEditorDialog(
                     placeholder = "可选"
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     AgTextField(
                         value = bindHost,
                         onValueChange = { bindHost = it; errorMsg = null },
                         label = "监听地址",
                         placeholder = "127.0.0.1",
                         mono = true,
-                        modifier = Modifier.weight(1.3f)
+                        modifier = Modifier.weight(1.2f)
                     )
                     AgTextField(
                         value = listenPortText,
@@ -149,11 +159,22 @@ fun TunnelEditorDialog(
                             errorMsg = null
                         },
                         label = "监听端口",
-                        placeholder = "8080",
+                        placeholder = if (mode != TunnelMode.REMOTE) "0=随机" else "8080",
                         mono = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )
+                    if (mode != TunnelMode.REMOTE) {
+                        AgFilterChip(
+                            selected = listenPortText.trim() == "0",
+                            onClick = {
+                                listenPortText = if (listenPortText.trim() == "0") "" else "0"
+                                errorMsg = null
+                            },
+                            label = "随机",
+                            selectedColor = AgCyan
+                        )
+                    }
                 }
 
                 if (mode != TunnelMode.DYNAMIC) {
@@ -199,9 +220,12 @@ fun TunnelEditorDialog(
                         errorMsg = "请选择主机"
                         return@Button
                     }
-                    val lPort = listenPortText.trim().toIntOrNull()
-                    if (lPort == null || lPort !in 1..65535) {
-                        errorMsg = "请输入有效监听端口 (1-65535)"
+                    val allowRandom = mode != TunnelMode.REMOTE
+                    val rawListen = listenPortText.trim()
+                    val lPort = if (rawListen.isEmpty() && allowRandom) 0 else rawListen.toIntOrNull()
+                    val minListen = if (allowRandom) 0 else 1
+                    if (lPort == null || lPort !in minListen..65535) {
+                        errorMsg = if (allowRandom) "请输入有效监听端口 (0-65535)" else "请输入有效监听端口 (1-65535)"
                         return@Button
                     }
                     val isDynamic = mode == TunnelMode.DYNAMIC
