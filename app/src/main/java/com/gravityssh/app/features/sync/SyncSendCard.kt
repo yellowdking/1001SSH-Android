@@ -46,6 +46,12 @@ fun SyncSendCard(
     AgCard {
         if (!isOneShotSendActive) {
             Text("发送配置", style = MaterialTheme.typography.titleMedium, color = AgText)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "待发送：主机 ${state.serverCount} · 密钥 ${state.keyCount} · 指令 ${state.shortcutCount} · 隧道 ${state.tunnelCount}",
+                style = MaterialTheme.typography.bodySmall,
+                color = AgMuted
+            )
             Spacer(Modifier.height(10.dp))
 
             FlowRow(
