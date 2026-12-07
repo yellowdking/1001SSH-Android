@@ -128,6 +128,7 @@ class AppGraph(private val app: GravitySshApp) : ViewModel() {
             tools.refresh()
             tunnels.refresh()
             snapshots.refresh()
+            settings.refresh()
         }
         snapshots.onRestored = {
             hosts.refresh()
