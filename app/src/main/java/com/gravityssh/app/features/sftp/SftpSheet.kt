@@ -32,7 +32,10 @@ fun SftpSheet(
     serverName: String,
     homeDir: String,
     currentDir: String,
+    followTerminal: Boolean = true,
     peerTargets: List<ServerView> = emptyList(),
+    activeSessionCwds: Map<String, String> = emptyMap(),
+    activeSessionIdsByServer: Map<String, String> = emptyMap(),
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -60,6 +63,7 @@ fun SftpSheet(
     var selectedEntry by remember(sid) { mutableStateOf<SFTPFileEntry?>(null) }
     var peerTransferEntry by remember(sid) { mutableStateOf<SFTPFileEntry?>(null) }
     var renamingEntry by remember(sid) { mutableStateOf<SFTPFileEntry?>(null) }
+    var chmodEntry by remember(sid) { mutableStateOf<SFTPFileEntry?>(null) }
     var deletingEntry by remember(sid) { mutableStateOf<SFTPFileEntry?>(null) }
     var deletingBusy by remember(sid) { mutableStateOf(false) }
     var editingFile by remember(sid) { mutableStateOf<RemoteFileContent?>(null) }
@@ -102,6 +106,16 @@ fun SftpSheet(
                 }
             } finally {
                 if (reloadGen == gen) loading = false
+            }
+        }
+    }
+
+    var lastFollowedDir by remember(sid) { mutableStateOf(initialPath) }
+    LaunchedEffect(sid, currentDir, followTerminal) {
+        if (followTerminal && currentDir.isNotBlank() && currentDir != lastFollowedDir) {
+            lastFollowedDir = currentDir
+            if (currentDir != requestedPath) {
+                reload(currentDir)
             }
         }
     }
@@ -187,10 +201,13 @@ fun SftpSheet(
             sessionId = sid,
             currentPath = currentPath,
             peerTargets = peerTargets,
+            activeSessionCwds = activeSessionCwds,
+            activeSessionIdsByServer = activeSessionIdsByServer,
             showMkdir = showMkdir,
             selectedEntry = selectedEntry,
             peerTransferEntry = peerTransferEntry,
             renamingEntry = renamingEntry,
+            chmodEntry = chmodEntry,
             deletingEntry = deletingEntry,
             deletingBusy = deletingBusy,
             editingFile = editingFile,
@@ -200,6 +217,8 @@ fun SftpSheet(
             onDismissPeerTransfer = { peerTransferEntry = null },
             onStartRename = { selectedEntry = null; renamingEntry = it },
             onDismissRename = { renamingEntry = null },
+            onStartChmod = { selectedEntry = null; chmodEntry = it },
+            onDismissChmod = { chmodEntry = null },
             onStartDelete = { selectedEntry = null; deletingEntry = it },
             onDismissDelete = { deletingEntry = null },
             onSetDeleteBusy = { deletingBusy = it },
