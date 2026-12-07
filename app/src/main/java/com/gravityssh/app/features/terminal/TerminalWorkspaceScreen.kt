@@ -80,6 +80,18 @@ fun TerminalWorkspaceScreen(
     val broadcastTargetCount by remember(terminal) {
         terminal.state.map { it.broadcastTargetIds.size }.distinctUntilChanged()
     }.collectState(initialValue = terminal.state.value.broadcastTargetIds.size)
+    val composeProgress by remember(terminal, tab?.sessionId) {
+        terminal.state.map { it.activeComposeProgress(tab?.sessionId) }.distinctUntilChanged()
+    }.collectState(initialValue = terminal.state.value.activeComposeProgress(tab?.sessionId))
+    val composePrompt by remember(terminal, tab?.sessionId, tab?.currentDir) {
+        terminal.state.map { it.activeComposePrompt(tab?.sessionId, tab?.currentDir) }.distinctUntilChanged()
+    }.collectState(initialValue = terminal.state.value.activeComposePrompt(tab?.sessionId, tab?.currentDir))
+    val setipPrompt by remember(terminal, tab?.sessionId) {
+        terminal.state.map { it.activeSetipPrompt(tab?.sessionId) }.distinctUntilChanged()
+    }.collectState(initialValue = terminal.state.value.activeSetipPrompt(tab?.sessionId))
+    val setipUpdating by remember(terminal, tab?.sessionId) {
+        terminal.state.map { tab?.sessionId != null && tab?.sessionId in it.setipUpdatingSessions }.distinctUntilChanged()
+    }.collectState(initialValue = tab?.sessionId != null && tab?.sessionId in terminal.state.value.setipUpdatingSessions)
     val runningTunnelCount by tunnels.runningCount.collectState()
 
     val clip = LocalClipboardManager.current
@@ -384,6 +396,16 @@ fun TerminalWorkspaceScreen(
         TerminalBottomAccessory(
             isAltScreen = alt,
             isNano = nn,
+            autocomplete = ac,
+            composeProgress = if (tuiSuppressed) null else composeProgress,
+            composePrompt = if (tuiSuppressed || secretPrompt) null else composePrompt,
+            setipPrompt = if (tuiSuppressed || secretPrompt) null else setipPrompt,
+            setipUpdating = setipUpdating,
+            onComposeDirectUpdate = { terminal.runComposeUpdate(activeSid, "direct") },
+            onComposeProxyUpdate = { terminal.runComposeUpdate(activeSid, "proxy") },
+            onDismissComposePrompt = { terminal.dismissComposePrompt(activeSid, activeTab.currentDir) },
+            onSetipPushLists = { terminal.pushSetipListsFromPrompt(activeSid) },
+            onDismissSetipPrompt = { terminal.dismissSetipPrompt(activeSid) },
             onSendArrow = { d -> sendArrowWithModifiers(d, false, false) },
             onSendControl = { ch -> cOn = false; aOn = false; off = 0; send((ch.uppercaseChar().code - 64).toChar().toString()) },
             onSendSequence = sendWithModifiersAndTab
