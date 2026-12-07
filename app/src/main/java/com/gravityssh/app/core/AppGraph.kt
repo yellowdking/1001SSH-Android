@@ -7,17 +7,21 @@ import com.gravityssh.app.core.security.DeviceKeyStore
 import com.gravityssh.app.core.security.LegacyGsvaCodec
 import com.gravityssh.app.core.security.LegacyGsvaMigrator
 import com.gravityssh.app.core.security.MasterKeyProvider
+import com.gravityssh.app.features.batch.BatchStore
 import com.gravityssh.app.features.diagnostics.DiagnosticsStore
 import com.gravityssh.app.features.hosts.HostsStore
 import com.gravityssh.app.features.keys.KeysStore
 import com.gravityssh.app.features.lock.LockStore
+import com.gravityssh.app.features.ops.OpsStore
 import com.gravityssh.app.features.settings.SettingsNavSummary
 import com.gravityssh.app.features.settings.SettingsStore
 import com.gravityssh.app.features.sftp.SftpStore
+import com.gravityssh.app.features.snapshots.SnapshotsStore
 import com.gravityssh.app.features.sync.SyncStore
 import com.gravityssh.app.features.terminal.SshKeepAliveService
 import com.gravityssh.app.features.terminal.TerminalStore
 import com.gravityssh.app.features.tools.ToolsStore
+import com.gravityssh.app.features.tunnels.TunnelsStore
 import com.gravityssh.app.shared.Toaster
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -52,6 +56,10 @@ class AppGraph(private val app: GravitySshApp) : ViewModel() {
     val hosts = HostsStore(core, scope, toaster)
     val keys = KeysStore(core, scope, toaster)
     val tools = ToolsStore(core, scope, toaster)
+    val tunnels = TunnelsStore(core, scope, toaster)
+    val ops = OpsStore(core, scope, toaster)
+    val batch = BatchStore(core, scope, toaster)
+    val snapshots = SnapshotsStore(core, scope, toaster)
     val sync = SyncStore(core, scope, toaster)
     val diagnostics = DiagnosticsStore(core, scope, toaster)
 
@@ -72,7 +80,8 @@ class AppGraph(private val app: GravitySshApp) : ViewModel() {
         activeSessionIds = terminal.sessionIdsFlow()
     )
 
-    private val vaultAware: List<VaultAware> = listOf(settings, hosts, keys, tools, sync, terminal, sftp)
+    private val vaultAware: List<VaultAware> =
+        listOf(settings, hosts, keys, tools, tunnels, ops, batch, snapshots, sync, terminal, sftp)
 
     val activeSessionCount: StateFlow<Int> = terminal.activeSessionCount
 
@@ -81,11 +90,13 @@ class AppGraph(private val app: GravitySshApp) : ViewModel() {
         .distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, null)
 
-    val navSummary: StateFlow<SettingsNavSummary> = combine(tools.state, sync.state) { t, s ->
+    val navSummary: StateFlow<SettingsNavSummary> = combine(tools.state, sync.state, tunnels.state) { t, s, tn ->
         SettingsNavSummary(
             shortcutCount = t.shortcuts.size,
             templateCount = t.templates.size,
             historyCount = t.history.size,
+            tunnelCount = tn.tunnels.size,
+            runningTunnelCount = tn.tunnels.count { it.status == TunnelStatusValue.RUNNING },
             relayMode = s.relay.mode,
             inboxCount = s.inboxItems.size
         )
@@ -100,6 +111,16 @@ class AppGraph(private val app: GravitySshApp) : ViewModel() {
             hosts.refresh()
             keys.refresh()
             tools.refresh()
+            tunnels.refresh()
+            snapshots.refresh()
+        }
+        snapshots.onRestored = {
+            hosts.refresh()
+            keys.refresh()
+            tools.refresh()
+            tunnels.refresh()
+            settings.refresh()
+            sync.onVaultUnlocked()
         }
 
         // Propagate lock transitions to every slice store.
