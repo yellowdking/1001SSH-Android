@@ -67,6 +67,7 @@ internal fun TerminalOverlays(
     hosts: HostsStore,
     tunnels: TunnelsStore,
     ops: OpsStore,
+    sftpFollowTerminal: Boolean = true,
     activeSessionId: String,
     bracketedPaste: Boolean,
     showSftp: Boolean,
@@ -93,9 +94,20 @@ internal fun TerminalOverlays(
 
     if (showSftp) {
         val hostsState by hosts.state.collectAsStateWithLifecycle()
+        val termState by terminal.state.collectAsStateWithLifecycle()
         activeTab?.let { tab ->
             val peerTargets = remember(hostsState.servers, tab.serverId) {
                 hostsState.servers.filter { it.id != tab.serverId }
+            }
+            val activeSessionCwds = remember(termState.sessions) {
+                termState.sessions
+                    .filter { it.isConnected && !it.isPending && it.currentDir.isNotBlank() }
+                    .associate { it.serverId to it.currentDir }
+            }
+            val activeSessionIdsByServer = remember(termState.sessions) {
+                termState.sessions
+                    .filter { it.isConnected && !it.isPending }
+                    .associate { it.serverId to it.sessionId }
             }
             SftpSheet(
                 sftp = sftp,
@@ -103,7 +115,10 @@ internal fun TerminalOverlays(
                 serverName = tab.serverName,
                 homeDir = tab.homeDir,
                 currentDir = tab.currentDir,
+                followTerminal = sftpFollowTerminal,
                 peerTargets = peerTargets,
+                activeSessionCwds = activeSessionCwds,
+                activeSessionIdsByServer = activeSessionIdsByServer,
                 onDismiss = onDismissSftp
             )
         }
