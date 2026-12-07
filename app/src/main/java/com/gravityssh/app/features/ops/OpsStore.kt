@@ -1,10 +1,20 @@
 package com.gravityssh.app.features.ops
 
+import com.gravityssh.app.core.ComposeUpdateProgressEvent
 import com.gravityssh.app.core.CoreBridgeClient
+import com.gravityssh.app.core.CoreEvent
 import com.gravityssh.app.core.OpsSnapshot
+import com.gravityssh.app.core.SetipComboPreset
+import com.gravityssh.app.core.SetipInspectResult
+import com.gravityssh.app.core.SetipListCacheStatus
+import com.gravityssh.app.core.SetipProvinceInfo
+import com.gravityssh.app.core.SetipRuleSpec
+import com.gravityssh.app.core.SetipRunMode
+import com.gravityssh.app.core.SetipServerConfig
 import com.gravityssh.app.core.VaultAware
 import com.gravityssh.app.core.call
 import com.gravityssh.app.core.callUnit
+import com.gravityssh.app.core.payloadOf
 import com.gravityssh.app.core.rpc
 import com.gravityssh.app.shared.Toaster
 import kotlinx.coroutines.CoroutineScope
@@ -15,13 +25,73 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 
+val DEFAULT_SETIP_PROVINCES: List<SetipProvinceInfo> = listOf(
+    SetipProvinceInfo(1, "110000", "北京", "bj"),
+    SetipProvinceInfo(2, "120000", "天津", "tj"),
+    SetipProvinceInfo(3, "130000", "河北", "he"),
+    SetipProvinceInfo(4, "140000", "山西", "sx"),
+    SetipProvinceInfo(5, "150000", "内蒙古", "nm"),
+    SetipProvinceInfo(6, "210000", "辽宁", "ln"),
+    SetipProvinceInfo(7, "220000", "吉林", "jl"),
+    SetipProvinceInfo(8, "230000", "黑龙江", "hl"),
+    SetipProvinceInfo(9, "310000", "上海", "sh"),
+    SetipProvinceInfo(10, "320000", "江苏", "js"),
+    SetipProvinceInfo(11, "330000", "浙江", "zj"),
+    SetipProvinceInfo(12, "340000", "安徽", "ah"),
+    SetipProvinceInfo(13, "350000", "福建", "fj"),
+    SetipProvinceInfo(14, "360000", "江西", "jx"),
+    SetipProvinceInfo(15, "370000", "山东", "sd"),
+    SetipProvinceInfo(16, "410000", "河南", "ha"),
+    SetipProvinceInfo(17, "420000", "湖北", "hb"),
+    SetipProvinceInfo(18, "430000", "湖南", "hn"),
+    SetipProvinceInfo(19, "440000", "广东", "gd"),
+    SetipProvinceInfo(20, "450000", "广西", "gx"),
+    SetipProvinceInfo(21, "460000", "海南", "hi"),
+    SetipProvinceInfo(22, "500000", "重庆", "cq"),
+    SetipProvinceInfo(23, "510000", "四川", "sc"),
+    SetipProvinceInfo(24, "520000", "贵州", "gz"),
+    SetipProvinceInfo(25, "530000", "云南", "yn"),
+    SetipProvinceInfo(26, "540000", "西藏", "xz"),
+    SetipProvinceInfo(27, "610000", "陕西", "sn"),
+    SetipProvinceInfo(28, "620000", "甘肃", "gs"),
+    SetipProvinceInfo(29, "630000", "青海", "qh"),
+    SetipProvinceInfo(30, "640000", "宁夏", "nx"),
+    SetipProvinceInfo(31, "650000", "新疆", "xj"),
+    SetipProvinceInfo(32, "710000", "台湾", "tw"),
+    SetipProvinceInfo(33, "810000", "香港", "hk"),
+    SetipProvinceInfo(34, "820000", "澳门", "mo")
+)
+
+private val SHORT_TO_NAME: Map<String, String> = buildMap {
+    put("china", "全国除港澳台")
+    put("cn", "全国")
+    for (p in DEFAULT_SETIP_PROVINCES) {
+        put(p.short, p.name)
+    }
+}
+
+internal fun formatSetipRegionsDisplay(raw: String): String {
+    val tokens = raw.split(',', '_', ' ')
+        .map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return raw
+    return tokens.joinToString(" · ") { SHORT_TO_NAME[it] ?: it }
+}
+
 data class OpsUiState(
     val snapshots: Map<String, OpsSnapshot> = emptyMap(),
     val loadingSessions: Set<String> = emptySet(),
     val actionBusy: Boolean = false,
     val logsTitle: String? = null,
     val logsContent: String? = null,
-    val logsLoading: Boolean = false
+    val logsLoading: Boolean = false,
+    val proxyPullBusySessions: Set<String> = emptySet(),
+    val proxyPullStatusBySession: Map<String, String> = emptyMap(),
+    val setipCacheStatus: SetipListCacheStatus = SetipListCacheStatus(provinces = DEFAULT_SETIP_PROVINCES),
+    val setipInspectBySession: Map<String, SetipInspectResult> = emptyMap(),
+    val setipDraftBySession: Map<String, SetipServerConfig> = emptyMap(),
+    val setipLoadingSessions: Set<String> = emptySet(),
+    val setipBusy: Boolean = false
 )
 
 class OpsStore(
@@ -33,6 +103,28 @@ class OpsStore(
     val state: StateFlow<OpsUiState> = _state.asStateFlow()
 
     private val epoch = AtomicInteger(0)
+
+    init {
+        scope.launch {
+            core.events.collect { ev ->
+                if (ev is CoreEvent.ComposeUpdateProgress && ev.progress.dir.isBlank() && ev.progress.sessionId.isNotBlank()) {
+                    onDockerProxyPullProgress(ev.progress)
+                }
+            }
+        }
+    }
+
+    private fun onDockerProxyPullProgress(progress: ComposeUpdateProgressEvent) {
+        val sid = progress.sessionId
+        if (progress.done) {
+            _state.update { it.copy(proxyPullStatusBySession = it.proxyPullStatusBySession - sid) }
+        } else {
+            val label = progress.message.ifBlank {
+                if (progress.percent > 0) "拉取镜像 ${progress.percent}%" else "拉取中..."
+            }
+            _state.update { it.copy(proxyPullStatusBySession = it.proxyPullStatusBySession + (sid to label)) }
+        }
+    }
 
     override fun onVaultUnlocked() {}
 
@@ -145,6 +237,318 @@ class OpsStore(
 
     fun dismissLogs() {
         _state.update { it.copy(logsTitle = null, logsContent = null, logsLoading = false) }
+    }
+
+    // ---- v2.3.0: Docker Proxy Pull & Native setip ----
+
+    fun proxyPullImage(sessionId: String, image: String, onDone: (Boolean) -> Unit = {}) {
+        val cleanImg = image.trim()
+        if (sessionId.isBlank() || cleanImg.isEmpty()) return
+        val ticket = epoch.get()
+        _state.update {
+            it.copy(
+                proxyPullBusySessions = it.proxyPullBusySessions + sessionId,
+                proxyPullStatusBySession = it.proxyPullStatusBySession + (sessionId to "拉取镜像...")
+            )
+        }
+        scope.launch {
+            val res = core.callUnit(
+                "dockerProxyPullImage",
+                rpc("sessionId" to sessionId, "image" to cleanImg)
+            )
+            if (ticket != epoch.get()) return@launch
+            _state.update {
+                it.copy(
+                    proxyPullBusySessions = it.proxyPullBusySessions - sessionId,
+                    proxyPullStatusBySession = it.proxyPullStatusBySession - sessionId
+                )
+            }
+            res.onSuccess {
+                toaster.show("镜像已导入")
+                inspect(sessionId, "docker")
+            }.onFailure { err ->
+                toaster.show("拉取失败: ${err.message}")
+            }
+            onDone(res.isSuccess)
+        }
+    }
+
+    fun loadSetipState(sessionId: String, serverId: String = "") {
+        if (sessionId.isBlank()) return
+        val ticket = epoch.get()
+        _state.update { it.copy(setipLoadingSessions = it.setipLoadingSessions + sessionId) }
+        scope.launch {
+            val cacheRes = core.call<SetipListCacheStatus>("setipGetCacheStatus")
+            val inspectRes = core.call<SetipInspectResult>(
+                "setipInspect",
+                rpc("sessionId" to sessionId, "serverId" to serverId)
+            )
+            if (ticket != epoch.get()) return@launch
+
+            cacheRes.onSuccess { cache ->
+                val normalized = if (cache.provinces.isEmpty()) cache.copy(provinces = DEFAULT_SETIP_PROVINCES) else cache
+                _state.update { it.copy(setipCacheStatus = normalized) }
+            }
+
+            inspectRes.onSuccess { insp ->
+                val draft = SetipServerConfig(
+                    serverId = insp.serverId.ifBlank { serverId },
+                    mode = insp.mode.ifBlank { SetipRunMode.LOCAL },
+                    rules = insp.rules,
+                    forwards = insp.forwards,
+                    whitelistV4 = insp.whitelistV4,
+                    whitelistV6 = insp.whitelistV6,
+                    enableNpm = insp.enableNpm,
+                    npmGroups = insp.npmGroups,
+                    npmCfRealIp = insp.npmCfRealIp,
+                    lastPushedListAt = insp.serverListUpdatedAt
+                )
+                _state.update { st ->
+                    st.copy(
+                        setipInspectBySession = st.setipInspectBySession + (sessionId to insp),
+                        setipDraftBySession = st.setipDraftBySession + (sessionId to draft),
+                        setipLoadingSessions = st.setipLoadingSessions - sessionId
+                    )
+                }
+            }.onFailure { err ->
+                val fallbackCfg = if (serverId.isNotBlank()) {
+                    core.call<SetipServerConfig>("setipGetServerConfig", rpc("serverId" to serverId)).getOrNull()
+                } else {
+                    null
+                }
+                _state.update { st ->
+                    val nextDrafts = if (fallbackCfg != null && sessionId !in st.setipDraftBySession) {
+                        st.setipDraftBySession + (sessionId to fallbackCfg)
+                    } else if (sessionId !in st.setipDraftBySession) {
+                        st.setipDraftBySession + (sessionId to SetipServerConfig(serverId = serverId))
+                    } else {
+                        st.setipDraftBySession
+                    }
+                    st.copy(
+                        setipDraftBySession = nextDrafts,
+                        setipLoadingSessions = st.setipLoadingSessions - sessionId
+                    )
+                }
+                toaster.show("读取区域限制失败: ${err.message}")
+            }
+        }
+    }
+
+    fun updateSetipDraft(sessionId: String, serverId: String = "", transform: (SetipServerConfig) -> SetipServerConfig) {
+        if (sessionId.isBlank()) return
+        _state.update { st ->
+            val current = st.setipDraftBySession[sessionId] ?: SetipServerConfig(serverId = serverId)
+            st.copy(setipDraftBySession = st.setipDraftBySession + (sessionId to transform(current)))
+        }
+    }
+
+    fun addSetipRule(sessionId: String, serverId: String = "", ports: String, regions: String): Boolean {
+        val cleanPorts = ports.trim()
+        val cleanRegions = regions.trim()
+        if (cleanPorts.isEmpty() || cleanRegions.isEmpty()) return false
+        updateSetipDraft(sessionId, serverId) { cur ->
+            cur.copy(rules = cur.rules + SetipRuleSpec(ports = cleanPorts, regions = cleanRegions, enabled = true))
+        }
+        return true
+    }
+
+    fun toggleSetipRule(sessionId: String, index: Int, enabled: Boolean) {
+        updateSetipDraft(sessionId) { cur ->
+            if (index !in cur.rules.indices) cur
+            else cur.copy(rules = cur.rules.mapIndexed { idx, r -> if (idx == index) r.copy(enabled = enabled) else r })
+        }
+    }
+
+    fun removeSetipRule(sessionId: String, index: Int) {
+        updateSetipDraft(sessionId) { cur ->
+            if (index !in cur.rules.indices) cur
+            else cur.copy(rules = cur.rules.filterIndexed { idx, _ -> idx != index })
+        }
+    }
+
+    fun refreshSetipLists(onDone: (Boolean) -> Unit = {}) {
+        val ticket = epoch.get()
+        _state.update { it.copy(setipBusy = true) }
+        scope.launch {
+            val res = core.call<SetipListCacheStatus>("setipRefreshLists")
+            if (ticket != epoch.get()) return@launch
+            _state.update { it.copy(setipBusy = false) }
+            res.onSuccess { status ->
+                val normalized = if (status.provinces.isEmpty()) status.copy(provinces = DEFAULT_SETIP_PROVINCES) else status
+                _state.update { it.copy(setipCacheStatus = normalized) }
+                toaster.show("已缓存 ${normalized.fileCount} 项")
+            }.onFailure { err ->
+                toaster.show("更新失败: ${err.message}")
+            }
+            onDone(res.isSuccess)
+        }
+    }
+
+    fun pushSetipLists(sessionId: String, serverId: String = "", onDone: (Boolean) -> Unit = {}) {
+        if (sessionId.isBlank()) return
+        val ticket = epoch.get()
+        _state.update { it.copy(setipBusy = true) }
+        scope.launch {
+            val res = core.call<SetipServerConfig>(
+                "setipPushLists",
+                rpc("sessionId" to sessionId, "serverId" to serverId)
+            )
+            if (ticket != epoch.get()) return@launch
+            _state.update { it.copy(setipBusy = false) }
+            res.onSuccess { updated ->
+                _state.update { st ->
+                    val prevInsp = st.setipInspectBySession[sessionId]
+                    val nextInspMap = if (prevInsp != null) {
+                        st.setipInspectBySession + (
+                            sessionId to prevInsp.copy(
+                                serverListUpdatedAt = updated.lastPushedListAt,
+                                needsListPush = false
+                            )
+                            )
+                    } else {
+                        st.setipInspectBySession
+                    }
+                    st.copy(
+                        setipDraftBySession = st.setipDraftBySession + (sessionId to updated),
+                        setipInspectBySession = nextInspMap
+                    )
+                }
+                val cacheRes = core.call<SetipListCacheStatus>("setipGetCacheStatus")
+                cacheRes.onSuccess { c ->
+                    val normalized = if (c.provinces.isEmpty()) c.copy(provinces = DEFAULT_SETIP_PROVINCES) else c
+                    _state.update { it.copy(setipCacheStatus = normalized) }
+                }
+                toaster.show("已推送列表")
+            }.onFailure { err ->
+                toaster.show("推送失败: ${err.message}")
+            }
+            onDone(res.isSuccess)
+        }
+    }
+
+    fun saveSetipCombo(name: String, regions: List<String>, onDone: (SetipComboPreset?) -> Unit = {}) {
+        val cleanRegions = regions.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanRegions.isEmpty()) return
+        val cleanName = name.trim().ifBlank {
+            cleanRegions.joinToString("+") { SHORT_TO_NAME[it] ?: it }
+        }
+        val ticket = epoch.get()
+        _state.update { it.copy(setipBusy = true) }
+        scope.launch {
+            val res = core.call<SetipComboPreset>(
+                "setipSaveCombo",
+                payloadOf(SetipComboPreset(name = cleanName, regions = cleanRegions))
+            )
+            if (ticket != epoch.get()) return@launch
+            _state.update { it.copy(setipBusy = false) }
+            res.onSuccess { saved ->
+                _state.update { st ->
+                    val existing = st.setipCacheStatus.combos.filterNot { it.id == saved.id || it.comboKey == saved.comboKey }
+                    val combos = existing + saved
+                    st.copy(
+                        setipCacheStatus = st.setipCacheStatus.copy(
+                            combos = combos,
+                            comboCount = combos.size
+                        )
+                    )
+                }
+                toaster.show("已保存组合")
+            }.onFailure { err ->
+                toaster.show("保存失败: ${err.message}")
+            }
+            onDone(res.getOrNull())
+        }
+    }
+
+    fun deleteSetipCombo(comboId: String, onDone: (Boolean) -> Unit = {}) {
+        if (comboId.isBlank()) return
+        val ticket = epoch.get()
+        _state.update { it.copy(setipBusy = true) }
+        scope.launch {
+            val res = core.callUnit("setipDeleteCombo", rpc("id" to comboId))
+            if (ticket != epoch.get()) return@launch
+            _state.update { it.copy(setipBusy = false) }
+            res.onSuccess {
+                _state.update { st ->
+                    val combos = st.setipCacheStatus.combos.filterNot { it.id == comboId }
+                    st.copy(
+                        setipCacheStatus = st.setipCacheStatus.copy(
+                            combos = combos,
+                            comboCount = combos.size
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                toaster.show("删除失败: ${err.message}")
+            }
+            onDone(res.isSuccess)
+        }
+    }
+
+    fun applySetipConfig(sessionId: String, serverId: String = "", onDone: (Boolean) -> Unit = {}) {
+        if (sessionId.isBlank()) return
+        val draft = (_state.value.setipDraftBySession[sessionId] ?: SetipServerConfig(serverId = serverId)).let {
+            if (it.serverId.isBlank() && serverId.isNotBlank()) it.copy(serverId = serverId) else it
+        }
+        val ticket = epoch.get()
+        _state.update { it.copy(setipBusy = true) }
+        scope.launch {
+            val res = core.call<SetipServerConfig>(
+                "setipApply",
+                rpc("sessionId" to sessionId, "config" to payloadOf(draft))
+            )
+            if (ticket != epoch.get()) return@launch
+            _state.update { it.copy(setipBusy = false) }
+            res.onSuccess { saved ->
+                _state.update { st ->
+                    val prevInsp = st.setipInspectBySession[sessionId]
+                    val nextInsp = (prevInsp ?: SetipInspectResult(serverId = saved.serverId)).copy(
+                        installed = true,
+                        mode = saved.mode,
+                        rules = saved.rules,
+                        whitelistV4 = saved.whitelistV4,
+                        whitelistV6 = saved.whitelistV6,
+                        enableNpm = saved.enableNpm,
+                        npmGroups = saved.npmGroups,
+                        npmCfRealIp = saved.npmCfRealIp,
+                        needsListPush = false
+                    )
+                    st.copy(
+                        setipDraftBySession = st.setipDraftBySession + (sessionId to saved),
+                        setipInspectBySession = st.setipInspectBySession + (sessionId to nextInsp)
+                    )
+                }
+                toaster.show("配置已应用")
+            }.onFailure { err ->
+                toaster.show("应用失败: ${err.message}")
+            }
+            onDone(res.isSuccess)
+        }
+    }
+
+    fun toggleSetipPause(sessionId: String, pause: Boolean, onDone: (Boolean) -> Unit = {}) {
+        if (sessionId.isBlank()) return
+        val ticket = epoch.get()
+        _state.update { it.copy(setipBusy = true) }
+        scope.launch {
+            val res = core.callUnit(
+                "setipTogglePause",
+                rpc("sessionId" to sessionId, "pause" to pause)
+            )
+            if (ticket != epoch.get()) return@launch
+            _state.update { it.copy(setipBusy = false) }
+            res.onSuccess {
+                _state.update { st ->
+                    val prev = st.setipInspectBySession[sessionId]
+                    if (prev == null) st
+                    else st.copy(setipInspectBySession = st.setipInspectBySession + (sessionId to prev.copy(paused = pause)))
+                }
+                toaster.show(if (pause) "已暂停" else "已恢复")
+            }.onFailure { err ->
+                toaster.show("切换失败: ${err.message}")
+            }
+            onDone(res.isSuccess)
+        }
     }
 
     fun toast(message: String) = toaster.show(message)
