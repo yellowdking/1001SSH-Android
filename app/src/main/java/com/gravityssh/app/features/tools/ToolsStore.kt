@@ -150,6 +150,10 @@ class ToolsStore(
         }
     }
 
+    fun refreshShortcuts() {
+        scope.launch { loadShortcuts() }
+    }
+
     fun runShortcut(sessionId: String, shortcutId: String, execute: Boolean) {
         scope.launch {
             val payload = rpc("sessionId" to sessionId, "shortcutId" to shortcutId, "execute" to execute)
