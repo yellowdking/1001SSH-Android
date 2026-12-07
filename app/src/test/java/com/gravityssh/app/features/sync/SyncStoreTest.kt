@@ -204,12 +204,16 @@ class SyncStoreTest {
         val fake = FakeCoreBridgeClient()
         fake.respond(
             "getSyncOverview",
-            """{"localDeviceId":"d1","localDeviceLabel":"手机","relay":{"mode":"custom"},"pairedDevices":[{"deviceId":"p1","label":"PC"}]}"""
+            """{"localDeviceId":"d1","localDeviceLabel":"手机","relay":{"mode":"custom"},"pairedDevices":[{"deviceId":"p1","label":"PC"}],"serverCount":5,"keyCount":2,"shortcutCount":7,"templateCount":3,"tunnelCount":4}"""
         )
         val store = SyncStore(fake, backgroundScope, Toaster())
         store.onVaultUnlocked()
         assertEquals("手机", store.state.value.localDeviceLabel)
         assertEquals(1, store.state.value.pairedDevices.size)
+        assertEquals(5, store.state.value.serverCount)
+        assertEquals(2, store.state.value.keyCount)
+        assertEquals(7, store.state.value.shortcutCount)
+        assertEquals(4, store.state.value.tunnelCount)
         fake.emit(CoreEvent.SyncInbox(listOf(SyncInboxItem(itemId = "i1"))))
         fake.emit(CoreEvent.SyncFlow(SyncFlowStatus(sessionId = "s1", state = "waiting_peer")))
 
