@@ -25,6 +25,8 @@ import com.gravityssh.app.shared.components.AgConfirmDialog
 import com.gravityssh.app.shared.components.AgIcons
 import com.gravityssh.app.shared.components.AgPasswordField
 import com.gravityssh.app.shared.components.AgStatusBanner
+import com.gravityssh.app.shared.components.agLiquidGelCapsule
+import com.gravityssh.app.shared.components.agLiquidGlassLens
 import com.gravityssh.app.shared.theme.*
 
 @Composable
@@ -118,11 +120,18 @@ fun VaultLockScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val isGlass = AgThemeState.currentSkin.isGlass
+                val iconShape = RoundedCornerShape(16.dp)
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = AgElevated,
-                    border = BorderStroke(1.dp, AgBorder),
-                    modifier = Modifier.size(56.dp)
+                    shape = iconShape,
+                    color = if (isGlass) Color(0x78FFFFFF) else AgElevated,
+                    border = if (isGlass) null else BorderStroke(1.dp, AgBorder),
+                    modifier = Modifier
+                        .size(56.dp)
+                        .then(
+                            if (isGlass) Modifier.agLiquidGlassLens(cornerRadius = 16.dp, shape = iconShape, elevatedShadow = false)
+                            else Modifier
+                        )
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Lock, null, tint = AgAccent, modifier = Modifier.size(28.dp))
@@ -142,7 +151,10 @@ fun VaultLockScreen(
                     Button(
                         onClick = submitPassword,
                         enabled = !busy,
-                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .then(if (isGlass && !busy) Modifier.agLiquidGelCapsule(cornerRadius = 10.dp, gelColor = AgAccent) else Modifier),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AgAccent)
                     ) {
