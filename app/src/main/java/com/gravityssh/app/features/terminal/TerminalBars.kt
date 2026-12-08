@@ -23,6 +23,9 @@ import com.gravityssh.app.core.SessionStatus
 import com.gravityssh.app.features.terminal.*
 import com.gravityssh.app.shared.components.AgHapticPill
 import com.gravityssh.app.shared.components.AgIcons
+import com.gravityssh.app.shared.components.agLiquidGelCapsule
+import com.gravityssh.app.shared.components.agLiquidGlassBar
+import com.gravityssh.app.shared.components.agLiquidGlassLens
 import com.gravityssh.app.shared.theme.*
 
 internal data class SessionTabHeader(
@@ -33,7 +36,15 @@ internal data class SessionTabHeader(
 
 @Composable
 internal fun SessionTabsStrip(tabs: List<SessionTabHeader>, activeId: String, onSelect: (String) -> Unit, onClose: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(AgSurface).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 5.dp), Arrangement.spacedBy(6.dp)) {
+    val isGlass = AgThemeState.currentSkin.isGlass
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = false, bottomEdgeHighlight = false) else Modifier.background(AgSurface))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        Arrangement.spacedBy(6.dp)
+    ) {
         tabs.forEach { tab ->
             val sel = tab.sessionId == activeId
             val dot = when (tab.status) {
@@ -42,14 +53,36 @@ internal fun SessionTabsStrip(tabs: List<SessionTabHeader>, activeId: String, on
                 SessionStatus.DISCONNECTED -> AgMuted
                 else -> AgDanger
             }
+            val shape = RoundedCornerShape(if (isGlass) 10.dp else 8.dp)
             Surface(
-                shape = RoundedCornerShape(8.dp), color = if (sel) AgElevated else AgPanel,
-                border = BorderStroke(1.dp, if (sel) AgAccent else AgBorder),
-                modifier = Modifier.height(32.dp).clickable { onSelect(tab.sessionId) }
+                shape = shape,
+                color = when {
+                    isGlass && sel -> Color(0xBDFFFFFF)
+                    isGlass -> Color(0x66FFFFFF)
+                    sel -> AgElevated
+                    else -> AgPanel
+                },
+                border = if (isGlass) null else BorderStroke(1.dp, if (sel) AgAccent else AgBorder),
+                modifier = Modifier
+                    .height(32.dp)
+                    .then(
+                        when {
+                            !isGlass -> Modifier
+                            sel -> Modifier.agLiquidGlassLens(cornerRadius = 10.dp, shape = shape, elevatedShadow = false, tintRimColor = AgAccent)
+                            else -> Modifier.agLiquidGlassLens(cornerRadius = 10.dp, shape = shape, elevatedShadow = false)
+                        }
+                    )
+                    .clickable { onSelect(tab.sessionId) }
             ) {
                 Row(Modifier.padding(start = 8.dp, end = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
-                    Text(tab.serverName, style = MaterialTheme.typography.labelMedium, color = if (sel) AgText else AgMuted, maxLines = 1)
+                    Text(
+                        tab.serverName,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isGlass && sel) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (sel) AgText else AgMuted,
+                        maxLines = 1
+                    )
                     IconButton(onClick = { onClose(tab.sessionId) }, modifier = Modifier.size(22.dp)) { Icon(Icons.Rounded.Close, "关闭会话", tint = AgMuted, modifier = Modifier.size(13.dp)) }
                 }
             }
@@ -88,7 +121,12 @@ internal fun TerminalToolbarRow(
     val proxyEnabled = remoteProxyStatus?.enabled == true
     val proxyPort = remoteProxyStatus?.listenPort ?: 0
     val proxyPillLabel = if (proxyEnabled && proxyPort > 0) "代理 :$proxyPort" else "会话代理"
-    Column(Modifier.fillMaxWidth().background(AgSurface)) {
+    val isGlass = AgThemeState.currentSkin.isGlass
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .then(if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = false, bottomEdgeHighlight = true) else Modifier.background(AgSurface))
+    ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BarIcon(AgIcons.FolderOpen, "文件", AgCyan, onOpenSftp)
@@ -201,15 +239,36 @@ internal fun TerminalBroadcastBanner(targetCount: Int, onDisable: () -> Unit) {
 @Composable
 private fun KeyboardTogglePill(imeVisible: Boolean, onToggle: () -> Unit) {
     val haptic = LocalHapticFeedback.current
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val radius = if (isGlass) 9.dp else 7.dp
+    val shape = RoundedCornerShape(radius)
     Surface(
         onClick = {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onToggle()
         },
-        modifier = Modifier.height(28.dp),
-        shape = RoundedCornerShape(7.dp),
-        color = if (imeVisible) AgCyan.copy(0.20f) else AgElevated,
-        border = BorderStroke(1.dp, if (imeVisible) AgCyan.copy(0.75f) else AgBorder)
+        modifier = Modifier
+            .height(28.dp)
+            .then(
+                if (isGlass) {
+                    Modifier.agLiquidGlassLens(
+                        cornerRadius = radius,
+                        shape = shape,
+                        elevatedShadow = false,
+                        tintRimColor = if (imeVisible) AgCyan else AgBorder
+                    )
+                } else {
+                    Modifier
+                }
+            ),
+        shape = shape,
+        color = when {
+            isGlass && imeVisible -> AgCyan.copy(0.18f)
+            isGlass -> Color(0x70FFFFFF)
+            imeVisible -> AgCyan.copy(0.20f)
+            else -> AgElevated
+        },
+        border = if (isGlass) null else BorderStroke(1.dp, if (imeVisible) AgCyan.copy(0.75f) else AgBorder)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp),
