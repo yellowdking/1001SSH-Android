@@ -143,6 +143,7 @@ internal fun DrawScope.drawTerminalSnapshot(
     scrollOffset: Int,
     searchMatches: List<SearchMatch>,
     drawState: TerminalCanvasDrawState,
+    skin: AgSkin = AgThemeState.currentSkin,
     tapIndicatorCell: Pair<Int, Int>? = null,
     selection: TextSelection? = null,
     cursorBlinkVisible: Boolean = true,
@@ -150,6 +151,8 @@ internal fun DrawScope.drawTerminalSnapshot(
 ) {
     val px = TERM_PAD_X
     val py = TERM_PAD_Y
+    val termPalette = TerminalColors.paletteFor(skin)
+    val defaultTermBg = termPalette.defaultBg
     val qBg = AgWarning.copy(alpha = 0.35f)
     drawState.beginFrame(paint, boldPaint, cellW)
     clipRect {
@@ -173,8 +176,12 @@ internal fun DrawScope.drawTerminalSnapshot(
                 val cell = row[c]
                 if (cell.isContinuation) continue
                 val span = if (cell.isWide) 2 else 1
-                val bg = if (cell.inverse) cell.fg else cell.bg
-                if (bg != TerminalColors.DEFAULT_BG) {
+                val bg = if (cell.inverse) {
+                    TerminalColors.resolveCellFg(cell.fg, skin)
+                } else {
+                    TerminalColors.resolveCellBg(cell.bg, skin)
+                }
+                if (bg != defaultTermBg) {
                     if (bgActive && bg == bgColor && c == bgEndCol) {
                         bgEndCol = c + span
                     } else {
@@ -230,7 +237,11 @@ internal fun DrawScope.drawTerminalSnapshot(
                     flushTextRun()
                     continue
                 }
-                val fg = if (cell.inverse) cell.bg else cell.fg
+                val fg = if (cell.inverse) {
+                    TerminalColors.resolveCellBg(cell.bg, skin)
+                } else {
+                    TerminalColors.resolveCellFg(cell.fg, skin)
+                }
                 val targetPaint = if (cell.bold) boldPaint else paint
                 val cp = cell.codePoint
                 val comb = cell.combining
@@ -286,7 +297,11 @@ internal fun DrawScope.drawTerminalSnapshot(
                 if (cell.isContinuation) continue
                 val span = if (cell.isWide) 2 else 1
                 if (cell.underline) {
-                    val fg = if (cell.inverse) cell.bg else cell.fg
+                    val fg = if (cell.inverse) {
+                        TerminalColors.resolveCellBg(cell.bg, skin)
+                    } else {
+                        TerminalColors.resolveCellFg(cell.fg, skin)
+                    }
                     if (ulActive && fg == ulColor && c == ulEndCol) {
                         ulEndCol = c + span
                     } else {
@@ -330,20 +345,33 @@ internal fun DrawScope.drawTerminalSnapshot(
         ) {
             val cTop = py + snapshot.cursorRow * cellH + 1f
             if (cTop < size.height) {
-                drawRect(AgAccentLight.copy(alpha = 0.85f), Offset(px + snapshot.cursorCol * cellW, cTop), Size(2.5f.coerceAtLeast(cellW * 0.22f), cellH - 2f))
+                drawRect(
+                    Color(termPalette.cursorArgb),
+                    Offset(px + snapshot.cursorCol * cellW, cTop),
+                    Size(2.5f.coerceAtLeast(cellW * 0.22f), cellH - 2f)
+                )
             }
         }
-        if (selection != null) drawSelectionOverlay(snapshot, selection, cellW, cellH, px, py, selectionHandlePath)
+        if (selection != null) drawSelectionOverlay(snapshot, selection, cellW, cellH, px, py, selectionHandlePath, termPalette)
     }
 }
 
 private fun DrawScope.drawSelectionOverlay(
-    snap: TerminalSnapshot, sel: TextSelection, cellW: Float, cellH: Float, px: Float, py: Float, handlePath: Path
+    snap: TerminalSnapshot,
+    sel: TextSelection,
+    cellW: Float,
+    cellH: Float,
+    px: Float,
+    py: Float,
+    handlePath: Path,
+    termPalette: TerminalSkinPalette
 ) {
     if (snap.lines.isEmpty() || snap.cols <= 0) return
     val s = sel.start
     val e = sel.end
-    val fill = AgCyan.copy(alpha = 0.30f)
+    val fill = Color(termPalette.selectionFillArgb)
+    val handleColor = Color(termPalette.selectionHandleArgb)
+    val outlineColor = Color(termPalette.defaultBg)
     val cr = CornerRadius(3f, 3f)
     for (r in s.row.coerceAtLeast(0)..e.row.coerceAtMost(snap.lines.lastIndex)) {
         val top = py + r * cellH
@@ -361,16 +389,25 @@ private fun DrawScope.drawSelectionOverlay(
     }
     val rad = 11f * (cellH / 34f).coerceIn(0.8f, 1.35f)
     if (s.row in snap.lines.indices) {
-        drawSelectionHandle(px + s.col.coerceIn(0, snap.cols - 1) * cellW, py + s.row * cellH, py + (s.row + 1) * cellH, rad, true, handlePath)
+        drawSelectionHandle(px + s.col.coerceIn(0, snap.cols - 1) * cellW, py + s.row * cellH, py + (s.row + 1) * cellH, rad, true, handlePath, handleColor, outlineColor)
     }
     if (e.row in snap.lines.indices) {
-        drawSelectionHandle(px + (e.col.coerceIn(0, snap.cols - 1) + 1) * cellW, py + e.row * cellH, py + (e.row + 1) * cellH, rad, false, handlePath)
+        drawSelectionHandle(px + (e.col.coerceIn(0, snap.cols - 1) + 1) * cellW, py + e.row * cellH, py + (e.row + 1) * cellH, rad, false, handlePath, handleColor, outlineColor)
     }
 }
 
-private fun DrawScope.drawSelectionHandle(ax: Float, top: Float, ay: Float, r: Float, isStart: Boolean, path: Path) {
+private fun DrawScope.drawSelectionHandle(
+    ax: Float,
+    top: Float,
+    ay: Float,
+    r: Float,
+    isStart: Boolean,
+    path: Path,
+    handleColor: Color,
+    outlineColor: Color
+) {
     if (top >= size.height) return
-    drawLine(AgCyan, Offset(ax, top), Offset(ax, ay), strokeWidth = 2.5f)
+    drawLine(handleColor, Offset(ax, top), Offset(ax, ay), strokeWidth = 2.5f)
     val bx = if (isStart) (ax - r * 0.55f).coerceAtLeast(r + 2f)
     else (ax + r * 0.55f).coerceAtMost((size.width - r - 2f).coerceAtLeast(r + 2f))
     val by = (ay + r * 1.15f).coerceAtMost((size.height - r - 2f).coerceAtLeast(r + 2f))
@@ -387,10 +424,10 @@ private fun DrawScope.drawSelectionHandle(ax: Float, top: Float, ay: Float, r: F
         path.lineTo(bx + r * cos(a1), by + r * sin(a1))
         path.arcTo(Rect(bx - r, by - r, bx + r, by + r), a1 * deg, 360f - 2f * beta * deg, false)
         path.close()
-        drawPath(path, AgCyan)
-        drawPath(path, AgBg, style = outline)
+        drawPath(path, handleColor)
+        drawPath(path, outlineColor, style = outline)
     } else {
-        drawCircle(AgCyan, r, Offset(bx, by))
-        drawCircle(AgBg, r, Offset(bx, by), style = outline)
+        drawCircle(handleColor, r, Offset(bx, by))
+        drawCircle(outlineColor, r, Offset(bx, by), style = outline)
     }
 }
