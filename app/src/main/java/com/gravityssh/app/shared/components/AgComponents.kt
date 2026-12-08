@@ -52,6 +52,7 @@ import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgPanel
 import com.gravityssh.app.shared.theme.AgSubtle
 import com.gravityssh.app.shared.theme.AgText
+import com.gravityssh.app.shared.theme.AgThemeState
 import com.gravityssh.app.shared.theme.MonoFontFamily
 
 @Composable
@@ -223,6 +224,7 @@ fun AgFilterChip(
     enabled: Boolean = true,
     selectedColor: Color = AgAccent
 ) {
+    val isLight = AgThemeState.currentSkin.isLight
     FilterChip(
         selected = selected,
         onClick = onClick,
@@ -236,8 +238,8 @@ fun AgFilterChip(
             )
         },
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = selectedColor.copy(alpha = 0.22f),
-            selectedLabelColor = Color.White,
+            selectedContainerColor = selectedColor.copy(alpha = if (isLight) 0.14f else 0.22f),
+            selectedLabelColor = if (isLight) AgText else Color.White,
             labelColor = AgMuted
         ),
         border = FilterChipDefaults.filterChipBorder(
