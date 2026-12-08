@@ -2,6 +2,7 @@ package com.gravityssh.app.shared.navigation
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,6 +29,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -52,6 +56,7 @@ import com.gravityssh.app.shared.theme.AgAccent
 import com.gravityssh.app.shared.theme.AgBg
 import com.gravityssh.app.shared.theme.AgElevated
 import com.gravityssh.app.shared.theme.AgText
+import com.gravityssh.app.shared.theme.AgThemeState
 
 internal fun NavHostController.navigateTopLevelTab(route: String) {
     val startDest = runCatching { graph.findStartDestination() }.getOrNull() ?: return
@@ -96,10 +101,16 @@ fun GravitySshRoot(graph: AppGraph) {
         }
     }
 
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val rootBg = if (isGlass) Color.Transparent else AgBg
+
     Box(modifier = Modifier.fillMaxSize().background(AgBg)) {
+        if (isGlass) {
+            AppleGlassBackdrop(modifier = Modifier.fillMaxSize())
+        }
         when {
             !lockState.initialized -> {
-                VaultSplashLoadingScreen()
+                VaultSplashLoadingScreen(containerColor = rootBg)
             }
             lockState.locked -> {
                 VaultLockScreen(
@@ -144,9 +155,49 @@ fun GravitySshRoot(graph: AppGraph) {
 }
 
 @Composable
-private fun VaultSplashLoadingScreen() {
+fun AppleGlassBackdrop(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width.coerceAtLeast(1f)
+        val h = size.height.coerceAtLeast(1f)
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFF0A1224),
+                    Color(0xFF102042),
+                    Color(0xFF0C1830)
+                ),
+                start = Offset.Zero,
+                end = Offset(w, h)
+            )
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x580A84FF), Color.Transparent),
+                center = Offset(w * 0.16f, h * 0.14f),
+                radius = maxOf(w, h) * 0.65f
+            )
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x425E5CE6), Color.Transparent),
+                center = Offset(w * 0.86f, h * 0.28f),
+                radius = maxOf(w, h) * 0.58f
+            )
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x3664D2FF), Color.Transparent),
+                center = Offset(w * 0.32f, h * 0.86f),
+                radius = maxOf(w, h) * 0.62f
+            )
+        )
+    }
+}
+
+@Composable
+private fun VaultSplashLoadingScreen(containerColor: Color = AgBg) {
     Box(
-        modifier = Modifier.fillMaxSize().background(AgBg),
+        modifier = Modifier.fillMaxSize().background(containerColor),
         contentAlignment = Alignment.Center
     ) {
         CircularProgressIndicator(
@@ -205,8 +256,10 @@ private fun GravityUnlockedContent(
         { route -> navController.navigateTopLevelTab(route) }
     }
 
+    val rootContainerColor = if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg
+
     Scaffold(
-        containerColor = AgBg,
+        containerColor = rootContainerColor,
         bottomBar = {
             if (!hideBottomBar) {
                 Box(
@@ -226,7 +279,7 @@ private fun GravityUnlockedContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(AgBg)
+                .background(rootContainerColor)
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
         ) {
