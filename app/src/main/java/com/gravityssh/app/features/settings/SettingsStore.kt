@@ -14,6 +14,8 @@ import com.gravityssh.app.core.payloadOf
 import com.gravityssh.app.features.terminal.TouchCursorMode
 import com.gravityssh.app.features.terminal.TouchSensitivity
 import com.gravityssh.app.shared.Toaster
+import com.gravityssh.app.shared.theme.AgSkin
+import com.gravityssh.app.shared.theme.AgThemeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,27 +60,57 @@ class SettingsStore(
 
     private var startupUpdateChecked = false
 
+    init {
+        val cachedSkin = AgSkin.fromId(localPrefs.settings.value.theme)
+        AgThemeState.currentSkin = cachedSkin
+        _appSettings.value = _appSettings.value.copy(theme = cachedSkin.id)
+    }
+
+    private fun syncSkinFromSettings(rawTheme: String?) {
+        val skin = AgSkin.fromId(rawTheme)
+        AgThemeState.currentSkin = skin
+        if (localPrefs.settings.value.theme != skin.id) {
+            localPrefs.update { it.copy(theme = skin.id) }
+        }
+    }
+
     override fun onVaultUnlocked() {
         scope.launch {
             val loaded = core.call<AppSettings>("getSettings").getOrNull() ?: return@launch
-            _appSettings.value = loaded
+            val normalized = loaded.copy(theme = AgSkin.fromId(loaded.theme).id)
+            _appSettings.value = normalized
+            syncSkinFromSettings(normalized.theme)
             if (!startupUpdateChecked) {
                 startupUpdateChecked = true
-                if (loaded.checkUpdatesOnStartup) checkUpdatesInternal(silent = true)
+                if (normalized.checkUpdatesOnStartup) checkUpdatesInternal(silent = true)
             }
         }
     }
 
     override fun onVaultLocked() {
-        _appSettings.value = AppSettings()
+        val keepTheme = AgThemeState.currentSkin.id
+        _appSettings.value = AppSettings(theme = keepTheme)
         _updateResult.value = null
         _proxyTestStatus.value = null
     }
 
     fun refresh() {
         scope.launch {
-            core.call<AppSettings>("getSettings").onSuccess { _appSettings.value = it }
+            core.call<AppSettings>("getSettings").onSuccess { loaded ->
+                val normalized = loaded.copy(theme = AgSkin.fromId(loaded.theme).id)
+                _appSettings.value = normalized
+                syncSkinFromSettings(normalized.theme)
+            }
         }
+    }
+
+    fun selectSkin(skin: AgSkin) {
+        AgThemeState.currentSkin = skin
+        localPrefs.update { it.copy(theme = skin.id) }
+        if (_appSettings.value.theme != skin.id) {
+            _appSettings.value = _appSettings.value.copy(theme = skin.id)
+        }
+        update { it.copy(theme = skin.id) }
     }
 
     fun loadSshCache() {
@@ -90,10 +122,18 @@ class SettingsStore(
     /** Applies [transform] to the current core settings and persists via `saveSettings`. */
     fun update(onSuccess: (() -> Unit)? = null, transform: (AppSettings) -> AppSettings) {
         val next = transform(_appSettings.value)
+        val normalizedSkin = AgSkin.fromId(next.theme)
+        val normalizedNext = next.copy(theme = normalizedSkin.id)
+        if (normalizedNext.theme != _appSettings.value.theme || AgThemeState.currentSkin != normalizedSkin) {
+            syncSkinFromSettings(normalizedSkin.id)
+            _appSettings.value = normalizedNext
+        }
         scope.launch {
-            core.call<AppSettings>("saveSettings", payloadOf(next))
+            core.call<AppSettings>("saveSettings", payloadOf(normalizedNext))
                 .onSuccess { saved ->
-                    _appSettings.value = saved
+                    val normalizedSaved = saved.copy(theme = AgSkin.fromId(saved.theme).id)
+                    _appSettings.value = normalizedSaved
+                    syncSkinFromSettings(normalizedSaved.theme)
                     onSuccess?.invoke()
                 }
                 .onFailure { toaster.show("更新设置失败: ${it.message}") }
