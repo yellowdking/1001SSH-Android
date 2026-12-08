@@ -39,6 +39,7 @@ import com.gravityssh.app.core.ServerLatencyResult
 import com.gravityssh.app.core.ServerView
 import com.gravityssh.app.shared.components.AgBadge
 import com.gravityssh.app.shared.components.AgIcons
+import com.gravityssh.app.shared.components.agLiquidGlassLens
 import com.gravityssh.app.shared.theme.AgAccent
 import com.gravityssh.app.shared.theme.AgBorder
 import com.gravityssh.app.shared.theme.AgCyan
@@ -47,6 +48,7 @@ import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgPanel
 import com.gravityssh.app.shared.theme.AgSuccess
 import com.gravityssh.app.shared.theme.AgText
+import com.gravityssh.app.shared.theme.AgThemeState
 import com.gravityssh.app.shared.theme.AgViolet
 import com.gravityssh.app.shared.theme.AgWarning
 import com.gravityssh.app.shared.theme.MonoFontFamily
@@ -70,14 +72,21 @@ fun ServerCardItem(
     latency: ServerLatencyResult? = null
 ) {
     val accent = remember(server.color) { parseHexColor(server.color) }
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val radius = if (isGlass) 16.dp else 14.dp
+    val cardShape = RoundedCornerShape(radius)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .then(
+                if (isGlass) Modifier.agLiquidGlassLens(cornerRadius = radius, shape = cardShape, elevatedShadow = true)
+                else Modifier
+            )
+            .clip(cardShape)
             .clickable(onClick = onConnect),
-        shape = RoundedCornerShape(14.dp),
-        color = AgPanel,
-        border = BorderStroke(1.dp, AgBorder)
+        shape = cardShape,
+        color = if (isGlass) AgPanel.copy(alpha = (AgPanel.alpha * 0.72f).coerceIn(0.32f, 0.78f)) else AgPanel,
+        border = if (isGlass) null else BorderStroke(1.dp, AgBorder)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
