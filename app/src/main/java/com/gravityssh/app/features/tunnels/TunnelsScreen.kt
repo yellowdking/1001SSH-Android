@@ -32,6 +32,7 @@ import com.gravityssh.app.core.TunnelRule
 import com.gravityssh.app.core.TunnelView
 import com.gravityssh.app.features.hosts.HostsStore
 import com.gravityssh.app.shared.components.AgConfirmDialog
+import com.gravityssh.app.shared.components.agLiquidGlassBar
 import com.gravityssh.app.shared.theme.AgAccent
 import com.gravityssh.app.shared.theme.AgBg
 import com.gravityssh.app.shared.theme.AgMuted
@@ -54,10 +55,13 @@ fun TunnelsScreen(
 
     LaunchedEffect(tunnels) { tunnels.refresh() }
 
+    val isGlass = AgThemeState.currentSkin.isGlass
+
     Scaffold(
-        containerColor = if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg,
+        containerColor = if (isGlass) Color.Transparent else AgBg,
         topBar = {
             TopAppBar(
+                modifier = if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = false, bottomEdgeHighlight = true) else Modifier,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = AgText)
@@ -72,7 +76,9 @@ fun TunnelsScreen(
                         Icon(Icons.Rounded.Add, "新建", tint = AgAccent)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = AgSurface)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = if (isGlass) Color.Transparent else AgSurface
+                )
             )
         }
     ) { padding ->
