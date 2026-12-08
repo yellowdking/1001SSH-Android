@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,7 +33,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -43,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gravityssh.app.shared.theme.AgAccent
@@ -55,6 +66,194 @@ import com.gravityssh.app.shared.theme.AgText
 import com.gravityssh.app.shared.theme.AgThemeState
 import com.gravityssh.app.shared.theme.MonoFontFamily
 
+/**
+ * 5-layer optical Apple Liquid Glass water-droplet meniscus modifier (active when `isGlass` is true):
+ * 1. Blue-tinted ambient optical caustic shadow
+ * 2. Diagonal specular glass sheen fill
+ * 3. Curved 3D directional meniscus gradient rim (`#F5FFFFFF` top-left -> `#55FFFFFF` mid -> `#997CC4FF` bottom-right)
+ * 4. Crisp inner top specular highlight arc/hairline (`#E6FFFFFF`)
+ */
+fun Modifier.agLiquidGlassLens(
+    cornerRadius: Dp = 14.dp,
+    shape: Shape = RoundedCornerShape(cornerRadius),
+    elevatedShadow: Boolean = true,
+    tintRimColor: Color? = null
+): Modifier {
+    if (!AgThemeState.currentSkin.isGlass) return this
+    val base = if (elevatedShadow) {
+        this.graphicsLayer(
+            shadowElevation = 10f,
+            shape = shape,
+            clip = false,
+            ambientShadowColor = Color(0x220E3A76),
+            spotShadowColor = Color(0x280066CC)
+        )
+    } else {
+        this
+    }
+    return base
+        .drawBehind {
+            val cr = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
+            if (elevatedShadow) {
+                drawRoundRect(
+                    color = Color(0x160E3A76),
+                    topLeft = Offset(0f, 2.dp.toPx()),
+                    size = size,
+                    cornerRadius = cr
+                )
+            }
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xBAFFFFFF),
+                        Color(0x6BFFFFFF),
+                        Color(0x80E6F4FF)
+                    ),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height)
+                ),
+                cornerRadius = cr
+            )
+        }
+        .drawWithContent {
+            drawContent()
+            val rPx = cornerRadius.toPx()
+            val strokePx = 1.2.dp.toPx()
+            val half = strokePx * 0.5f
+            val w = (size.width - strokePx).coerceAtLeast(1f)
+            val h = (size.height - strokePx).coerceAtLeast(1f)
+            val cr = CornerRadius((rPx - half).coerceAtLeast(0f), (rPx - half).coerceAtLeast(0f))
+            val rimColors = if (tintRimColor != null && tintRimColor != AgBorder) {
+                listOf(
+                    Color(0xF5FFFFFF),
+                    tintRimColor.copy(alpha = 0.62f),
+                    tintRimColor.copy(alpha = 0.88f)
+                )
+            } else {
+                listOf(
+                    Color(0xF5FFFFFF),
+                    Color(0x55FFFFFF),
+                    Color(0x997CC4FF)
+                )
+            }
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = rimColors,
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height)
+                ),
+                topLeft = Offset(half, half),
+                size = Size(w, h),
+                cornerRadius = cr,
+                style = Stroke(width = strokePx)
+            )
+            val insetX = (rPx * 0.65f).coerceAtMost(size.width * 0.28f)
+            if (size.width > insetX * 2f + 4f) {
+                val topY = strokePx + 0.6.dp.toPx()
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color(0xE6FFFFFF),
+                            Color(0xE6FFFFFF),
+                            Color.Transparent
+                        ),
+                        startX = insetX,
+                        endX = size.width - insetX
+                    ),
+                    start = Offset(insetX, topY),
+                    end = Offset(size.width - insetX, topY),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
+        }
+}
+
+/**
+ * 3D Liquid-Gel specular highlight overlay for active capsules, primary buttons, and selected chips.
+ */
+fun Modifier.agLiquidGelCapsule(
+    cornerRadius: Dp = 10.dp,
+    gelColor: Color = Color(0xFF007AFF)
+): Modifier {
+    if (!AgThemeState.currentSkin.isGlass) return this
+    return this
+        .drawBehind {
+            val cr = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
+            drawRoundRect(
+                color = gelColor.copy(alpha = 0.22f),
+                topLeft = Offset(0f, 2.dp.toPx()),
+                size = size,
+                cornerRadius = cr
+            )
+        }
+        .drawWithContent {
+            drawContent()
+            val rPx = cornerRadius.toPx()
+            val strokePx = 1.1.dp.toPx()
+            val half = strokePx * 0.5f
+            val w = (size.width - strokePx).coerceAtLeast(1f)
+            val h = (size.height - strokePx).coerceAtLeast(1f)
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xD9FFFFFF),
+                        Color(0x28FFFFFF),
+                        gelColor.copy(alpha = 0.55f)
+                    )
+                ),
+                topLeft = Offset(half, half),
+                size = Size(w, h),
+                cornerRadius = CornerRadius((rPx - half).coerceAtLeast(0f), (rPx - half).coerceAtLeast(0f)),
+                style = Stroke(width = strokePx)
+            )
+        }
+}
+
+/**
+ * Specular meniscus bar sheen & top/bottom refractive hairline for navigation and top bars.
+ */
+fun Modifier.agLiquidGlassBar(topEdgeHighlight: Boolean = true, bottomEdgeHighlight: Boolean = false): Modifier {
+    if (!AgThemeState.currentSkin.isGlass) return this
+    return this
+        .drawBehind {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xB8FFFFFF),
+                        Color(0x82F2F8FF),
+                        Color(0x96E6F3FF)
+                    )
+                )
+            )
+        }
+        .drawWithContent {
+            drawContent()
+            val px = 1.dp.toPx()
+            if (topEdgeHighlight) {
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color(0xB3FFFFFF), Color(0xFAFFFFFF), Color(0x998CC4FF))
+                    ),
+                    start = Offset(0f, px * 0.5f),
+                    end = Offset(size.width, px * 0.5f),
+                    strokeWidth = px
+                )
+            }
+            if (bottomEdgeHighlight) {
+                val y = (size.height - px * 0.5f).coerceAtLeast(0f)
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color(0xCCFFFFFF), Color(0x9994C6F7), Color(0xCCFFFFFF))
+                    ),
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = px
+                )
+            }
+        }
+}
+
 @Composable
 fun AgCard(
     modifier: Modifier = Modifier,
@@ -62,11 +261,26 @@ fun AgCard(
     containerColor: Color = AgPanel,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val cardShape = RoundedCornerShape(if (isGlass) 16.dp else 14.dp)
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor)
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (isGlass) {
+                    Modifier.agLiquidGlassLens(
+                        cornerRadius = 16.dp,
+                        shape = cardShape,
+                        elevatedShadow = true,
+                        tintRimColor = borderColor
+                    )
+                } else {
+                    Modifier
+                }
+            ),
+        shape = cardShape,
+        color = if (isGlass) containerColor.copy(alpha = (containerColor.alpha * 0.72f).coerceIn(0.32f, 0.78f)) else containerColor,
+        border = if (isGlass) null else BorderStroke(1.dp, borderColor)
     ) {
         Column(modifier = Modifier.padding(14.dp), content = content)
     }
@@ -88,6 +302,8 @@ fun AgTextField(
     trailingIcon: @Composable (() -> Unit)? = null,
     enabled: Boolean = true
 ) {
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val shape = RoundedCornerShape(if (isGlass) 12.dp else 10.dp)
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -105,12 +321,12 @@ fun AgTextField(
         } else {
             MaterialTheme.typography.bodyMedium.copy(color = AgText)
         },
-        shape = RoundedCornerShape(10.dp),
+        shape = shape,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = AgAccent,
-            unfocusedBorderColor = AgBorder,
+            unfocusedBorderColor = if (isGlass) Color(0xD9FFFFFF) else AgBorder,
             disabledBorderColor = AgBorder.copy(alpha = 0.5f),
-            focusedContainerColor = AgInputBg,
+            focusedContainerColor = if (isGlass) Color(0xC2FFFFFF) else AgInputBg,
             unfocusedContainerColor = AgInputBg,
             disabledContainerColor = AgInputBg.copy(alpha = 0.6f),
             cursorColor = AgAccent,
@@ -157,9 +373,28 @@ fun AgPasswordField(
 
 @Composable
 fun AgBadge(text: String, color: Color = AgAccent, modifier: Modifier = Modifier) {
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val shape = RoundedCornerShape(6.dp)
     Box(
         modifier = modifier
-            .background(color.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = if (isGlass) 0.14f else 0.16f), shape)
+            .then(
+                if (isGlass) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        val half = 0.4.dp.toPx()
+                        drawRoundRect(
+                            color = color.copy(alpha = 0.28f),
+                            topLeft = Offset(half, half),
+                            size = Size((size.width - half * 2f).coerceAtLeast(1f), (size.height - half * 2f).coerceAtLeast(1f)),
+                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                            style = Stroke(width = 0.8.dp.toPx())
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 7.dp, vertical = 2.dp)
     ) {
         Text(text, color = color, style = MaterialTheme.typography.labelSmall, fontFamily = MonoFontFamily)
@@ -174,6 +409,7 @@ fun AgSwitchRow(
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val isGlass = AgThemeState.currentSkin.isGlass
     Row(
         modifier = modifier.fillMaxWidth().padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -185,7 +421,22 @@ fun AgSwitchRow(
             color = if (enabled) AgText else AgMuted,
             modifier = Modifier.weight(1f).padding(end = 8.dp)
         )
-        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+            colors = if (isGlass) {
+                SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AgAccent,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = Color(0x5294B2D8),
+                    uncheckedBorderColor = Color(0x99FFFFFF)
+                )
+            } else {
+                SwitchDefaults.colors()
+            }
+        )
     }
 }
 
@@ -196,10 +447,12 @@ fun AgStatusBanner(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null
 ) {
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val shape = RoundedCornerShape(10.dp)
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = color.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, color),
+        shape = shape,
+        color = color.copy(alpha = if (isGlass) 0.12f else 0.14f),
+        border = BorderStroke(1.dp, if (isGlass) color.copy(alpha = 0.55f) else color),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -224,30 +477,54 @@ fun AgFilterChip(
     enabled: Boolean = true,
     selectedColor: Color = AgAccent
 ) {
-    val isLight = AgThemeState.currentSkin.isLight
+    val skin = AgThemeState.currentSkin
+    val isLight = skin.isLight
+    val isGlass = skin.isGlass
+    val chipShape = RoundedCornerShape(if (isGlass) 10.dp else 8.dp)
     FilterChip(
         selected = selected,
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier,
+        shape = chipShape,
+        modifier = modifier.then(
+            when {
+                !isGlass -> Modifier
+                selected -> Modifier.agLiquidGelCapsule(cornerRadius = 10.dp, gelColor = selectedColor)
+                else -> Modifier.agLiquidGlassLens(cornerRadius = 10.dp, shape = chipShape, elevatedShadow = false)
+            }
+        ),
         label = {
             Text(
                 text = label,
+                fontWeight = if (isGlass && selected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         },
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = selectedColor.copy(alpha = if (isLight) 0.14f else 0.22f),
-            selectedLabelColor = if (isLight) AgText else Color.White,
+            containerColor = if (isGlass) Color(0x66FFFFFF) else Color.Transparent,
+            selectedContainerColor = when {
+                isGlass -> selectedColor.copy(alpha = 0.88f)
+                isLight -> selectedColor.copy(alpha = 0.14f)
+                else -> selectedColor.copy(alpha = 0.22f)
+            },
+            selectedLabelColor = when {
+                isGlass -> Color.White
+                isLight -> AgText
+                else -> Color.White
+            },
             labelColor = AgMuted
         ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = enabled,
-            selected = selected,
-            borderColor = AgBorder,
-            selectedBorderColor = selectedColor
-        )
+        border = if (isGlass) {
+            null
+        } else {
+            FilterChipDefaults.filterChipBorder(
+                enabled = enabled,
+                selected = selected,
+                borderColor = AgBorder,
+                selectedBorderColor = selectedColor
+            )
+        }
     )
 }
 
@@ -262,15 +539,31 @@ fun AgHapticPill(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val pillRadius = if (isGlass) 9.dp else 7.dp
+    val pillShape = RoundedCornerShape(pillRadius)
     Surface(
         onClick = {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         },
-        modifier = modifier.height(28.dp),
-        shape = RoundedCornerShape(7.dp),
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor)
+        modifier = modifier
+            .height(28.dp)
+            .then(
+                if (isGlass) {
+                    Modifier.agLiquidGlassLens(
+                        cornerRadius = pillRadius,
+                        shape = pillShape,
+                        elevatedShadow = false,
+                        tintRimColor = borderColor
+                    )
+                } else {
+                    Modifier
+                }
+            ),
+        shape = pillShape,
+        color = if (isGlass) bgColor.copy(alpha = (bgColor.alpha * 0.80f).coerceIn(0.24f, 0.76f)) else bgColor,
+        border = if (isGlass) null else BorderStroke(1.dp, borderColor)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp),
