@@ -262,6 +262,14 @@ internal object AutocompleteHighlightHelper {
     }
 }
 
+internal fun formatSetipSyncPromptText(prompt: SetipSyncPromptEvent): String {
+    if (prompt.needsScriptUpgrade) {
+        val cleanVer = prompt.localScriptVersion.trim().removePrefix("v").removePrefix("V")
+        return if (cleanVer.isNotEmpty()) "区域限制可更新 v$cleanVer" else "区域限制可更新"
+    }
+    return "区域列表可更新"
+}
+
 @Composable
 fun AutocompleteBar(
     state: FloatingAutocompleteState,
@@ -279,7 +287,8 @@ fun AutocompleteBar(
     val items = if (state.visible) state.suggestions.take(TerminalStore.MAX_COMPLETION_ITEMS) else emptyList()
     val activeProgress = composeProgress?.takeIf { !it.done }
     val showComposePrompt = activeProgress == null && items.isEmpty() && composePrompt != null && composePrompt.images.isNotEmpty()
-    val showSetipPrompt = activeProgress == null && items.isEmpty() && !showComposePrompt && setipPrompt != null && setipPrompt.needsListRefresh
+    val showSetipPrompt = activeProgress == null && items.isEmpty() && !showComposePrompt && setipPrompt != null &&
+        (setipPrompt.needsListRefresh || setipPrompt.needsScriptUpgrade)
 
     if (activeProgress == null && items.isEmpty() && !showComposePrompt && !showSetipPrompt) return
 
@@ -400,6 +409,7 @@ fun AutocompleteBar(
             }
 
             showSetipPrompt -> {
+                val promptLabel = setipPrompt?.let { formatSetipSyncPromptText(it) } ?: "区域列表可更新"
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -409,7 +419,7 @@ fun AutocompleteBar(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "区域列表可更新",
+                        text = promptLabel,
                         color = AgText,
                         fontSize = 12.sp,
                         maxLines = 1,
