@@ -18,14 +18,15 @@ import androidx.core.view.WindowCompat
 fun buildColorScheme(skin: AgSkin): ColorScheme {
     val p = skin.palette()
     return if (skin.isLight) {
+        val isGlass = skin.isGlass
         lightColorScheme(
             primary = p.accent,
             onPrimary = Color.White,
-            primaryContainer = p.accent.copy(alpha = 0.14f),
+            primaryContainer = if (isGlass) Color(0x2E007AFF) else p.accent.copy(alpha = 0.14f),
             onPrimaryContainer = p.accent,
             secondary = p.cyan,
             onSecondary = Color.White,
-            secondaryContainer = p.cyan.copy(alpha = 0.14f),
+            secondaryContainer = if (isGlass) Color(0x2832ADE6) else p.cyan.copy(alpha = 0.14f),
             onSecondaryContainer = p.cyan,
             tertiary = p.violet,
             onTertiary = Color.White,
@@ -35,11 +36,12 @@ fun buildColorScheme(skin: AgSkin): ColorScheme {
             onSurface = p.text,
             surfaceVariant = p.panel,
             onSurfaceVariant = p.muted,
-            surfaceContainerLowest = p.panel,
-            surfaceContainerLow = p.elevated,
-            surfaceContainer = p.surface,
-            surfaceContainerHigh = p.hover,
+            surfaceContainerLowest = if (isGlass) p.panel else p.panel,
+            surfaceContainerLow = if (isGlass) p.surface else p.elevated,
+            surfaceContainer = if (isGlass) p.panel else p.surface,
+            surfaceContainerHigh = if (isGlass) p.elevated else p.hover,
             surfaceContainerHighest = p.hover,
+            surfaceTint = if (isGlass) Color.Transparent else p.accent,
             outline = p.border,
             outlineVariant = p.borderLight,
             error = p.danger,
@@ -51,11 +53,11 @@ fun buildColorScheme(skin: AgSkin): ColorScheme {
         darkColorScheme(
             primary = p.accent,
             onPrimary = Color.White,
-            primaryContainer = if (skin == AgSkin.APPLE_GLASS) Color(0x400A84FF) else Color(0xFF25285A),
+            primaryContainer = Color(0xFF25285A),
             onPrimaryContainer = p.accentLight,
             secondary = p.cyan,
             onSecondary = p.bg,
-            secondaryContainer = if (skin == AgSkin.APPLE_GLASS) Color(0x3864D2FF) else Color(0xFF132C3D),
+            secondaryContainer = Color(0xFF132C3D),
             onSecondaryContainer = p.cyan,
             tertiary = p.violet,
             onTertiary = Color.White,
