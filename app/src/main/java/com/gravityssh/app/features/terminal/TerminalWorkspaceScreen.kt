@@ -93,6 +93,12 @@ fun TerminalWorkspaceScreen(
     val setipUpdating by remember(terminal, tab?.sessionId) {
         terminal.state.map { tab?.sessionId != null && tab?.sessionId in it.setipUpdatingSessions }.distinctUntilChanged()
     }.collectState(initialValue = tab?.sessionId != null && tab?.sessionId in terminal.state.value.setipUpdatingSessions)
+    val remoteProxyStatus by remember(terminal, tab?.sessionId) {
+        terminal.state.map { it.activeRemoteProxy(tab?.sessionId) }.distinctUntilChanged()
+    }.collectState(initialValue = terminal.state.value.activeRemoteProxy(tab?.sessionId))
+    val proxyToggling by remember(terminal, tab?.sessionId) {
+        terminal.state.map { tab?.sessionId != null && tab?.sessionId in it.proxyTogglingSessions }.distinctUntilChanged()
+    }.collectState(initialValue = tab?.sessionId != null && tab?.sessionId in terminal.state.value.proxyTogglingSessions)
     val runningTunnelCount by tunnels.runningCount.collectState()
 
     val clip = LocalClipboardManager.current
@@ -168,6 +174,11 @@ fun TerminalWorkspaceScreen(
     LaunchedEffect(alt) { sel = null }
 
     val connected = activeTab.status == SessionStatus.CONNECTED
+    LaunchedEffect(activeSid, connected) {
+        if (connected) {
+            terminal.refreshSessionProxyStatus(activeSid)
+        }
+    }
     val tm = remember(local.touchCursorMode) { TouchCursorMode.fromId(local.touchCursorMode) }
     val ts = remember(local.touchCursorSensitivity) { TouchSensitivity.fromId(local.touchCursorSensitivity) }
 
@@ -331,6 +342,9 @@ fun TerminalWorkspaceScreen(
             onPaste = { requestClipboardPaste(clip.getText()?.text.orEmpty(), cfg.pasteGuardEnabled, bk, onShowToast, deliverPaste) { r, i -> ps = r to i } },
             onToggleSearch = { sr = !sr; if (!sr) sq = "" },
             onReconnect = { terminal.reconnectSession(activeSid) },
+            remoteProxyStatus = remoteProxyStatus,
+            proxyToggling = proxyToggling,
+            onToggleSessionProxy = { terminal.toggleSessionProxy(activeSid, injectEnv = true) },
             canBroadcast = sessionCount >= 2,
             broadcastEnabled = broadcastEnabled,
             onToggleBroadcast = { terminal.toggleBroadcast() },
