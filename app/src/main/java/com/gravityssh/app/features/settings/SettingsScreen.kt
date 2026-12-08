@@ -255,7 +255,7 @@ private fun SkinOptionChip(
     val chipShape = RoundedCornerShape(if (isGlassTheme) 12.dp else 10.dp)
     val chipBg = when {
         isGlassTheme && selected -> AgAccent.copy(alpha = 0.88f)
-        isGlassTheme -> Color(0x78FFFFFF)
+        isGlassTheme -> Color(0x52D6DFE9)
         selected -> AgAccent.copy(alpha = if (isLightTheme) 0.12f else 0.22f)
         else -> AgElevated
     }
@@ -292,13 +292,13 @@ private fun SkinOptionChip(
                         .background(
                             Brush.linearGradient(
                                 colors = listOf(
-                                    Color(0xFFFFFFFF),
-                                    Color(0xFFD6EEFF),
-                                    Color(0xFF9AD2FF)
+                                    Color(0xFFCFD7E3),
+                                    Color(0xFFB8C3D1),
+                                    Color(0xFF9EAAB9)
                                 )
                             )
                         )
-                        .border(1.2.dp, Color(0xF0FFFFFF), CircleShape),
+                        .border(1.1.dp, Color(0x99FFFFFF), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -307,10 +307,10 @@ private fun SkinOptionChip(
                             .clip(CircleShape)
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(Color(0xFF3AA4FF), Color(0xFF007AFF))
+                                    colors = listOf(Color(0xFF2578DB), Color(0xFF0B63CE))
                                 )
                             )
-                            .border(0.6.dp, Color(0xCCFFFFFF), CircleShape)
+                            .border(0.6.dp, Color(0xA6FFFFFF), CircleShape)
                     )
                 }
             } else {
