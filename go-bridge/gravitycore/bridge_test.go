@@ -16,7 +16,7 @@ func TestBridgeInitAndCall(t *testing.T) {
 	dir := t.TempDir()
 	key := strings.Repeat("ab", 32)
 	var r rpcResp
-	if err := json.Unmarshal([]byte(Init(dir, dir, "test", "2.3.0", key)), &r); err != nil || !r.OK {
+	if err := json.Unmarshal([]byte(Init(dir, dir, "test", "2.4.0", key)), &r); err != nil || !r.OK {
 		t.Fatalf("init failed: %v %+v", err, r)
 	}
 	defer Shutdown()
@@ -28,6 +28,18 @@ func TestBridgeInitAndCall(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(CallJSON("listVaultSnapshots", "{}")), &r); err != nil || !r.OK {
 		t.Fatalf("listVaultSnapshots failed: %v %+v", err, r)
+	}
+	if err := json.Unmarshal([]byte(CallJSON("saveSettings", `{"theme":"celadon_jade","terminalFontSize":14}`)), &r); err != nil || !r.OK {
+		t.Fatalf("saveSettings failed: %v %+v", err, r)
+	}
+	if !strings.Contains(string(r.Data), `"theme":"celadon_jade"`) {
+		t.Fatalf("expected celadon_jade theme in saved settings, got: %s", string(r.Data))
+	}
+	if err := json.Unmarshal([]byte(CallJSON("getSettings", "{}")), &r); err != nil || !r.OK {
+		t.Fatalf("getSettings failed: %v %+v", err, r)
+	}
+	if !strings.Contains(string(r.Data), `"theme":"celadon_jade"`) {
+		t.Fatalf("expected celadon_jade theme in getSettings, got: %s", string(r.Data))
 	}
 	if got := WaitEvents(1, 8); got != "[]" {
 		t.Fatalf("unexpected events: %s", got)
