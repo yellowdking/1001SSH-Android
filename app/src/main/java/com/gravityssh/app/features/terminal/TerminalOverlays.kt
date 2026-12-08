@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gravityssh.app.core.CommandShortcut
@@ -32,12 +33,16 @@ import com.gravityssh.app.shared.components.AgTextField
 import com.gravityssh.app.shared.theme.AgBg
 import com.gravityssh.app.shared.theme.AgBorder
 import com.gravityssh.app.shared.theme.AgPanel
+import com.gravityssh.app.shared.theme.AgThemeState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun EmptyTerminalPlaceholder(onJumpToServers: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(AgBg), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.fillMaxSize().background(if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg),
+        contentAlignment = Alignment.Center
+    ) {
         AgEmptyState(AgIcons.Terminal, "暂无终端会话", "", "选择主机", onJumpToServers)
     }
 }
