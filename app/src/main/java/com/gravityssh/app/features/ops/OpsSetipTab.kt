@@ -59,9 +59,11 @@ import com.gravityssh.app.shared.theme.AgBorder
 import com.gravityssh.app.shared.theme.AgCyan
 import com.gravityssh.app.shared.theme.AgDanger
 import com.gravityssh.app.shared.theme.AgElevated
+import com.gravityssh.app.shared.theme.AgInputBg
 import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgSuccess
 import com.gravityssh.app.shared.theme.AgText
+import com.gravityssh.app.shared.theme.AgThemeState
 import com.gravityssh.app.shared.theme.AgWarning
 import com.gravityssh.app.shared.theme.MonoFontFamily
 
@@ -443,15 +445,16 @@ private fun RegionSmallChip(
     selectedColor: Color,
     onClick: () -> Unit
 ) {
+    val isLight = AgThemeState.currentSkin.isLight
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(7.dp),
-        color = if (selected) selectedColor.copy(alpha = 0.22f) else Color.Transparent,
+        color = if (selected) selectedColor.copy(alpha = if (isLight) 0.14f else 0.22f) else Color.Transparent,
         border = BorderStroke(1.dp, if (selected) selectedColor else AgBorder)
     ) {
         Text(
             text = label,
-            color = if (selected) Color.White else AgMuted,
+            color = if (selected) AgText else AgMuted,
             fontSize = 11.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
@@ -467,11 +470,12 @@ private fun SavedComboChip(
     onSelect: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isLight = AgThemeState.currentSkin.isLight
     Surface(
         onClick = onSelect,
         enabled = enabled,
         shape = RoundedCornerShape(7.dp),
-        color = if (selected) AgCyan.copy(alpha = 0.22f) else Color.Transparent,
+        color = if (selected) AgCyan.copy(alpha = if (isLight) 0.14f else 0.22f) else Color.Transparent,
         border = BorderStroke(1.dp, if (selected) AgCyan else AgBorder)
     ) {
         Row(
@@ -481,7 +485,7 @@ private fun SavedComboChip(
         ) {
             Text(
                 text = combo.name.ifBlank { combo.comboKey },
-                color = if (selected) Color.White else AgText,
+                color = AgText,
                 fontSize = 11.sp,
                 maxLines = 1
             )
@@ -505,7 +509,7 @@ private fun SetipRuleRow(
 ) {
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = Color.Black.copy(alpha = 0.16f),
+        color = AgInputBg,
         border = BorderStroke(1.dp, AgBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
