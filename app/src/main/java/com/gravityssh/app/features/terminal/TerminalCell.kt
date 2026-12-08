@@ -156,29 +156,29 @@ object TerminalColors {
     )
 
     private val APPLE_GLASS_PALETTE = TerminalSkinPalette(
-        defaultBg = 0xFF0D1526.toInt(),
-        defaultFg = 0xFFF0F6FF.toInt(),
-        cursorArgb = 0xE60A84FF.toInt(),
-        selectionFillArgb = 0x4764D2FF,
-        selectionHandleArgb = 0xFF64D2FF.toInt(),
-        canvasBackground = Color(0xCC0D1526),
+        defaultBg = 0xFFEDF6FF.toInt(),
+        defaultFg = 0xFF0C1B33.toInt(),
+        cursorArgb = 0xE6007AFF.toInt(),
+        selectionFillArgb = 0x33007AFF,
+        selectionHandleArgb = 0xFF007AFF.toInt(),
+        canvasBackground = Color(0x94F4FAFF),
         ansi16 = intArrayOf(
-            0xFF16223B.toInt(), // 0 black
-            0xFFFF453A.toInt(), // 1 SF Red
-            0xFF32D74B.toInt(), // 2 SF Green
-            0xFFFFD60A.toInt(), // 3 SF Yellow
-            0xFF0A84FF.toInt(), // 4 SF Blue
-            0xFFBF5AF2.toInt(), // 5 SF Purple
-            0xFF64D2FF.toInt(), // 6 SF Cyan
-            0xFFE5F0FF.toInt(), // 7 white
-            0xFF7B90BA.toInt(), // 8 bright black
-            0xFFFF6961.toInt(), // 9 bright SF Red
-            0xFF63E6BE.toInt(), // 10 bright SF Mint
-            0xFFFFE620.toInt(), // 11 bright SF Yellow
-            0xFF5AC8FA.toInt(), // 12 bright SF Sky
-            0xFFDA8FFF.toInt(), // 13 bright SF Purple
-            0xFF8AE2FF.toInt(), // 14 bright SF Cyan
-            0xFFFFFFFF.toInt()  // 15 bright white
+            0xFF0C1B33.toInt(), // 0 black (deep sapphire ink)
+            0xFFD70015.toInt(), // 1 Apple HIG Red
+            0xFF007D35.toInt(), // 2 Apple HIG Green
+            0xFFA05A00.toInt(), // 3 Apple HIG Amber
+            0xFF0062CC.toInt(), // 4 Apple HIG Cobalt Blue
+            0xFF8929AD.toInt(), // 5 Apple HIG Purple
+            0xFF0071A4.toInt(), // 6 Apple HIG Sapphire Cyan
+            0xFF3A5070.toInt(), // 7 daylight muted slate-blue
+            0xFF5C7394.toInt(), // 8 bright black
+            0xFFC9192B.toInt(), // 9 bright Apple Red
+            0xFF00692C.toInt(), // 10 bright Apple Green
+            0xFF8A4D00.toInt(), // 11 bright Apple Amber
+            0xFF007AFF.toInt(), // 12 bright Apple Blue
+            0xFF9F3EC2.toInt(), // 13 bright Apple Purple
+            0xFF0082BD.toInt(), // 14 bright Apple Cyan
+            0xFF071224.toInt()  // 15 bright white (deepest ink on crystal glass)
         )
     )
 
