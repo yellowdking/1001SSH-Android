@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -39,6 +40,9 @@ import com.gravityssh.app.shared.components.AgIcons
 import com.gravityssh.app.shared.components.AgPasswordField
 import com.gravityssh.app.shared.components.AgSwitchRow
 import com.gravityssh.app.shared.components.AgTextField
+import com.gravityssh.app.shared.components.agLiquidGelCapsule
+import com.gravityssh.app.shared.components.agLiquidGlassBar
+import com.gravityssh.app.shared.components.agLiquidGlassLens
 import com.gravityssh.app.shared.theme.*
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
@@ -80,12 +84,17 @@ fun SettingsScreen(
         formatSettingsRelaySubtitle(summary.relayMode)
     }
 
+    val isGlass = AgThemeState.currentSkin.isGlass
+
     Scaffold(
-        containerColor = if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg,
+        containerColor = if (isGlass) Color.Transparent else AgBg,
         topBar = {
             TopAppBar(
+                modifier = if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = false, bottomEdgeHighlight = true) else Modifier,
                 title = { Text("设置", style = MaterialTheme.typography.titleLarge, color = AgText) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = AgSurface)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = if (isGlass) Color.Transparent else AgSurface
+                )
             )
         }
     ) { padding ->
@@ -240,20 +249,33 @@ private fun SkinOptionChip(
     modifier: Modifier = Modifier
 ) {
     val preview = skin.palette()
-    val isLightTheme = AgThemeState.currentSkin.isLight
-    val chipBg = if (selected) {
-        AgAccent.copy(alpha = if (isLightTheme) 0.12f else 0.22f)
-    } else {
-        AgElevated
+    val currentSkin = AgThemeState.currentSkin
+    val isLightTheme = currentSkin.isLight
+    val isGlassTheme = currentSkin.isGlass
+    val chipShape = RoundedCornerShape(if (isGlassTheme) 12.dp else 10.dp)
+    val chipBg = when {
+        isGlassTheme && selected -> AgAccent.copy(alpha = 0.88f)
+        isGlassTheme -> Color(0x78FFFFFF)
+        selected -> AgAccent.copy(alpha = if (isLightTheme) 0.12f else 0.22f)
+        else -> AgElevated
     }
     val chipBorder = if (selected) AgAccent else AgBorder
+    val labelColor = if (isGlassTheme && selected) Color.White else AgText
 
     Surface(
         onClick = onSelect,
-        shape = RoundedCornerShape(10.dp),
+        shape = chipShape,
         color = chipBg,
-        border = BorderStroke(if (selected) 1.5.dp else 1.dp, chipBorder),
-        modifier = modifier.height(44.dp)
+        border = if (isGlassTheme) null else BorderStroke(if (selected) 1.5.dp else 1.dp, chipBorder),
+        modifier = modifier
+            .height(44.dp)
+            .then(
+                when {
+                    !isGlassTheme -> Modifier
+                    selected -> Modifier.agLiquidGelCapsule(cornerRadius = 12.dp, gelColor = AgAccent)
+                    else -> Modifier.agLiquidGlassLens(cornerRadius = 12.dp, shape = chipShape, elevatedShadow = false)
+                }
+            )
     ) {
         Row(
             modifier = Modifier
@@ -262,26 +284,57 @@ private fun SkinOptionChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(preview.bg)
-                    .border(1.dp, preview.borderLight, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
+            if (skin.isGlass) {
                 Box(
                     modifier = Modifier
-                        .size(10.dp)
+                        .size(20.dp)
                         .clip(CircleShape)
-                        .background(preview.accent)
-                )
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFFFFFFFF),
+                                    Color(0xFFD6EEFF),
+                                    Color(0xFF9AD2FF)
+                                )
+                            )
+                        )
+                        .border(1.2.dp, Color(0xF0FFFFFF), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF3AA4FF), Color(0xFF007AFF))
+                                )
+                            )
+                            .border(0.6.dp, Color(0xCCFFFFFF), CircleShape)
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(preview.bg)
+                        .border(1.dp, preview.borderLight, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(preview.accent)
+                    )
+                }
             }
             Text(
                 text = skin.label,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = AgText,
+                color = labelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
