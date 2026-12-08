@@ -103,9 +103,9 @@ private fun FnKeysRow(
   Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
     keys.forEach { k ->
       val active = (k.ctrl && ctrlActive) || (k.alt && altActive)
-      val bg = if (active) AgAccent else if (k.red) Color(0xFF311B24) else AgElevated
-      val border = if (active) AgCyan else if (k.red) Color(0xFF7F1D1D) else AgBorder
-      val fg = if (active) Color.White else if (k.red) Color(0xFFFCA5A5) else AgText
+      val bg = if (active) AgAccent else if (k.red) AgDanger.copy(alpha = 0.14f) else AgElevated
+      val border = if (active) AgCyan else if (k.red) AgDanger.copy(alpha = 0.55f) else AgBorder
+      val fg = if (active) Color.White else if (k.red) AgDanger else AgText
       Surface(
         onClick = {
           haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
