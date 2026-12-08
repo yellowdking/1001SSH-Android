@@ -58,14 +58,17 @@ import com.gravityssh.app.shared.components.AgConfirmDialog
 import com.gravityssh.app.shared.components.AgEmptyState
 import com.gravityssh.app.shared.components.AgFilterChip
 import com.gravityssh.app.shared.components.AgIcons
+import com.gravityssh.app.shared.components.agLiquidGlassLens
 import com.gravityssh.app.shared.theme.AgAccent
 import com.gravityssh.app.shared.theme.AgBorder
 import com.gravityssh.app.shared.theme.AgCyan
 import com.gravityssh.app.shared.theme.AgDanger
+import com.gravityssh.app.shared.theme.AgElevated
 import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgPanel
 import com.gravityssh.app.shared.theme.AgSuccess
 import com.gravityssh.app.shared.theme.AgText
+import com.gravityssh.app.shared.theme.AgThemeState
 import com.gravityssh.app.shared.theme.AgViolet
 import com.gravityssh.app.shared.theme.MonoFontFamily
 
@@ -112,9 +115,12 @@ fun TunnelsSheet(
 
     LaunchedEffect(tunnels) { tunnels.refresh() }
 
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val sheetBg = if (isGlass) AgElevated.copy(alpha = 0.90f) else AgPanel
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = AgPanel
+        containerColor = sheetBg
     ) {
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.76f)) {
             Row(
@@ -282,12 +288,21 @@ internal fun TunnelCardItem(
         else -> AgAccent
     }
     val routeLine = remember(tunnel) { formatTunnelRouteLine(tunnel) }
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val radius = if (isGlass) 16.dp else 14.dp
+    val cardShape = RoundedCornerShape(radius)
+    val rimColor = if (running) AgSuccess.copy(alpha = 0.55f) else AgBorder
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = AgPanel,
-        border = BorderStroke(1.dp, if (running) AgSuccess.copy(alpha = 0.45f) else AgBorder)
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isGlass) Modifier.agLiquidGlassLens(cornerRadius = radius, shape = cardShape, elevatedShadow = true, tintRimColor = rimColor)
+                else Modifier
+            ),
+        shape = cardShape,
+        color = if (isGlass) AgPanel.copy(alpha = (AgPanel.alpha * 0.72f).coerceIn(0.32f, 0.78f)) else AgPanel,
+        border = if (isGlass) null else BorderStroke(1.dp, if (running) AgSuccess.copy(alpha = 0.45f) else AgBorder)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
