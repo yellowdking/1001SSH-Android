@@ -65,6 +65,14 @@ internal fun CoreEventEnvelope.toCoreEvent(): CoreEvent = when (type) {
         if (sessionId.isEmpty()) CoreEvent.Unknown(type) else CoreEvent.ComposeUpdateCleared(sessionId, cleanDir)
     }
     "compose:update-progress" -> composeProgress?.let { CoreEvent.ComposeUpdateProgress(it) } ?: CoreEvent.Unknown(type)
+    "proxy:session-status" -> remoteProxy?.let { st ->
+        val normalized = if (st.sessionId.isBlank() && sessionId.isNotBlank()) st.copy(sessionId = sessionId) else st
+        CoreEvent.ProxySessionStatus(normalized)
+    } ?: CoreEvent.Unknown(type)
+    "proxy:download-progress" -> proxyDownload?.let { ev ->
+        val normalized = if (ev.sessionId.isBlank() && sessionId.isNotBlank()) ev.copy(sessionId = sessionId) else ev
+        CoreEvent.ProxyDownloadProgress(normalized)
+    } ?: CoreEvent.Unknown(type)
     "vault:locked" -> CoreEvent.VaultLocked
     else -> CoreEvent.Unknown(type)
 }
