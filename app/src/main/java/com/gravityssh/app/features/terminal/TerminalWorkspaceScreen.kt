@@ -7,6 +7,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -143,7 +144,7 @@ fun TerminalWorkspaceScreen(
         SideEffect {
             onOverlayOpenChange(false)
         }
-        Column(Modifier.fillMaxSize().background(AgBg)) {
+        Column(Modifier.fillMaxSize().background(if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg)) {
             SessionTabsStripObserver(terminal, activeTab.sessionId, onSelectSession, onCloseSession)
         }
         return
@@ -295,7 +296,7 @@ fun TerminalWorkspaceScreen(
     val onCycleTouchSensitivity: () -> Unit = remember(settings) { { settings.cycleTouchCursorSensitivity() } }
     val onShowToast: (String) -> Unit = remember(terminal) { { msg -> terminal.toast(msg) } }
 
-    Column(Modifier.fillMaxSize().background(AgBg).imePadding()) {
+    Column(Modifier.fillMaxSize().background(if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg).imePadding()) {
         SessionTabsStripObserver(terminal, activeSid, onSelectSession, onCloseSession)
         TerminalToolbarRow(
             viaSummary = activeTab.viaSummary,
