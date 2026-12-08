@@ -37,6 +37,7 @@ fun SyncReceiveCard(
         state.flowStage == SyncFlowStage.AWAITING_SAS_CONFIRM ||
         state.flowStage == SyncFlowStage.TRANSFERRING
 
+    val onCyan = if (AgThemeState.currentSkin.isLight) Color.White else AgBg
     AgCard {
         if (!isReceiveFlowActive) {
             Text("接收配置", style = MaterialTheme.typography.titleMedium, color = AgText)
@@ -49,9 +50,9 @@ fun SyncReceiveCard(
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AgCyan)
             ) {
-                Icon(AgIcons.QrCodeScanner, contentDescription = null, tint = AgBg, modifier = Modifier.size(20.dp))
+                Icon(AgIcons.QrCodeScanner, contentDescription = null, tint = onCyan, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("扫码接收", color = AgBg, fontWeight = FontWeight.Bold)
+                Text("扫码接收", color = onCyan, fontWeight = FontWeight.Bold)
             }
 
             Spacer(Modifier.height(14.dp))
