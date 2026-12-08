@@ -67,6 +67,19 @@ import com.gravityssh.app.shared.theme.AgThemeState
 import com.gravityssh.app.shared.theme.AgWarning
 import com.gravityssh.app.shared.theme.MonoFontFamily
 
+internal fun formatSetipVersionBadges(inspect: SetipInspectResult?): Pair<String?, String?> {
+    if (inspect == null) return null to null
+    val curVer = inspect.version.trim().removePrefix("v").removePrefix("V")
+    val currentBadge = if (curVer.isNotEmpty()) "v$curVer" else null
+    val targetVer = inspect.localScriptVersion.trim().removePrefix("v").removePrefix("V")
+    val upgradeBadge = if (inspect.needsScriptUpgrade) {
+        if (targetVer.isNotEmpty()) "可更新 v$targetVer" else "可更新"
+    } else {
+        null
+    }
+    return currentBadge to upgradeBadge
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OpsSetipTab(
@@ -153,6 +166,10 @@ internal fun OpsSetipTab(
                     }
                 }
 
+                val (versionBadge, upgradeBadge) = remember(inspectResult) {
+                    formatSetipVersionBadges(inspectResult)
+                }
+
                 if (draft.mode != SetipRunMode.SERVER) {
                     val cacheLabel = if (cacheStatus.fileCount > 0) {
                         "已缓存 ${cacheStatus.fileCount} 项"
@@ -164,14 +181,21 @@ internal fun OpsSetipTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.weight(1f).padding(end = 6.dp)
                         ) {
                             AgBadge(
                                 text = cacheLabel,
                                 color = if (cacheStatus.fileCount > 0) AgSuccess else AgMuted
                             )
+                            if (versionBadge != null) {
+                                AgBadge(text = versionBadge, color = AgCyan)
+                            }
+                            if (upgradeBadge != null) {
+                                AgBadge(text = upgradeBadge, color = AgWarning)
+                            }
                             if (inspectResult?.paused == true) {
                                 AgBadge(text = "已暂停", color = AgWarning)
                             }
@@ -189,12 +213,25 @@ internal fun OpsSetipTab(
                                 enabled = !busy,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                             ) {
-                                Text("推送列表", color = AgAccentLight, fontSize = 12.sp)
+                                Text("更新并推送", color = AgAccentLight, fontSize = 12.sp)
                             }
                         }
                     }
-                } else if (inspectResult?.paused == true) {
-                    AgBadge(text = "已暂停", color = AgWarning)
+                } else if (versionBadge != null || upgradeBadge != null || inspectResult?.paused == true) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (versionBadge != null) {
+                            AgBadge(text = versionBadge, color = AgCyan)
+                        }
+                        if (upgradeBadge != null) {
+                            AgBadge(text = upgradeBadge, color = AgWarning)
+                        }
+                        if (inspectResult?.paused == true) {
+                            AgBadge(text = "已暂停", color = AgWarning)
+                        }
+                    }
                 }
             }
         }
