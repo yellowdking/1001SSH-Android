@@ -101,7 +101,7 @@ fun VaultLockScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AgBg)
+            .background(if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg)
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
