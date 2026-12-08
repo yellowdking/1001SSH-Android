@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -47,7 +48,7 @@ fun KeyVaultScreen(keys: KeysStore, hosts: HostsStore, onBack: () -> Unit) {
     }
 
     Scaffold(
-        containerColor = AgBg,
+        containerColor = if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg,
         topBar = {
             TopAppBar(
                 navigationIcon = {
