@@ -13,13 +13,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gravityssh.app.shared.components.AgIcons
+import com.gravityssh.app.shared.components.agLiquidGlassBar
 import com.gravityssh.app.shared.theme.AgAccent
 import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgSurface
+import com.gravityssh.app.shared.theme.AgThemeState
 
 private data class NavTab(val route: String, val label: String, val icon: ImageVector)
 
@@ -41,11 +45,17 @@ fun GravityBottomBar(
         mutableStateOf(onSelect, referentialEqualityPolicy())
     }
     latestOnSelectState.value = onSelect
+    val isGlass = AgThemeState.currentSkin.isGlass
 
-    NavigationBar(containerColor = AgSurface, tonalElevation = 0.dp) {
+    NavigationBar(
+        modifier = if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = true, bottomEdgeHighlight = false) else Modifier,
+        containerColor = if (isGlass) Color.Transparent else AgSurface,
+        tonalElevation = 0.dp
+    ) {
         BOTTOM_TABS.forEach { tab ->
+            val selected = isTopLevelTabSelected(currentRoute, tab.route)
             NavigationBarItem(
-                selected = isTopLevelTabSelected(currentRoute, tab.route),
+                selected = selected,
                 onClick = { latestOnSelectState.value(tab.route) },
                 icon = {
                     if (tab.route == Routes.TERMINAL && activeSessionCount > 0) {
@@ -60,13 +70,18 @@ fun GravityBottomBar(
                         Icon(tab.icon, contentDescription = tab.label)
                     }
                 },
-                label = { Text(tab.label) },
+                label = {
+                    Text(
+                        text = tab.label,
+                        fontWeight = if (isGlass && selected) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                },
                 colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = AgAccent,
+                    selectedIconColor = if (isGlass) Color.White else AgAccent,
                     selectedTextColor = AgAccent,
                     unselectedIconColor = AgMuted,
                     unselectedTextColor = AgMuted,
-                    indicatorColor = AgAccent.copy(alpha = 0.14f)
+                    indicatorColor = if (isGlass) AgAccent.copy(alpha = 0.88f) else AgAccent.copy(alpha = 0.14f)
                 )
             )
         }
