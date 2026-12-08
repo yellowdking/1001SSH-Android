@@ -15,16 +15,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gravityssh.app.core.SFTPFileEntry
 import com.gravityssh.app.shared.components.AgIcons
+import com.gravityssh.app.shared.components.agLiquidGlassLens
 import com.gravityssh.app.shared.theme.*
 import java.util.Locale
 
 @Composable
 internal fun SftpRow(entry: SFTPFileEntry, onTap: () -> Unit, onMenu: () -> Unit) {
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val shape = RoundedCornerShape(if (isGlass) 12.dp else 10.dp)
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = AgPanel,
-        border = BorderStroke(1.dp, AgBorder),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onTap)
+        shape = shape,
+        color = if (isGlass) AgPanel.copy(alpha = (AgPanel.alpha * 0.75f).coerceIn(0.36f, 0.78f)) else AgPanel,
+        border = if (isGlass) null else BorderStroke(1.dp, AgBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isGlass) Modifier.agLiquidGlassLens(cornerRadius = 12.dp, shape = shape, elevatedShadow = false)
+                else Modifier
+            )
+            .clickable(onClick = onTap)
     ) {
         Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(
