@@ -22,11 +22,11 @@ fun buildColorScheme(skin: AgSkin): ColorScheme {
         lightColorScheme(
             primary = p.accent,
             onPrimary = Color.White,
-            primaryContainer = if (isGlass) Color(0x2E007AFF) else p.accent.copy(alpha = 0.14f),
+            primaryContainer = if (isGlass) Color(0x260B63CE) else p.accent.copy(alpha = 0.14f),
             onPrimaryContainer = p.accent,
             secondary = p.cyan,
             onSecondary = Color.White,
-            secondaryContainer = if (isGlass) Color(0x2832ADE6) else p.cyan.copy(alpha = 0.14f),
+            secondaryContainer = if (isGlass) Color(0x240E6994) else p.cyan.copy(alpha = 0.14f),
             onSecondaryContainer = p.cyan,
             tertiary = p.violet,
             onTertiary = Color.White,
