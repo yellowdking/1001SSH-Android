@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import com.gravityssh.app.core.RemoteProxyStatus
 import com.gravityssh.app.core.SessionStatus
 import com.gravityssh.app.features.terminal.*
 import com.gravityssh.app.shared.components.AgHapticPill
@@ -78,11 +79,15 @@ internal fun TerminalToolbarRow(
     onOpenTunnels: () -> Unit, runningTunnelCount: Int = 0, onOpenOps: () -> Unit,
     onOpenShortcuts: () -> Unit,
     onOpenHistory: () -> Unit, onPaste: () -> Unit, onToggleSearch: () -> Unit, onReconnect: () -> Unit,
+    remoteProxyStatus: RemoteProxyStatus? = null, proxyToggling: Boolean = false, onToggleSessionProxy: () -> Unit = {},
     canBroadcast: Boolean = false, broadcastEnabled: Boolean = false, onToggleBroadcast: () -> Unit = {},
     showMoreKeys: Boolean, ctrlActive: Boolean, altActive: Boolean,
     onToggleMoreKeys: () -> Unit, onToggleCtrl: () -> Unit, onToggleAlt: () -> Unit, onSendSequence: (String) -> Unit
 ) {
     val viaLabel = compactViaBadge(viaSummary)
+    val proxyEnabled = remoteProxyStatus?.enabled == true
+    val proxyPort = remoteProxyStatus?.listenPort ?: 0
+    val proxyPillLabel = if (proxyEnabled && proxyPort > 0) "代理 :$proxyPort" else "会话代理"
     Column(Modifier.fillMaxWidth().background(AgSurface)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -107,6 +112,14 @@ internal fun TerminalToolbarRow(
             Arrangement.spacedBy(6.dp), Alignment.CenterVertically
         ) {
             KeyboardTogglePill(imeVisible = imeVisible, onToggle = onToggleKeyboard)
+            AgHapticPill(
+                dotColor = if (proxyToggling) AgCyan else if (proxyEnabled) AgAccentLight else AgMuted,
+                text = proxyPillLabel,
+                textColor = if (proxyEnabled) AgAccentLight else AgMuted,
+                bgColor = if (proxyEnabled) AgAccent.copy(0.22f) else AgElevated,
+                borderColor = if (proxyEnabled) AgAccent.copy(0.75f) else AgBorder,
+                onClick = { if (!proxyToggling) onToggleSessionProxy() }
+            )
             if (canBroadcast) {
                 AgHapticPill(
                     dotColor = if (broadcastEnabled) AgSuccess else AgMuted,
