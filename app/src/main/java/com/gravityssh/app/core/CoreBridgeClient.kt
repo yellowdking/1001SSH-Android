@@ -36,6 +36,8 @@ sealed interface CoreEvent {
     data class ComposeUpdateAvailable(val prompt: ComposeUpdatePrompt) : CoreEvent
     data class ComposeUpdateCleared(val sessionId: String, val dir: String) : CoreEvent
     data class ComposeUpdateProgress(val progress: ComposeUpdateProgressEvent) : CoreEvent
+    data class ProxySessionStatus(val status: RemoteProxyStatus) : CoreEvent
+    data class ProxyDownloadProgress(val progress: ProxyDownloadProgressEvent) : CoreEvent
     data object VaultLocked : CoreEvent
     data class Unknown(val type: String) : CoreEvent
 }
@@ -110,3 +112,26 @@ suspend fun CoreBridgeClient.callUnit(
     return if (res.ok) Result.success(Unit)
     else Result.failure(CoreException(res.error.ifBlank { "操作失败" }, res.errorCode))
 }
+
+// ---- v2.5.0 Session Reverse Proxy, System Update & Proxy Download RPCs ----
+
+suspend fun CoreBridgeClient.sessionProxyGetStatus(sessionId: String): Result<RemoteProxyStatus> =
+    call("sessionProxyGetStatus", rpc("sessionId" to sessionId))
+
+suspend fun CoreBridgeClient.sessionProxySetEnabled(
+    sessionId: String,
+    enabled: Boolean,
+    injectEnv: Boolean = true
+): Result<RemoteProxyStatus> =
+    call("sessionProxySetEnabled", rpc("sessionId" to sessionId, "enabled" to enabled, "injectEnv" to injectEnv))
+
+suspend fun CoreBridgeClient.sessionProxySystemUpdate(
+    sessionId: String,
+    mode: String
+): Result<RemoteProxyStatus> =
+    call("sessionProxySystemUpdate", rpc("sessionId" to sessionId, "mode" to mode))
+
+suspend fun CoreBridgeClient.sessionProxyDownload(
+    req: ProxyDownloadRequest
+): Result<ProxyDownloadResult> =
+    call("sessionProxyDownload", payloadOf(req))
