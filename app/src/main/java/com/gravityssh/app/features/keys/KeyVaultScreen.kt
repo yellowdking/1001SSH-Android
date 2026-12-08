@@ -20,6 +20,7 @@ import com.gravityssh.app.features.hosts.HostsStore
 import com.gravityssh.app.shared.components.AgConfirmDialog
 import com.gravityssh.app.shared.components.AgEmptyState
 import com.gravityssh.app.shared.components.AgIcons
+import com.gravityssh.app.shared.components.agLiquidGlassBar
 import com.gravityssh.app.shared.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -47,10 +48,13 @@ fun KeyVaultScreen(keys: KeysStore, hosts: HostsStore, onBack: () -> Unit) {
         deletingKeyId?.let { id -> keyList.find { it.id == id } }
     }
 
+    val isGlass = AgThemeState.currentSkin.isGlass
+
     Scaffold(
-        containerColor = if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg,
+        containerColor = if (isGlass) Color.Transparent else AgBg,
         topBar = {
             TopAppBar(
+                modifier = if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = false, bottomEdgeHighlight = true) else Modifier,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = AgText)
@@ -67,7 +71,9 @@ fun KeyVaultScreen(keys: KeysStore, hosts: HostsStore, onBack: () -> Unit) {
                         Icon(Icons.Rounded.Add, contentDescription = "生成密钥", tint = AgAccent)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = AgSurface)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = if (isGlass) Color.Transparent else AgSurface
+                )
             )
         }
     ) { padding ->
