@@ -3,7 +3,7 @@ module github.com/yellowdking/GravitySSH-Android/gobridge
 go 1.26.0
 
 require (
-	github.com/yellowdking/GravitySSH/core v0.0.0-20261208035409-9167529beb18
+	github.com/yellowdking/GravitySSH/core v0.0.0-20261208040901-850712e6a794
 	golang.org/x/mobile v0.0.0-20261202152028-1141fba19917
 )
 
