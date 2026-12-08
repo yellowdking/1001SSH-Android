@@ -32,9 +32,12 @@ android {
         applicationId = "com.gravityssh.app"
         minSdk = 29
         targetSdk = 35
-        // Synchronized with root VERSION = "2.4.0" -> versionCode = 20400, versionName = "2.4.0"
-        versionCode = appVersionCode
-        versionName = appVersionName
+        // Synchronized with root VERSION = "2.5.0" -> versionCode = 20500, versionName = "2.5.0"
+        versionCode = 20500
+        versionName = "2.5.0"
+        require(versionCode == appVersionCode && versionName == appVersionName) {
+            "app/build.gradle.kts version ($versionName / $versionCode) must match VERSION ($appVersionName / $appVersionCode)"
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "APP_VERSION", "\"$appVersionName\"")
         resourceConfigurations += listOf("zh", "en")
