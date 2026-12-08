@@ -13,13 +13,14 @@ enum class AgSkin(
 ) {
     DARK("dark", "深空暗夜", isLight = false, isGlass = false),
     MINIMAL_LIGHT("minimal_light", "白灰极简", isLight = true, isGlass = false),
-    APPLE_GLASS("apple_glass", "苹果玻璃", isLight = false, isGlass = true),
+    APPLE_GLASS("apple_glass", "液态玻璃", isLight = true, isGlass = true),
     CELADON_JADE("celadon_jade", "青花翠绿", isLight = true, isGlass = false);
 
     companion object {
         fun fromId(id: String?): AgSkin {
             if (id.isNullOrBlank()) return DARK
             val normalized = id.trim().lowercase()
+            if (normalized == "liquid_glass") return APPLE_GLASS
             return entries.firstOrNull { it.id == normalized } ?: DARK
         }
     }
@@ -89,24 +90,24 @@ private val MinimalLightPalette = AgPalette(
 )
 
 private val AppleGlassPalette = AgPalette(
-    bg = Color(0xFF0E1628),
-    surface = Color(0xB816223B),
-    panel = Color(0x9E1E2D4D),
-    elevated = Color(0xB026385E),
-    hover = Color(0xC42F4470),
-    border = Color(0x38FFFFFF),
-    borderLight = Color(0x52FFFFFF),
-    inputBg = Color(0x8C101A30),
-    accent = Color(0xFF0A84FF),
-    accentLight = Color(0xFF5AC8FA),
-    violet = Color(0xFFBF5AF2),
-    cyan = Color(0xFF64D2FF),
-    text = Color(0xFFF0F6FF),
-    muted = Color(0xFFA8BBE0),
-    subtle = Color(0xFF7B90BA),
-    success = Color(0xFF30D158),
-    warning = Color(0xFFFFD60A),
-    danger = Color(0xFFFF453A)
+    bg = Color(0xFFE6F1FC),
+    surface = Color(0x94F5FAFF),
+    panel = Color(0x85FFFFFF),
+    elevated = Color(0xA6FFFFFF),
+    hover = Color(0xB8E3F1FF),
+    border = Color(0xCCFFFFFF),
+    borderLight = Color(0x7394C6F7),
+    inputBg = Color(0x9EFFFFFF),
+    accent = Color(0xFF007AFF),
+    accentLight = Color(0xFF32ADE6),
+    violet = Color(0xFF5856D6),
+    cyan = Color(0xFF0071A4),
+    text = Color(0xFF0B192E),
+    muted = Color(0xFF3B5172),
+    subtle = Color(0xFF6E84A6),
+    success = Color(0xFF00823B),
+    warning = Color(0xFFB25E00),
+    danger = Color(0xFFD70015)
 )
 
 private val CeladonJadePalette = AgPalette(
