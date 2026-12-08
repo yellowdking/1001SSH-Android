@@ -16,7 +16,7 @@ func TestBridgeInitAndCall(t *testing.T) {
 	dir := t.TempDir()
 	key := strings.Repeat("ab", 32)
 	var r rpcResp
-	if err := json.Unmarshal([]byte(Init(dir, dir, "test", "2.5.0", key)), &r); err != nil || !r.OK {
+	if err := json.Unmarshal([]byte(Init(dir, dir, "test", "2.5.1", key)), &r); err != nil || !r.OK {
 		t.Fatalf("init failed: %v %+v", err, r)
 	}
 	defer Shutdown()
