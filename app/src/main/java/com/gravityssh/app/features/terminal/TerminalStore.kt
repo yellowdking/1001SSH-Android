@@ -8,6 +8,7 @@ import com.gravityssh.app.core.CoreEvent
 import com.gravityssh.app.core.HostMetrics
 import com.gravityssh.app.core.LocalSettings
 import com.gravityssh.app.core.AppSettings
+import com.gravityssh.app.core.RemoteProxyStatus
 import com.gravityssh.app.core.ServerView
 import com.gravityssh.app.core.SessionInfo
 import com.gravityssh.app.core.SessionStatus
@@ -17,6 +18,8 @@ import com.gravityssh.app.core.VaultAware
 import com.gravityssh.app.core.call
 import com.gravityssh.app.core.callUnit
 import com.gravityssh.app.core.rpc
+import com.gravityssh.app.core.sessionProxyGetStatus
+import com.gravityssh.app.core.sessionProxySetEnabled
 import com.gravityssh.app.shared.Toaster
 import com.gravityssh.app.shared.runCatchingNonCancel
 import com.gravityssh.app.shared.userMessage
@@ -73,7 +76,9 @@ data class TerminalUiState(
     val dismissedComposeDirs: Set<String> = emptySet(),
     val composeProgressBySession: Map<String, ComposeUpdateProgressEvent> = emptyMap(),
     val setipPromptsBySession: Map<String, SetipSyncPromptEvent> = emptyMap(),
-    val setipUpdatingSessions: Set<String> = emptySet()
+    val setipUpdatingSessions: Set<String> = emptySet(),
+    val remoteProxyBySession: Map<String, RemoteProxyStatus> = emptyMap(),
+    val proxyTogglingSessions: Set<String> = emptySet()
 ) {
     val connectedSessionCount: Int
         get() = sessions.count { it.isConnected && !it.isPending }
@@ -109,7 +114,12 @@ data class TerminalUiState(
     fun activeSetipPrompt(sessionId: String? = activeSession?.sessionId): SetipSyncPromptEvent? {
         val sid = sessionId ?: return null
         val prompt = setipPromptsBySession[sid] ?: return null
-        return if (prompt.needsListRefresh) prompt else null
+        return if (prompt.needsListRefresh || prompt.needsScriptUpgrade) prompt else null
+    }
+
+    fun activeRemoteProxy(sessionId: String? = activeSession?.sessionId): RemoteProxyStatus? {
+        val sid = sessionId ?: return null
+        return remoteProxyBySession[sid]
     }
 }
 
@@ -348,6 +358,7 @@ class TerminalStore(
             is CoreEvent.ComposeUpdateAvailable -> onComposeUpdateAvailable(event.prompt)
             is CoreEvent.ComposeUpdateCleared -> onComposeUpdateCleared(event.sessionId, event.dir)
             is CoreEvent.ComposeUpdateProgress -> onComposeUpdateProgress(event.progress)
+            is CoreEvent.ProxySessionStatus -> onProxySessionStatus(event.status)
             is CoreEvent.HistoryUpdated -> Unit
             CoreEvent.VaultLocked -> onVaultLocked()
             else -> Unit
@@ -449,11 +460,72 @@ class TerminalStore(
     private fun onSetipSyncPrompt(prompt: SetipSyncPromptEvent) {
         val sid = prompt.sessionId
         if (sid.isBlank() || sid in closedIds) return
-        if (!prompt.needsListRefresh) {
+        if (!prompt.needsListRefresh && !prompt.needsScriptUpgrade) {
             mutate { it.copy(setipPromptsBySession = it.setipPromptsBySession - sid) }
             return
         }
         mutate { it.copy(setipPromptsBySession = it.setipPromptsBySession + (sid to prompt)) }
+    }
+
+    private fun onProxySessionStatus(status: RemoteProxyStatus) {
+        val sid = status.sessionId
+        if (sid.isBlank() || sid in closedIds) return
+        mutate { st ->
+            st.copy(remoteProxyBySession = st.remoteProxyBySession + (sid to status))
+        }
+    }
+
+    fun refreshSessionProxyStatus(sessionId: String) {
+        if (sessionId.isBlank() || sessionId.startsWith(PENDING_PREFIX) || sessionId in closedIds) return
+        val s = session(sessionId) ?: return
+        if (!s.isConnected) return
+        scope.launch {
+            val res = runCatchingNonCancel {
+                core.sessionProxyGetStatus(sessionId).getOrThrow()
+            }
+            res.onSuccess { status ->
+                if (sessionId !in closedIds && session(sessionId) != null) {
+                    val normalized = if (status.sessionId.isBlank()) status.copy(sessionId = sessionId) else status
+                    mutate { st ->
+                        st.copy(remoteProxyBySession = st.remoteProxyBySession + (sessionId to normalized))
+                    }
+                }
+            }
+        }
+    }
+
+    fun setSessionProxyEnabled(sessionId: String, enabled: Boolean, injectEnv: Boolean = true) {
+        if (sessionId.isBlank() || sessionId.startsWith(PENDING_PREFIX)) return
+        val s = session(sessionId)
+        if (s == null || !s.isConnected) {
+            toaster.show("会话尚未连接")
+            return
+        }
+        if (sessionId in _state.value.proxyTogglingSessions) return
+        mutate { it.copy(proxyTogglingSessions = it.proxyTogglingSessions + sessionId) }
+        scope.launch {
+            val res = runCatchingNonCancel {
+                core.sessionProxySetEnabled(sessionId, enabled, injectEnv).getOrThrow()
+            }
+            mutate { st ->
+                val nextMap = res.getOrNull()?.let { updated ->
+                    val normalized = if (updated.sessionId.isBlank()) updated.copy(sessionId = sessionId) else updated
+                    st.remoteProxyBySession + (sessionId to normalized)
+                } ?: st.remoteProxyBySession
+                st.copy(
+                    proxyTogglingSessions = st.proxyTogglingSessions - sessionId,
+                    remoteProxyBySession = nextMap
+                )
+            }
+            res.onFailure { err ->
+                toaster.show(err.userMessage("代理切换失败"))
+            }
+        }
+    }
+
+    fun toggleSessionProxy(sessionId: String, injectEnv: Boolean = true) {
+        val current = _state.value.remoteProxyBySession[sessionId]?.enabled == true
+        setSessionProxyEnabled(sessionId, !current, injectEnv)
     }
 
     private fun onComposeUpdateAvailable(prompt: ComposeUpdatePrompt) {
@@ -604,7 +676,7 @@ class TerminalStore(
                 )
             }
             res.onSuccess {
-                toaster.show("列表已推送")
+                toaster.show(if (prompt?.needsScriptUpgrade == true) "已更新并推送" else "列表已推送")
             }.onFailure { err ->
                 toaster.show(err.userMessage("推送失败"))
             }
@@ -853,6 +925,9 @@ class TerminalStore(
         completionJob?.cancel()
         completionReqSeq.incrementAndGet()
         mutate { it.copy(activeSessionId = sessionId, completions = emptyList()) }
+        if (sessionId != null) {
+            refreshSessionProxyStatus(sessionId)
+        }
     }
 
     fun openSessionAsync(server: ServerView, cols: Int = 80, rows: Int = 24) {
@@ -933,6 +1008,7 @@ class TerminalStore(
                 activeSessionId = sid
             )
         }
+        refreshSessionProxyStatus(sid)
         return sid
     }
 
@@ -978,6 +1054,8 @@ class TerminalStore(
                 composeProgressBySession = st.composeProgressBySession - sessionId,
                 setipPromptsBySession = st.setipPromptsBySession - sessionId,
                 setipUpdatingSessions = st.setipUpdatingSessions - sessionId,
+                remoteProxyBySession = st.remoteProxyBySession - sessionId,
+                proxyTogglingSessions = st.proxyTogglingSessions - sessionId,
                 dismissedComposeDirs = st.dismissedComposeDirs.filterNot { it.startsWith("$sessionId|") }.toSet()
             )
         }
@@ -1063,10 +1141,13 @@ class TerminalStore(
             val rest = st.sessions.filter { it.sessionId == sessionId || it.sessionId != newSid }
             st.copy(
                 sessions = rest.map { if (it.sessionId == sessionId) merged else it },
-                activeSessionId = if (st.activeSessionId == sessionId) newSid else st.activeSessionId
+                activeSessionId = if (st.activeSessionId == sessionId) newSid else st.activeSessionId,
+                remoteProxyBySession = st.remoteProxyBySession - sessionId,
+                proxyTogglingSessions = st.proxyTogglingSessions - sessionId
             )
         }
         reconnecting.remove(sessionId)
+        refreshSessionProxyStatus(newSid)
     }
 
     override fun onVaultUnlocked() {
