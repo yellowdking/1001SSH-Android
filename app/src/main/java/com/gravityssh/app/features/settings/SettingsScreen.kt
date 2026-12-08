@@ -1,17 +1,27 @@
 package com.gravityssh.app.features.settings
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gravityssh.app.core.ProxyConfig
@@ -71,7 +81,7 @@ fun SettingsScreen(
     }
 
     Scaffold(
-        containerColor = AgBg,
+        containerColor = if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg,
         topBar = {
             TopAppBar(
                 title = { Text("设置", style = MaterialTheme.typography.titleLarge, color = AgText) },
@@ -89,6 +99,7 @@ fun SettingsScreen(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            SettingsSkinSelectorCard(settings = settings)
             SettingsNavCard(
                 icon = AgIcons.QrCode2,
                 tint = AgCyan,
@@ -157,6 +168,123 @@ fun SettingsScreen(
             SettingsUpdateCard(settings = settings)
             DiagnosticsCard(store = diagnostics)
             Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsSkinSelectorCard(settings: SettingsStore) {
+    val activeSkin = AgThemeState.currentSkin
+    val haptic = LocalHapticFeedback.current
+    val skins = AgSkin.entries
+
+    AgCard {
+        Text("外观皮肤", style = MaterialTheme.typography.titleMedium, color = AgText)
+        Spacer(Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SkinOptionChip(
+                    skin = skins[0],
+                    selected = activeSkin == skins[0],
+                    onSelect = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        settings.selectSkin(skins[0])
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                SkinOptionChip(
+                    skin = skins[1],
+                    selected = activeSkin == skins[1],
+                    onSelect = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        settings.selectSkin(skins[1])
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SkinOptionChip(
+                    skin = skins[2],
+                    selected = activeSkin == skins[2],
+                    onSelect = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        settings.selectSkin(skins[2])
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                SkinOptionChip(
+                    skin = skins[3],
+                    selected = activeSkin == skins[3],
+                    onSelect = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        settings.selectSkin(skins[3])
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkinOptionChip(
+    skin: AgSkin,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val preview = skin.palette()
+    val isLightTheme = AgThemeState.currentSkin.isLight
+    val chipBg = if (selected) {
+        AgAccent.copy(alpha = if (isLightTheme) 0.12f else 0.22f)
+    } else {
+        AgElevated
+    }
+    val chipBorder = if (selected) AgAccent else AgBorder
+
+    Surface(
+        onClick = onSelect,
+        shape = RoundedCornerShape(10.dp),
+        color = chipBg,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, chipBorder),
+        modifier = modifier.height(44.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(preview.bg)
+                    .border(1.dp, preview.borderLight, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(preview.accent)
+                )
+            }
+            Text(
+                text = skin.label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = AgText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
