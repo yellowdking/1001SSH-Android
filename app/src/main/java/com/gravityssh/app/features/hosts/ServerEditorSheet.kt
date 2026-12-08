@@ -318,7 +318,7 @@ fun ServerEditorSheet(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing),
-        color = AgBg
+        color = if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
