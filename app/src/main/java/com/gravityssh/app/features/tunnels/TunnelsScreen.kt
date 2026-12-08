@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,6 +37,7 @@ import com.gravityssh.app.shared.theme.AgBg
 import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgSurface
 import com.gravityssh.app.shared.theme.AgText
+import com.gravityssh.app.shared.theme.AgThemeState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,7 +55,7 @@ fun TunnelsScreen(
     LaunchedEffect(tunnels) { tunnels.refresh() }
 
     Scaffold(
-        containerColor = AgBg,
+        containerColor = if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg,
         topBar = {
             TopAppBar(
                 navigationIcon = {
