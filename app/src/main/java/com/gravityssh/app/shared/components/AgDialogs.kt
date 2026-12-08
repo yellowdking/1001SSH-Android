@@ -45,6 +45,7 @@ import com.gravityssh.app.shared.theme.AgElevated
 import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgPanel
 import com.gravityssh.app.shared.theme.AgText
+import com.gravityssh.app.shared.theme.AgThemeState
 import com.gravityssh.app.shared.theme.AgWarning
 import com.gravityssh.app.shared.theme.MonoFontFamily
 
@@ -56,16 +57,23 @@ fun AgEmptyState(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val iconShape = RoundedCornerShape(16.dp)
     Column(
         modifier = Modifier.fillMaxWidth().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = AgElevated,
-            border = BorderStroke(1.dp, AgBorder),
-            modifier = Modifier.size(56.dp)
+            shape = iconShape,
+            color = if (isGlass) Color(0x78FFFFFF) else AgElevated,
+            border = if (isGlass) null else BorderStroke(1.dp, AgBorder),
+            modifier = Modifier
+                .size(56.dp)
+                .then(
+                    if (isGlass) Modifier.agLiquidGlassLens(cornerRadius = 16.dp, shape = iconShape, elevatedShadow = true)
+                    else Modifier
+                )
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = AgAccent, modifier = Modifier.size(28.dp))
@@ -81,6 +89,7 @@ fun AgEmptyState(
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = onAction,
+                modifier = if (isGlass) Modifier.agLiquidGelCapsule(cornerRadius = 10.dp, gelColor = AgAccent) else Modifier,
                 colors = ButtonDefaults.buttonColors(containerColor = AgAccent),
                 shape = RoundedCornerShape(10.dp)
             ) { Text(actionLabel, color = Color.White) }
@@ -97,9 +106,10 @@ fun AgConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val isGlass = AgThemeState.currentSkin.isGlass
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = AgPanel,
+        containerColor = if (isGlass) AgElevated.copy(alpha = 0.94f) else AgPanel,
         title = { Text(title, color = AgText) },
         text = { Text(message, color = AgMuted, style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
@@ -135,9 +145,10 @@ fun AgCommandConfirmDialog(
         }
     }
 
+    val isGlass = AgThemeState.currentSkin.isGlass
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = AgPanel,
+        containerColor = if (isGlass) AgElevated.copy(alpha = 0.94f) else AgPanel,
         title = { Text(title, color = AgText) },
         text = {
             Column(
