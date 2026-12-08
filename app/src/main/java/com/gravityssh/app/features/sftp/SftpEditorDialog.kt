@@ -57,6 +57,7 @@ import com.gravityssh.app.shared.theme.AgInputBg
 import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgSurface
 import com.gravityssh.app.shared.theme.AgText
+import com.gravityssh.app.shared.theme.AgThemeState
 import com.gravityssh.app.shared.theme.MonoFontFamily
 import kotlinx.coroutines.launch
 
@@ -91,7 +92,7 @@ fun SftpEditorDialog(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing),
-        color = AgBg
+        color = if (AgThemeState.currentSkin.isGlass) AgBg.copy(alpha = 0.90f) else AgBg
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
