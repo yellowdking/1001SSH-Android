@@ -18,7 +18,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.gravityssh.app.features.terminal.*
-import com.gravityssh.app.shared.theme.AgBg
+import com.gravityssh.app.shared.theme.AgThemeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -165,7 +165,10 @@ fun TerminalCanvas(
         }
     }
 
-    Box(modifier.fillMaxSize().background(AgBg).onSizeChanged { canvasSize = it }) {
+    val activeSkin = AgThemeState.currentSkin
+    val termCanvasBg = TerminalColors.paletteFor(activeSkin).canvasBackground
+
+    Box(modifier.fillMaxSize().background(termCanvasBg).onSizeChanged { canvasSize = it }) {
         TerminalImeSink(
             sessionId = controller.sessionId,
             focusRequester = focusReq,
@@ -223,6 +226,7 @@ fun TerminalCanvas(
                 }
         ) {
             val version = frameVersionState.value
+            val skin = AgThemeState.currentSkin
             val cursorBlinkVisible = !isConnected || scrollOffset != 0 || cursorBlinkVisibleState.value
             val snap = snapshotCache.getOrUpdate(controller, version, scrollOffset)
             val matches = searchMatchesState.value
@@ -236,6 +240,7 @@ fun TerminalCanvas(
                 scrollOffset = scrollOffset,
                 searchMatches = matches,
                 drawState = drawState,
+                skin = skin,
                 tapIndicatorCell = ts.tapCell,
                 selection = selection,
                 cursorBlinkVisible = cursorBlinkVisible,
