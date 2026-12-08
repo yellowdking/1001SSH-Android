@@ -33,9 +33,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -91,6 +91,9 @@ fun OpsSheet(
     val snap = state.snapshots[sessionId]
     val loading = sessionId in state.loadingSessions
     val setipLoading = sessionId in state.setipLoadingSessions
+    val proxyLoading = sessionId in state.proxyLoadingSessions
+    val proxyBusy = sessionId in state.proxyBusySessions
+    val proxyDownloadBusy = sessionId in state.proxyDownloadBusySessions
     val proxyPullBusy = sessionId in state.proxyPullBusySessions
     val proxyPullStatus = state.proxyPullStatusBySession[sessionId]
     val clipboard = LocalClipboardManager.current
@@ -105,6 +108,8 @@ fun OpsSheet(
     LaunchedEffect(ops, sessionId, serverId, tabIndex) {
         if (tabIndex == 3 && sessionId !in state.setipInspectBySession && !setipLoading) {
             ops.loadSetipState(sessionId, serverId)
+        } else if (tabIndex == 4 && !proxyLoading) {
+            ops.loadSessionProxyStatus(sessionId)
         }
     }
 
@@ -138,7 +143,8 @@ fun OpsSheet(
         if (snap != null) "端口(${filteredSnap.ports.size})" else "端口",
         if (snap != null) "进程(${filteredSnap.processes.size})" else "进程",
         if (snap != null) "容器(${filteredSnap.containers.size})" else "容器",
-        "区域限制"
+        "区域限制",
+        "代理加速"
     )
 
     ModalBottomSheet(
@@ -163,15 +169,24 @@ fun OpsSheet(
                 )
                 IconButton(
                     onClick = {
-                        if (tabIndex == 3) {
-                            ops.loadSetipState(sessionId, serverId)
-                        } else {
-                            ops.inspect(sessionId)
+                        when (tabIndex) {
+                            3 -> ops.loadSetipState(sessionId, serverId)
+                            4 -> ops.loadSessionProxyStatus(sessionId)
+                            else -> ops.inspect(sessionId)
                         }
                     },
-                    enabled = if (tabIndex == 3) !setipLoading && !state.setipBusy else !loading
+                    enabled = when (tabIndex) {
+                        3 -> !setipLoading && !state.setipBusy
+                        4 -> !proxyLoading && !proxyBusy
+                        else -> !loading
+                    }
                 ) {
-                    if ((tabIndex == 3 && setipLoading) || (tabIndex != 3 && loading)) {
+                    val refreshing = when (tabIndex) {
+                        3 -> setipLoading
+                        4 -> proxyLoading
+                        else -> loading
+                    }
+                    if (refreshing) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = AgAccent)
                     } else {
                         Icon(Icons.Rounded.Refresh, "刷新", tint = AgMuted)
@@ -179,7 +194,12 @@ fun OpsSheet(
                 }
             }
 
-            TabRow(selectedTabIndex = tabIndex, containerColor = AgPanel, contentColor = AgAccent) {
+            ScrollableTabRow(
+                selectedTabIndex = tabIndex,
+                containerColor = AgPanel,
+                contentColor = AgAccent,
+                edgePadding = 8.dp
+            ) {
                 tabTitles.forEachIndexed { idx, title ->
                     Tab(
                         selected = tabIndex == idx,
@@ -197,7 +217,7 @@ fun OpsSheet(
                 }
             }
 
-            if (tabIndex != 3) {
+            if (tabIndex < 3) {
                 Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                     AgTextField(
                         value = searchQuery,
@@ -217,6 +237,17 @@ fun OpsSheet(
                     draft = state.setipDraftBySession[sessionId] ?: SetipServerConfig(serverId = serverId),
                     loading = setipLoading,
                     busy = state.setipBusy
+                )
+            } else if (tabIndex == 4) {
+                OpsProxyTab(
+                    ops = ops,
+                    sessionId = sessionId,
+                    proxyStatus = state.remoteProxyBySession[sessionId],
+                    loading = proxyLoading,
+                    proxyBusy = proxyBusy,
+                    downloadBusy = proxyDownloadBusy,
+                    downloadProgress = state.proxyDownloadProgressBySession[sessionId],
+                    onDismissSheet = onDismiss
                 )
             } else if (loading && snap == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
