@@ -160,57 +160,49 @@ fun AppleGlassBackdrop(modifier: Modifier = Modifier) {
         val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
         val span = maxOf(w, h)
-        // 1. Silky diagonal Tahoe / iOS 26 pearlescent base light field
+        // 1. Calm smoky titanium-slate optical field (visionOS / macOS Tahoe smoked glass)
         drawRect(
             brush = Brush.linearGradient(
                 colors = listOf(
-                    Color(0xFFDCEEFF),
-                    Color(0xFFEEF4FF),
-                    Color(0xFFE0F6FA),
-                    Color(0xFFF0EAFF)
+                    Color(0xFF9DA8B8),
+                    Color(0xFFAEB8C6),
+                    Color(0xFFA2B0BE),
+                    Color(0xFFA7AFBE)
                 ),
                 start = Offset.Zero,
                 end = Offset(w, h)
             )
         )
-        // 2. Sunlit Apple Blue caustic (top-left)
+        // 2. Subtle slate-ocean ambient pool (top-left)
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0x3D007AFF), Color.Transparent),
+                colors = listOf(Color(0x36245696), Color.Transparent),
                 center = Offset(w * 0.14f, h * 0.12f),
                 radius = span * 0.62f
             )
         )
-        // 3. Sky Aqua refraction bloom (top-right)
+        // 3. Subtle steel-teal ambient pool (top-right)
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0x4232ADE6), Color.Transparent),
+                colors = listOf(Color(0x30347694), Color.Transparent),
                 center = Offset(w * 0.88f, h * 0.24f),
                 radius = span * 0.56f
             )
         )
-        // 4. Periwinkle Iris ambient caustic (bottom-right)
+        // 4. Subtle twilight-indigo ambient pool (bottom-right)
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0x337D7AFF), Color.Transparent),
+                colors = listOf(Color(0x2B4C548A), Color.Transparent),
                 center = Offset(w * 0.84f, h * 0.85f),
                 radius = span * 0.60f
             )
         )
-        // 5. Crystal Mint refraction (bottom-left)
+        // 5. Subtle muted pine-teal ambient pool (bottom-left)
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0x292DD4BF), Color.Transparent),
+                colors = listOf(Color(0x26387670), Color.Transparent),
                 center = Offset(w * 0.18f, h * 0.82f),
                 radius = span * 0.54f
-            )
-        )
-        // 6. Warm pearl sunlight highlight (upper-center)
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x66FFFFFF), Color.Transparent),
-                center = Offset(w * 0.50f, h * 0.18f),
-                radius = span * 0.48f
             )
         )
     }
