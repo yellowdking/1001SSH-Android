@@ -61,6 +61,7 @@ import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgPanel
 import com.gravityssh.app.shared.theme.AgSuccess
 import com.gravityssh.app.shared.theme.AgText
+import com.gravityssh.app.shared.theme.AgThemeState
 import com.gravityssh.app.shared.theme.MonoFontFamily
 
 internal fun formatBatchResultStatus(result: BatchExecResult): String =
@@ -87,9 +88,12 @@ fun BatchExecSheet(
         BatchStore.filterServersByGroup(servers, state.selectedGroup)
     }
 
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val sheetBg = if (isGlass) AgElevated.copy(alpha = 0.90f) else AgPanel
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = AgPanel
+        containerColor = sheetBg
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth().fillMaxHeight(0.82f),
