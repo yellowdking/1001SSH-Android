@@ -14,11 +14,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gravityssh.app.core.RemoteFileContent
 import com.gravityssh.app.core.SFTPFileEntry
 import com.gravityssh.app.core.ServerView
 import com.gravityssh.app.shared.theme.AgBg
+import com.gravityssh.app.shared.theme.AgThemeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -169,7 +171,10 @@ fun SftpSheet(
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = AgBg) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = if (AgThemeState.currentSkin.isGlass) AgBg.copy(alpha = 0.86f) else AgBg
+        ) {
             SftpBrowserContent(
                 serverName = serverName,
                 currentPath = currentPath,
