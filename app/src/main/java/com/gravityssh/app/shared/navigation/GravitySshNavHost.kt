@@ -159,36 +159,58 @@ fun AppleGlassBackdrop(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
+        val span = maxOf(w, h)
+        // 1. Silky diagonal Tahoe / iOS 26 pearlescent base light field
         drawRect(
             brush = Brush.linearGradient(
                 colors = listOf(
-                    Color(0xFF0A1224),
-                    Color(0xFF102042),
-                    Color(0xFF0C1830)
+                    Color(0xFFDCEEFF),
+                    Color(0xFFEEF4FF),
+                    Color(0xFFE0F6FA),
+                    Color(0xFFF0EAFF)
                 ),
                 start = Offset.Zero,
                 end = Offset(w, h)
             )
         )
+        // 2. Sunlit Apple Blue caustic (top-left)
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0x580A84FF), Color.Transparent),
-                center = Offset(w * 0.16f, h * 0.14f),
-                radius = maxOf(w, h) * 0.65f
+                colors = listOf(Color(0x3D007AFF), Color.Transparent),
+                center = Offset(w * 0.14f, h * 0.12f),
+                radius = span * 0.62f
             )
         )
+        // 3. Sky Aqua refraction bloom (top-right)
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0x425E5CE6), Color.Transparent),
-                center = Offset(w * 0.86f, h * 0.28f),
-                radius = maxOf(w, h) * 0.58f
+                colors = listOf(Color(0x4232ADE6), Color.Transparent),
+                center = Offset(w * 0.88f, h * 0.24f),
+                radius = span * 0.56f
             )
         )
+        // 4. Periwinkle Iris ambient caustic (bottom-right)
         drawRect(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0x3664D2FF), Color.Transparent),
-                center = Offset(w * 0.32f, h * 0.86f),
-                radius = maxOf(w, h) * 0.62f
+                colors = listOf(Color(0x337D7AFF), Color.Transparent),
+                center = Offset(w * 0.84f, h * 0.85f),
+                radius = span * 0.60f
+            )
+        )
+        // 5. Crystal Mint refraction (bottom-left)
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x292DD4BF), Color.Transparent),
+                center = Offset(w * 0.18f, h * 0.82f),
+                radius = span * 0.54f
+            )
+        )
+        // 6. Warm pearl sunlight highlight (upper-center)
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x66FFFFFF), Color.Transparent),
+                center = Offset(w * 0.50f, h * 0.18f),
+                radius = span * 0.48f
             )
         )
     }
