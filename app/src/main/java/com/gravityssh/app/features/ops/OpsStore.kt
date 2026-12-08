@@ -4,6 +4,10 @@ import com.gravityssh.app.core.ComposeUpdateProgressEvent
 import com.gravityssh.app.core.CoreBridgeClient
 import com.gravityssh.app.core.CoreEvent
 import com.gravityssh.app.core.OpsSnapshot
+import com.gravityssh.app.core.ProxyDownloadProgressEvent
+import com.gravityssh.app.core.ProxyDownloadRequest
+import com.gravityssh.app.core.ProxyDownloadResult
+import com.gravityssh.app.core.RemoteProxyStatus
 import com.gravityssh.app.core.SetipComboPreset
 import com.gravityssh.app.core.SetipInspectResult
 import com.gravityssh.app.core.SetipListCacheStatus
@@ -16,6 +20,10 @@ import com.gravityssh.app.core.call
 import com.gravityssh.app.core.callUnit
 import com.gravityssh.app.core.payloadOf
 import com.gravityssh.app.core.rpc
+import com.gravityssh.app.core.sessionProxyDownload
+import com.gravityssh.app.core.sessionProxyGetStatus
+import com.gravityssh.app.core.sessionProxySetEnabled
+import com.gravityssh.app.core.sessionProxySystemUpdate
 import com.gravityssh.app.shared.Toaster
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,7 +99,12 @@ data class OpsUiState(
     val setipInspectBySession: Map<String, SetipInspectResult> = emptyMap(),
     val setipDraftBySession: Map<String, SetipServerConfig> = emptyMap(),
     val setipLoadingSessions: Set<String> = emptySet(),
-    val setipBusy: Boolean = false
+    val setipBusy: Boolean = false,
+    val remoteProxyBySession: Map<String, RemoteProxyStatus> = emptyMap(),
+    val proxyLoadingSessions: Set<String> = emptySet(),
+    val proxyBusySessions: Set<String> = emptySet(),
+    val proxyDownloadBusySessions: Set<String> = emptySet(),
+    val proxyDownloadProgressBySession: Map<String, ProxyDownloadProgressEvent> = emptyMap()
 )
 
 class OpsStore(
@@ -107,10 +120,34 @@ class OpsStore(
     init {
         scope.launch {
             core.events.collect { ev ->
-                if (ev is CoreEvent.ComposeUpdateProgress && ev.progress.dir.isBlank() && ev.progress.sessionId.isNotBlank()) {
-                    onDockerProxyPullProgress(ev.progress)
+                when (ev) {
+                    is CoreEvent.ComposeUpdateProgress -> {
+                        if (ev.progress.dir.isBlank() && ev.progress.sessionId.isNotBlank()) {
+                            onDockerProxyPullProgress(ev.progress)
+                        }
+                    }
+                    is CoreEvent.ProxySessionStatus -> {
+                        val sid = ev.status.sessionId
+                        if (sid.isNotBlank()) {
+                            _state.update { it.copy(remoteProxyBySession = it.remoteProxyBySession + (sid to ev.status)) }
+                        }
+                    }
+                    is CoreEvent.ProxyDownloadProgress -> {
+                        onProxyDownloadProgress(ev.progress)
+                    }
+                    else -> Unit
                 }
             }
+        }
+    }
+
+    private fun onProxyDownloadProgress(progress: ProxyDownloadProgressEvent) {
+        val sid = progress.sessionId
+        if (sid.isBlank()) return
+        if (progress.done) {
+            _state.update { it.copy(proxyDownloadProgressBySession = it.proxyDownloadProgressBySession - sid) }
+        } else {
+            _state.update { it.copy(proxyDownloadProgressBySession = it.proxyDownloadProgressBySession + (sid to progress)) }
         }
     }
 
@@ -399,8 +436,14 @@ class OpsStore(
                 _state.update { st ->
                     val prevInsp = st.setipInspectBySession[sessionId]
                     val nextInspMap = if (prevInsp != null) {
+                        val upgradedVer = updated.lastPushedScriptVersion
+                            .ifBlank { prevInsp.localScriptVersion }
+                            .ifBlank { prevInsp.version }
                         st.setipInspectBySession + (
                             sessionId to prevInsp.copy(
+                                installed = true,
+                                version = upgradedVer,
+                                needsScriptUpgrade = false,
                                 serverListUpdatedAt = updated.lastPushedListAt,
                                 needsListPush = false
                             )
@@ -418,7 +461,7 @@ class OpsStore(
                     val normalized = if (c.provinces.isEmpty()) c.copy(provinces = DEFAULT_SETIP_PROVINCES) else c
                     _state.update { it.copy(setipCacheStatus = normalized) }
                 }
-                toaster.show("已推送列表")
+                toaster.show("已更新并推送")
             }.onFailure { err ->
                 toaster.show("推送失败: ${err.message}")
             }
@@ -502,8 +545,13 @@ class OpsStore(
             res.onSuccess { saved ->
                 _state.update { st ->
                     val prevInsp = st.setipInspectBySession[sessionId]
+                    val upgradedVer = saved.lastPushedScriptVersion
+                        .ifBlank { prevInsp?.localScriptVersion.orEmpty() }
+                        .ifBlank { prevInsp?.version.orEmpty() }
                     val nextInsp = (prevInsp ?: SetipInspectResult(serverId = saved.serverId)).copy(
                         installed = true,
+                        version = upgradedVer,
+                        needsScriptUpgrade = false,
                         mode = saved.mode,
                         rules = saved.rules,
                         whitelistV4 = saved.whitelistV4,
@@ -548,6 +596,134 @@ class OpsStore(
                 toaster.show("切换失败: ${err.message}")
             }
             onDone(res.isSuccess)
+        }
+    }
+
+    // ---- v2.5.0: Session Reverse Proxy, System Update & Proxy Download ----
+
+    fun loadSessionProxyStatus(sessionId: String) {
+        if (sessionId.isBlank()) return
+        val ticket = epoch.get()
+        _state.update { it.copy(proxyLoadingSessions = it.proxyLoadingSessions + sessionId) }
+        scope.launch {
+            val res = core.sessionProxyGetStatus(sessionId)
+            if (ticket != epoch.get()) return@launch
+            res.onSuccess { status ->
+                val normalized = if (status.sessionId.isBlank()) status.copy(sessionId = sessionId) else status
+                _state.update { st ->
+                    st.copy(
+                        remoteProxyBySession = st.remoteProxyBySession + (sessionId to normalized),
+                        proxyLoadingSessions = st.proxyLoadingSessions - sessionId
+                    )
+                }
+            }.onFailure {
+                _state.update { it.copy(proxyLoadingSessions = it.proxyLoadingSessions - sessionId) }
+            }
+        }
+    }
+
+    fun setSessionProxyEnabled(
+        sessionId: String,
+        enabled: Boolean,
+        injectEnv: Boolean = true,
+        onDone: (RemoteProxyStatus?) -> Unit = {}
+    ) {
+        if (sessionId.isBlank()) return
+        val ticket = epoch.get()
+        _state.update { it.copy(proxyBusySessions = it.proxyBusySessions + sessionId) }
+        scope.launch {
+            val res = core.sessionProxySetEnabled(sessionId, enabled, injectEnv)
+            if (ticket != epoch.get()) return@launch
+            _state.update { it.copy(proxyBusySessions = it.proxyBusySessions - sessionId) }
+            res.onSuccess { status ->
+                val normalized = if (status.sessionId.isBlank()) status.copy(sessionId = sessionId) else status
+                _state.update { st ->
+                    st.copy(remoteProxyBySession = st.remoteProxyBySession + (sessionId to normalized))
+                }
+            }.onFailure { err ->
+                toaster.show("代理切换失败: ${err.message}")
+            }
+            onDone(res.getOrNull())
+        }
+    }
+
+    fun runSessionProxySystemUpdate(
+        sessionId: String,
+        mode: String,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        if (sessionId.isBlank()) return
+        val ticket = epoch.get()
+        _state.update { it.copy(proxyBusySessions = it.proxyBusySessions + sessionId) }
+        scope.launch {
+            val res = core.sessionProxySystemUpdate(sessionId, mode)
+            if (ticket != epoch.get()) return@launch
+            _state.update { it.copy(proxyBusySessions = it.proxyBusySessions - sessionId) }
+            res.onSuccess { status ->
+                val normalized = if (status.sessionId.isBlank()) status.copy(sessionId = sessionId) else status
+                _state.update { st ->
+                    st.copy(remoteProxyBySession = st.remoteProxyBySession + (sessionId to normalized))
+                }
+                toaster.show(if (mode == "refresh") "已发送刷新软件源命令" else "已开始系统更新")
+            }.onFailure { err ->
+                toaster.show("执行失败: ${err.message}")
+            }
+            onDone(res.isSuccess)
+        }
+    }
+
+    fun downloadViaSessionProxy(
+        sessionId: String,
+        url: String,
+        destPath: String = "",
+        executeInTerminal: Boolean = false,
+        scriptArgs: String = "",
+        onDone: (ProxyDownloadResult?) -> Unit = {}
+    ) {
+        val cleanUrl = url.trim()
+        if (sessionId.isBlank() || cleanUrl.isEmpty()) return
+        val req = ProxyDownloadRequest(
+            sessionId = sessionId,
+            url = cleanUrl,
+            destPath = destPath.trim(),
+            executeInTerminal = executeInTerminal,
+            scriptArgs = scriptArgs.trim()
+        )
+        val ticket = epoch.get()
+        _state.update {
+            it.copy(
+                proxyDownloadBusySessions = it.proxyDownloadBusySessions + sessionId,
+                proxyDownloadProgressBySession = it.proxyDownloadProgressBySession + (
+                    sessionId to ProxyDownloadProgressEvent(
+                        sessionId = sessionId,
+                        url = cleanUrl,
+                        destPath = req.destPath,
+                        percent = 0,
+                        message = "正在连接...",
+                        done = false
+                    )
+                    )
+            )
+        }
+        scope.launch {
+            val res = core.sessionProxyDownload(req)
+            if (ticket != epoch.get()) return@launch
+            _state.update {
+                it.copy(
+                    proxyDownloadBusySessions = it.proxyDownloadBusySessions - sessionId,
+                    proxyDownloadProgressBySession = it.proxyDownloadProgressBySession - sessionId
+                )
+            }
+            res.onSuccess { result ->
+                if (result.executed) {
+                    toaster.show("已拉取并执行")
+                } else {
+                    toaster.show("已保存 ${result.savedPath}")
+                }
+            }.onFailure { err ->
+                toaster.show("拉取失败: ${err.message}")
+            }
+            onDone(res.getOrNull())
         }
     }
 
