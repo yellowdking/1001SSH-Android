@@ -262,7 +262,12 @@ private fun PairedDeviceItemRow(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.height(32.dp)
                         ) {
-                            Text("实时直传", color = AgBg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "实时直传",
+                                color = if (AgThemeState.currentSkin.isLight) Color.White else AgBg,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
