@@ -37,16 +37,18 @@ class MainActivity : FragmentActivity() {
         val initialSkin = AgSkin.fromId(app.localPrefs.settings.value.theme)
         AgThemeState.currentSkin = initialSkin
         val initialPalette = initialSkin.palette()
+        val initStatusBg = if (initialSkin.isGlass) android.graphics.Color.TRANSPARENT else initialPalette.bg.toArgb()
+        val initNavBg = if (initialSkin.isGlass) android.graphics.Color.TRANSPARENT else initialPalette.surface.toArgb()
         enableEdgeToEdge(
             statusBarStyle = if (initialSkin.isLight) {
-                SystemBarStyle.light(initialPalette.bg.toArgb(), initialPalette.border.toArgb())
+                SystemBarStyle.light(initStatusBg, initialPalette.border.toArgb())
             } else {
-                SystemBarStyle.dark(initialPalette.bg.toArgb())
+                SystemBarStyle.dark(initStatusBg)
             },
             navigationBarStyle = if (initialSkin.isLight) {
-                SystemBarStyle.light(initialPalette.surface.toArgb(), initialPalette.border.toArgb())
+                SystemBarStyle.light(initNavBg, initialPalette.border.toArgb())
             } else {
-                SystemBarStyle.dark(initialPalette.surface.toArgb())
+                SystemBarStyle.dark(initNavBg)
             }
         )
         requestNotificationPermissionOnceIfNeeded()
