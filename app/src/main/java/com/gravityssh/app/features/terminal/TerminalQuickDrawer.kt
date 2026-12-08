@@ -41,6 +41,7 @@ import com.gravityssh.app.shared.theme.AgElevated
 import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgPanel
 import com.gravityssh.app.shared.theme.AgText
+import com.gravityssh.app.shared.theme.AgThemeState
 import com.gravityssh.app.shared.theme.MonoFontFamily
 
 private data class PendingDrawerCommand(
@@ -66,9 +67,12 @@ fun TerminalQuickDrawer(
     val sortedShortcuts = remember(shortcuts) { shortcuts.sortedByDescending { it.pinned } }
     val titles = listOf("快捷命令", "运维模板", "命令历史")
 
+    val isGlass = AgThemeState.currentSkin.isGlass
+    val sheetBg = if (isGlass) AgElevated.copy(alpha = 0.90f) else AgPanel
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = AgPanel
+        containerColor = sheetBg
     ) {
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.68f)) {
             TabRow(selectedTabIndex = tabIndex, containerColor = AgPanel, contentColor = AgAccent) {
