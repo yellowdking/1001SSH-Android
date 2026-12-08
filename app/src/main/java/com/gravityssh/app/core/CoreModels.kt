@@ -760,6 +760,7 @@ data class SetipServerConfig(
     val npmGroups: List<String> = emptyList(),
     val npmCfRealIp: Boolean = false,
     val lastPushedListAt: String = "",
+    val lastPushedScriptVersion: String = "",
     val lastAppliedAt: String = ""
 )
 
@@ -767,6 +768,8 @@ data class SetipServerConfig(
 data class SetipListCacheStatus(
     val ready: Boolean = false,
     val updatedAt: String = "",
+    val scriptVersion: String = "",
+    val scriptSha256: String = "",
     val fileCount: Int = 0,
     val comboCount: Int = 0,
     val totalBytes: Long = 0,
@@ -779,6 +782,8 @@ data class SetipInspectResult(
     val serverId: String = "",
     val installed: Boolean = false,
     val version: String = "",
+    val localScriptVersion: String = "",
+    val needsScriptUpgrade: Boolean = false,
     val mode: String = SetipRunMode.LOCAL,
     val paused: Boolean = false,
     val enableCron: Boolean = false,
@@ -802,7 +807,56 @@ data class SetipSyncPromptEvent(
     val serverName: String = "",
     val serverListAt: String = "",
     val localListAt: String = "",
+    val serverScriptVersion: String = "",
+    val localScriptVersion: String = "",
+    val needsScriptUpgrade: Boolean = false,
     val needsListRefresh: Boolean = false
+)
+
+// ---- v2.5.0: Session Reverse Proxy, System Update & Proxy Download ----
+
+@Serializable
+data class RemoteProxyStatus(
+    val sessionId: String = "",
+    val enabled: Boolean = false,
+    val listenPort: Int = 0,
+    val httpProxyUrl: String = "",
+    val socksProxyUrl: String = "",
+    val viaAppProxy: Boolean = false,
+    val transport: String = "",
+    val activeConns: Int = 0,
+    val bytesTransferred: Long = 0
+)
+
+@Serializable
+data class ProxyDownloadRequest(
+    val sessionId: String = "",
+    val url: String = "",
+    val destPath: String = "",
+    val executeInTerminal: Boolean = false,
+    val scriptArgs: String = ""
+)
+
+@Serializable
+data class ProxyDownloadResult(
+    val sessionId: String = "",
+    val url: String = "",
+    val savedPath: String = "",
+    val bytesWritten: Long = 0,
+    val executed: Boolean = false
+)
+
+@Serializable
+data class ProxyDownloadProgressEvent(
+    val sessionId: String = "",
+    val url: String = "",
+    val destPath: String = "",
+    val bytesRead: Long = 0,
+    val totalBytes: Long = 0,
+    val percent: Int = 0,
+    val message: String = "",
+    val done: Boolean = false,
+    val error: String = ""
 )
 
 @Serializable
@@ -855,7 +909,9 @@ data class CoreEventEnvelope(
     val tunnel: TunnelView? = null,
     val setipPrompt: SetipSyncPromptEvent? = null,
     val composePrompt: ComposeUpdatePrompt? = null,
-    val composeProgress: ComposeUpdateProgressEvent? = null
+    val composeProgress: ComposeUpdateProgressEvent? = null,
+    val remoteProxy: RemoteProxyStatus? = null,
+    val proxyDownload: ProxyDownloadProgressEvent? = null
 )
 
 // ---- Legacy Android vault import (importLegacyVault RPC) ----
