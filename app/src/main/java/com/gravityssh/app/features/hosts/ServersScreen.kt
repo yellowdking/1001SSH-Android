@@ -53,6 +53,8 @@ import com.gravityssh.app.shared.components.AgConfirmDialog
 import com.gravityssh.app.shared.components.AgEmptyState
 import com.gravityssh.app.shared.components.AgIcons
 import com.gravityssh.app.shared.components.AgTextField
+import com.gravityssh.app.shared.components.agLiquidGelCapsule
+import com.gravityssh.app.shared.components.agLiquidGlassBar
 import com.gravityssh.app.shared.theme.AgAccent
 import com.gravityssh.app.shared.theme.AgBg
 import com.gravityssh.app.shared.theme.AgCyan
@@ -147,10 +149,13 @@ fun ServersScreen(
         return
     }
 
+    val isGlass = AgThemeState.currentSkin.isGlass
+
     Scaffold(
-        containerColor = if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg,
+        containerColor = if (isGlass) Color.Transparent else AgBg,
         topBar = {
             TopAppBar(
+                modifier = if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = false, bottomEdgeHighlight = true) else Modifier,
                 title = {
                     Column {
                         Text("GravitySSH", style = MaterialTheme.typography.titleLarge, color = AgText)
@@ -181,12 +186,15 @@ fun ServersScreen(
                         IconButton(onClick = onLock) { Icon(Icons.Rounded.Lock, "锁定", tint = AgMuted) }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = AgSurface)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = if (isGlass) Color.Transparent else AgSurface
+                )
             )
         },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { openEditor(null) },
+                modifier = if (isGlass) Modifier.agLiquidGelCapsule(cornerRadius = 16.dp, gelColor = AgAccent) else Modifier,
                 containerColor = AgAccent,
                 contentColor = Color.White,
                 shape = RoundedCornerShape(16.dp)
