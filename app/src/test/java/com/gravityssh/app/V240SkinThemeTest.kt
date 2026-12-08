@@ -58,12 +58,15 @@ class V240SkinThemeTest {
         assertEquals(AgSkin.MINIMAL_LIGHT, AgSkin.fromId("minimal_light"))
         assertEquals(AgSkin.MINIMAL_LIGHT, AgSkin.fromId("  MINIMAL_LIGHT "))
         assertEquals(AgSkin.APPLE_GLASS, AgSkin.fromId("apple_glass"))
+        assertEquals(AgSkin.APPLE_GLASS, AgSkin.fromId("liquid_glass"))
+        assertEquals(AgSkin.APPLE_GLASS, AgSkin.fromId("  LIQUID_GLASS "))
         assertEquals(AgSkin.CELADON_JADE, AgSkin.fromId("celadon_jade"))
 
         // Exact minimalist Chinese labels
         assertEquals("深空暗夜", AgSkin.DARK.label)
         assertEquals("白灰极简", AgSkin.MINIMAL_LIGHT.label)
-        assertEquals("苹果玻璃", AgSkin.APPLE_GLASS.label)
+        assertEquals("液态玻璃", AgSkin.APPLE_GLASS.label)
+        assertEquals("apple_glass", AgSkin.APPLE_GLASS.id)
         assertEquals("青花翠绿", AgSkin.CELADON_JADE.label)
 
         // Flags
@@ -71,7 +74,7 @@ class V240SkinThemeTest {
         assertFalse(AgSkin.DARK.isGlass)
         assertTrue(AgSkin.MINIMAL_LIGHT.isLight)
         assertFalse(AgSkin.MINIMAL_LIGHT.isGlass)
-        assertFalse(AgSkin.APPLE_GLASS.isLight)
+        assertTrue(AgSkin.APPLE_GLASS.isLight)
         assertTrue(AgSkin.APPLE_GLASS.isGlass)
         assertTrue(AgSkin.CELADON_JADE.isLight)
         assertFalse(AgSkin.CELADON_JADE.isGlass)
@@ -92,14 +95,15 @@ class V240SkinThemeTest {
         assertEquals(Color(0xFF111827), AgText)
 
         AgThemeState.currentSkin = AgSkin.APPLE_GLASS
-        assertEquals(Color(0xFF0E1628), AgBg)
-        assertEquals(Color(0xB816223B), AgSurface)
-        assertEquals(Color(0x9E1E2D4D), AgPanel)
-        assertEquals(Color(0x38FFFFFF), AgBorder)
-        assertEquals(Color(0xFF0A84FF), AgAccent)
-        assertEquals(Color(0xFF64D2FF), AgCyan)
-        assertEquals(Color(0xFFF0F6FF), AgText)
-        assertTrue("Apple Glass panel must be translucent", AgPanel.alpha < 0.9f)
+        assertEquals(Color(0xFFE6F1FC), AgBg)
+        assertEquals(Color(0x94F5FAFF), AgSurface)
+        assertEquals(Color(0x85FFFFFF), AgPanel)
+        assertEquals(Color(0xCCFFFFFF), AgBorder)
+        assertEquals(Color(0xFF007AFF), AgAccent)
+        assertEquals(Color(0xFF0071A4), AgCyan)
+        assertEquals(Color(0xFF0B192E), AgText)
+        assertTrue("Apple Liquid Glass surface must be translucent", AgSurface.alpha < 0.8f)
+        assertTrue("Apple Liquid Glass panel must be translucent", AgPanel.alpha < 0.8f)
 
         AgThemeState.currentSkin = AgSkin.CELADON_JADE
         assertEquals(Color(0xFFEDF5F1), AgBg)
@@ -119,7 +123,12 @@ class V240SkinThemeTest {
             assertEquals(p.text, scheme.onBackground)
             assertEquals(p.surface, scheme.surface)
             assertEquals(p.text, scheme.onSurface)
+            assertEquals(p.panel, scheme.surfaceVariant)
         }
+        val glassScheme = buildColorScheme(AgSkin.APPLE_GLASS)
+        assertTrue("Liquid Glass surfaceVariant must stay translucent", glassScheme.surfaceVariant.alpha < 0.8f)
+        assertTrue("Liquid Glass surfaceContainer must stay translucent", glassScheme.surfaceContainer.alpha < 0.8f)
+        assertEquals(Color.Transparent, glassScheme.surfaceTint)
     }
 
     @Test
@@ -173,6 +182,13 @@ class V240SkinThemeTest {
         advanceUntilIdle()
         assertEquals(AgSkin.DARK, AgThemeState.currentSkin)
         assertEquals("dark", store.appSettings.value.theme)
+
+        // "liquid_glass" alias from remote vault normalizes cleanly to APPLE_GLASS ("apple_glass")
+        core.respond("getSettings", """{"theme":"liquid_glass","checkUpdatesOnStartup":false}""")
+        store.refresh()
+        advanceUntilIdle()
+        assertEquals(AgSkin.APPLE_GLASS, AgThemeState.currentSkin)
+        assertEquals("apple_glass", store.appSettings.value.theme)
     }
 
     @Test
@@ -193,9 +209,18 @@ class V240SkinThemeTest {
         assertEquals(0xFF0E7490.toInt(), lightTerm.ansiColor(6))
 
         val glassTerm = TerminalColors.paletteFor(AgSkin.APPLE_GLASS)
-        assertEquals(0xFF0D1526.toInt(), glassTerm.defaultBg)
-        assertEquals(0xFFF0F6FF.toInt(), glassTerm.defaultFg)
-        assertEquals(0xE60A84FF.toInt(), glassTerm.cursorArgb)
+        assertEquals(0xFFEDF6FF.toInt(), glassTerm.defaultBg)
+        assertEquals(0xFF0C1B33.toInt(), glassTerm.defaultFg)
+        assertEquals(0xE6007AFF.toInt(), glassTerm.cursorArgb)
+        assertEquals(0x33007AFF, glassTerm.selectionFillArgb)
+        assertEquals(0xFF007AFF.toInt(), glassTerm.selectionHandleArgb)
+        assertEquals(Color(0x94F4FAFF), glassTerm.canvasBackground)
+        assertEquals(0xFFD70015.toInt(), glassTerm.ansiColor(1))
+        assertEquals(0xFF007D35.toInt(), glassTerm.ansiColor(2))
+        assertEquals(0xFFA05A00.toInt(), glassTerm.ansiColor(3))
+        assertEquals(0xFF0062CC.toInt(), glassTerm.ansiColor(4))
+        assertEquals(0xFF8929AD.toInt(), glassTerm.ansiColor(5))
+        assertEquals(0xFF0071A4.toInt(), glassTerm.ansiColor(6))
 
         val jadeTerm = TerminalColors.paletteFor(AgSkin.CELADON_JADE)
         assertEquals(0xFFF2F8F5.toInt(), jadeTerm.defaultBg)
@@ -236,13 +261,16 @@ class V240SkinThemeTest {
 
         assertEquals(darkTerm.defaultFg, TerminalColors.resolveCellFg(plainCell.fg, AgSkin.DARK))
         assertEquals(lightTerm.defaultFg, TerminalColors.resolveCellFg(plainCell.fg, AgSkin.MINIMAL_LIGHT))
+        assertEquals(glassTerm.defaultFg, TerminalColors.resolveCellFg(plainCell.fg, AgSkin.APPLE_GLASS))
         assertEquals(jadeTerm.defaultFg, TerminalColors.resolveCellFg(plainCell.fg, AgSkin.CELADON_JADE))
 
         val resolvedDarkGreen = TerminalColors.resolveCellFg(greenCell.fg, AgSkin.DARK)
         val resolvedLightGreen = TerminalColors.resolveCellFg(greenCell.fg, AgSkin.MINIMAL_LIGHT)
+        val resolvedGlassGreen = TerminalColors.resolveCellFg(greenCell.fg, AgSkin.APPLE_GLASS)
         val resolvedJadeGreen = TerminalColors.resolveCellFg(greenCell.fg, AgSkin.CELADON_JADE)
         assertNotEquals(resolvedDarkGreen, resolvedLightGreen)
         assertEquals(0xFF15803D.toInt(), resolvedLightGreen)
+        assertEquals(0xFF007D35.toInt(), resolvedGlassGreen)
         assertEquals(0xFF047857.toInt(), resolvedJadeGreen)
     }
 
