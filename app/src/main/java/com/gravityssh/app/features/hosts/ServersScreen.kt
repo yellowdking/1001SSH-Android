@@ -59,6 +59,7 @@ import com.gravityssh.app.shared.theme.AgCyan
 import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgSurface
 import com.gravityssh.app.shared.theme.AgText
+import com.gravityssh.app.shared.theme.AgThemeState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -147,7 +148,7 @@ fun ServersScreen(
     }
 
     Scaffold(
-        containerColor = AgBg,
+        containerColor = if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg,
         topBar = {
             TopAppBar(
                 title = {
