@@ -170,6 +170,10 @@ internal fun OpsSetipTab(
                     formatSetipVersionBadges(inspectResult)
                 }
 
+                if (inspectResult?.legacyDetected == true) {
+                    AgBadge(text = "旧版 setip，请在电脑端升级", color = AgWarning)
+                }
+
                 if (draft.mode != SetipRunMode.SERVER) {
                     val cacheLabel = if (cacheStatus.fileCount > 0) {
                         "已缓存 ${cacheStatus.fileCount} 项"
@@ -447,22 +451,13 @@ internal fun OpsSetipTab(
                 ) { on ->
                     ops.updateSetipDraft(sessionId, serverId) { it.copy(enableNpm = on) }
                 }
-                if (draft.enableNpm) {
-                    AgSwitchRow(
-                        label = "Cloudflare 真实 IP",
-                        checked = draft.npmCfRealIp,
-                        enabled = !busy
-                    ) { on ->
-                        ops.updateSetipDraft(sessionId, serverId) { it.copy(npmCfRealIp = on) }
-                    }
-                }
             }
         }
 
         // 5. Apply Button
         Button(
             onClick = { ops.applySetipConfig(sessionId, serverId) },
-            enabled = !busy,
+            enabled = !busy && inspectResult?.legacyDetected != true,
             colors = ButtonDefaults.buttonColors(containerColor = AgAccent),
             modifier = Modifier.fillMaxWidth().height(42.dp)
         ) {

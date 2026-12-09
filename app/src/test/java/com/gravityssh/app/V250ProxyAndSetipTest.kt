@@ -122,13 +122,16 @@ class V250ProxyAndSetipTest {
         assertEquals("deadbeef", cache.scriptSha256)
 
         val insp = CoreJson.json.decodeFromString<SetipInspectResult>(
-            """{"serverId":"srv-1","installed":true,"version":"2.0.4","localScriptVersion":"2.1.0","needsScriptUpgrade":true,"mode":"local","rules":[]}"""
+            """{"serverId":"srv-1","installed":true,"version":"2.0.4","localScriptVersion":"3.0.1","needsScriptUpgrade":true,"legacyDetected":true,"arch":"amd64","unconfirmed":false,"mode":"local","rules":[]}"""
         )
         assertEquals("2.0.4", insp.version)
-        assertEquals("2.1.0", insp.localScriptVersion)
+        assertEquals("3.0.1", insp.localScriptVersion)
         assertTrue(insp.needsScriptUpgrade)
-        assertEquals("v2.0.4" to "可更新 v2.1.0", formatSetipVersionBadges(insp))
-        assertEquals("v2.1.0" to null, formatSetipVersionBadges(insp.copy(version = "v2.1.0", needsScriptUpgrade = false)))
+        assertTrue(insp.legacyDetected)
+        assertEquals("amd64", insp.arch)
+        assertFalse(insp.unconfirmed)
+        assertEquals("v2.0.4" to "可更新 v3.0.1", formatSetipVersionBadges(insp))
+        assertEquals("v3.0.1" to null, formatSetipVersionBadges(insp.copy(version = "v3.0.1", needsScriptUpgrade = false, legacyDetected = false)))
 
         // 4. CoreEventEnvelope parsing for proxy:session-status, proxy:download-progress & setip:sync-prompt
         val batchRaw = """
