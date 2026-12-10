@@ -171,7 +171,7 @@ internal fun OpsSetipTab(
                 }
 
                 if (inspectResult?.legacyDetected == true) {
-                    AgBadge(text = "旧版 setip，请在电脑端升级", color = AgWarning)
+                    AgBadge(text = "旧版 setip，请先手动升级至 v3", color = AgWarning)
                 }
 
                 if (draft.mode != SetipRunMode.SERVER) {
