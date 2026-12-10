@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.gravityssh.app.core.SSHKeyMeta
 import com.gravityssh.app.shared.components.AgBadge
 import com.gravityssh.app.shared.components.AgCard
@@ -36,23 +35,14 @@ fun KeyCardItem(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Text(
+                key.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = AgText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
-            ) {
-                Text(key.name, style = MaterialTheme.typography.titleMedium, color = AgText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                AgBadge(key.keyType.uppercase(), AgAccent)
-                if (isLocked) {
-                    AgBadge(
-                        "已锁定",
-                        AgWarning,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onUnlock)
-                    )
-                }
-            }
+            )
             Row {
                 IconButton(onClick = onRename, enabled = !isLocked, modifier = Modifier.size(34.dp)) {
                     Icon(
@@ -68,19 +58,45 @@ fun KeyCardItem(
                 IconButton(onClick = onDeploy, modifier = Modifier.size(34.dp)) {
                     Icon(AgIcons.RocketLaunch, "部署", tint = AgAccent, modifier = Modifier.size(18.dp))
                 }
-                IconButton(onClick = onDelete, enabled = !isLocked, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        if (isLocked) Icons.Rounded.Lock else Icons.Rounded.Delete,
-                        if (isLocked) "已锁定" else "删除",
-                        tint = if (isLocked) AgMuted.copy(alpha = 0.35f) else AgDanger.copy(alpha = 0.85f),
-                        modifier = Modifier.size(18.dp)
-                    )
+                if (isLocked) {
+                    IconButton(onClick = onUnlock, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            Icons.Rounded.Lock,
+                            "解锁密钥",
+                            tint = AgWarning,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                } else {
+                    IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            Icons.Rounded.Delete,
+                            "删除",
+                            tint = AgDanger.copy(alpha = 0.85f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(key.fingerprint.ifBlank { "无指纹" }, fontFamily = MonoFontFamily, fontSize = 11.sp, color = AgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AgBadge(key.keyType.uppercase(), AgAccent)
+            if (isLocked) {
+                AgBadge(
+                    "已锁定",
+                    AgWarning,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onUnlock)
+                )
+            }
+        }
         if (key.usageCount > 0) {
+            Spacer(Modifier.height(6.dp))
             Text("关联 ${key.usageCount} 台服务器", style = MaterialTheme.typography.labelSmall, color = AgMuted)
         }
         if (key.comment.isNotBlank()) {

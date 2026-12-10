@@ -1,17 +1,27 @@
 package com.gravityssh.app.features.hosts
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gravityssh.app.core.AuthType
 import com.gravityssh.app.core.SSHKeyMeta
@@ -96,6 +106,8 @@ fun ServerBasicTab(
 
 @Composable
 internal fun KeySelectorRow(label: String, keys: List<SSHKeyMeta>, selectedId: String, onSelect: (String) -> Unit) {
+    var expanded by remember(selectedId, keys.size) { mutableStateOf(false) }
+    val selectedKey = keys.find { it.id == selectedId }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -104,7 +116,83 @@ internal fun KeySelectorRow(label: String, keys: List<SSHKeyMeta>, selectedId: S
         if (keys.isEmpty()) {
             Text("暂无密钥", style = MaterialTheme.typography.bodySmall, color = AgMuted)
         } else {
-            ServerChipRow(keys.map { it.id to it.name }, selectedId, onSelect)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { expanded = !expanded },
+                shape = RoundedCornerShape(12.dp),
+                color = AgSurface,
+                border = BorderStroke(1.dp, AgBorder)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = selectedKey?.name ?: "请选择密钥",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (selectedKey != null) AgText else AgMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = AgMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            if (expanded) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = AgPanel,
+                    border = BorderStroke(1.dp, AgBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())
+                    ) {
+                        keys.forEachIndexed { idx, key ->
+                            val selected = key.id == selectedId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onSelect(key.id)
+                                        expanded = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = key.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (selected) AgAccent else AgText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (selected) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = AgAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            if (idx < keys.lastIndex) {
+                                HorizontalDivider(color = AgBorder.copy(alpha = 0.6f))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

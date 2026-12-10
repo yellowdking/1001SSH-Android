@@ -64,40 +64,50 @@ fun UnlockKeyDialog(
         title = { Text("解锁密钥 · ${key.name}", color = AgText) },
         text = {
             Column(
-                modifier = Modifier.heightIn(max = 400.dp).verticalScroll(scrollState),
+                modifier = Modifier.heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (results.isNotEmpty()) {
-                    results.forEach { res ->
-                        AgStatusBanner(
-                            message = "${res.serverName}: ${res.message}",
-                            color = if (res.ok) AgSuccess else AgDanger
-                        )
+                    Column(
+                        modifier = Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        results.forEach { res ->
+                            AgStatusBanner(
+                                message = "${res.serverName}: ${res.message}",
+                                color = if (res.ok) AgSuccess else AgDanger
+                            )
+                        }
                     }
-                    HorizontalDivider(color = AgBorder, modifier = Modifier.padding(vertical = 4.dp))
+                    HorizontalDivider(color = AgBorder, modifier = Modifier.padding(vertical = 2.dp))
                 }
                 if (boundServers.isEmpty()) {
                     Text("暂无可恢复的关联主机", color = AgMuted)
                 } else {
-                    boundServers.forEach { srv ->
-                        val checked = srv.id in selectedIds
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) {
-                                if (checked) selectedIds.remove(srv.id) else selectedIds.add(srv.id)
-                            },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                enabled = !busy,
-                                onCheckedChange = {
-                                    if (it) selectedIds.add(srv.id) else selectedIds.remove(srv.id)
-                                }
-                            )
-                            Text("${srv.name} (${srv.host})", style = MaterialTheme.typography.bodyMedium, color = AgText)
+                    Column(
+                        modifier = Modifier.weight(1f, fill = false).verticalScroll(scrollState),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        boundServers.forEach { srv ->
+                            val checked = srv.id in selectedIds
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) {
+                                    if (checked) selectedIds.remove(srv.id) else selectedIds.add(srv.id)
+                                },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    enabled = !busy,
+                                    onCheckedChange = {
+                                        if (it) selectedIds.add(srv.id) else selectedIds.remove(srv.id)
+                                    }
+                                )
+                                Text("${srv.name} (${srv.host})", style = MaterialTheme.typography.bodyMedium, color = AgText)
+                            }
                         }
                     }
-                    HorizontalDivider(color = AgBorder, modifier = Modifier.padding(vertical = 4.dp))
+                    HorizontalDivider(color = AgBorder, modifier = Modifier.padding(vertical = 2.dp))
                     AgTextField(
                         value = password,
                         onValueChange = { password = it },
