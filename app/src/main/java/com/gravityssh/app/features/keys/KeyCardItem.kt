@@ -3,6 +3,7 @@ package com.gravityssh.app.features.keys
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,6 +25,7 @@ fun KeyCardItem(
     onDeploy: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isLocked = key.usageCount > 0
     AgCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -37,10 +39,18 @@ fun KeyCardItem(
             ) {
                 Text(key.name, style = MaterialTheme.typography.titleMedium, color = AgText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 AgBadge(key.keyType.uppercase(), AgAccent)
+                if (isLocked) {
+                    AgBadge("已锁定", AgWarning)
+                }
             }
             Row {
-                IconButton(onClick = onRename, modifier = Modifier.size(34.dp)) {
-                    Icon(AgIcons.Edit, "重命名", tint = AgMuted, modifier = Modifier.size(18.dp))
+                IconButton(onClick = onRename, enabled = !isLocked, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        AgIcons.Edit,
+                        if (isLocked) "已锁定" else "重命名",
+                        tint = if (isLocked) AgMuted.copy(alpha = 0.35f) else AgMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 IconButton(onClick = onCopy, modifier = Modifier.size(34.dp)) {
                     Icon(AgIcons.ContentCopy, "复制公钥", tint = AgCyan, modifier = Modifier.size(18.dp))
@@ -48,13 +58,21 @@ fun KeyCardItem(
                 IconButton(onClick = onDeploy, modifier = Modifier.size(34.dp)) {
                     Icon(AgIcons.RocketLaunch, "部署", tint = AgAccent, modifier = Modifier.size(18.dp))
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Rounded.Delete, "删除", tint = AgDanger.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+                IconButton(onClick = onDelete, enabled = !isLocked, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        if (isLocked) Icons.Rounded.Lock else Icons.Rounded.Delete,
+                        if (isLocked) "已锁定" else "删除",
+                        tint = if (isLocked) AgMuted.copy(alpha = 0.35f) else AgDanger.copy(alpha = 0.85f),
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
         Spacer(Modifier.height(6.dp))
         Text(key.fingerprint.ifBlank { "无指纹" }, fontFamily = MonoFontFamily, fontSize = 11.sp, color = AgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (key.usageCount > 0) {
+            Text("关联 ${key.usageCount} 台服务器", style = MaterialTheme.typography.labelSmall, color = AgMuted)
+        }
         if (key.comment.isNotBlank()) {
             Text(key.comment, style = MaterialTheme.typography.labelSmall, color = AgMuted)
         }

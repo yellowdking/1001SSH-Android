@@ -96,13 +96,25 @@ fun KeyVaultScreen(keys: KeysStore, hosts: HostsStore, onBack: () -> Unit) {
                 items(keyList, key = { it.id }) { key ->
                     KeyCardItem(
                         key = key,
-                        onRename = { renamingKeyId = key.id },
+                        onRename = {
+                            if (key.usageCount > 0) {
+                                keys.showToast("已关联服务器，已锁定")
+                            } else {
+                                renamingKeyId = key.id
+                            }
+                        },
                         onCopy = {
                             clipboard.setText(AnnotatedString(key.publicKey))
                             keys.showToast("已复制公钥")
                         },
                         onDeploy = { deployingKeyId = key.id },
-                        onDelete = { deletingKeyId = key.id }
+                        onDelete = {
+                            if (key.usageCount > 0) {
+                                keys.showToast("已关联服务器，已锁定")
+                            } else {
+                                deletingKeyId = key.id
+                            }
+                        }
                     )
                 }
             }
