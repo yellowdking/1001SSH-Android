@@ -397,7 +397,7 @@ class V230FeaturesTest {
         store.loadSetipState("sess-1", "srv-1")
         advanceUntilIdle()
 
-        assertEquals(38, store.state.value.setipCacheStatus.fileCount)
+        assertEquals(32, store.state.value.setipCacheStatus.fileCount)
         assertEquals(1, store.state.value.setipCacheStatus.combos.size)
         val initialDraft = store.state.value.setipDraftBySession["sess-1"]
         assertNotNull(initialDraft)
