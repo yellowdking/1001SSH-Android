@@ -152,6 +152,31 @@ class KeysStore(
         }
     }
 
+    suspend fun unlockToPassword(
+        keyId: String,
+        serverIds: List<String>,
+        password: String
+    ): Result<List<KeyDeployResult>> {
+        _state.update { it.copy(deploying = true) }
+        try {
+            val payload = rpc(
+                "keyId" to keyId,
+                "serverIds" to serverIds,
+                "password" to password
+            )
+            val res = runCatchingNonCancel {
+                core.call<List<KeyDeployResult>>("unlockSSHKeyToPassword", payload).getOrThrow()
+            }
+            if (res.isSuccess) {
+                reload(silent = true)
+                onMutated?.invoke()
+            }
+            return res
+        } finally {
+            _state.update { it.copy(deploying = false) }
+        }
+    }
+
     fun showToast(message: String) {
         toaster.show(message)
     }

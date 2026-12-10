@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gravityssh.app.core.AuthType
 import com.gravityssh.app.core.JumpMode
 import com.gravityssh.app.core.ProxyType
 import com.gravityssh.app.core.ServerLatencyResult
@@ -53,6 +54,18 @@ import com.gravityssh.app.shared.theme.AgViolet
 import com.gravityssh.app.shared.theme.AgWarning
 import com.gravityssh.app.shared.theme.MonoFontFamily
 import com.gravityssh.app.shared.theme.parseHexColor
+
+internal fun formatAuthTypeLabel(authType: String): String = when (authType) {
+    AuthType.KEY -> "密钥"
+    AuthType.BOTH -> "密钥+密码"
+    else -> "密码"
+}
+
+internal fun authTypeBadgeColor(authType: String): Color = when (authType) {
+    AuthType.KEY -> AgAccent
+    AuthType.BOTH -> AgViolet
+    else -> AgSuccess
+}
 
 internal fun latencyBadgeColor(latency: ServerLatencyResult): Color = when {
     !latency.reachable -> AgDanger
@@ -115,7 +128,7 @@ fun ServerCardItem(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    AgBadge(server.authType.uppercase(), AgAccent)
+                    AgBadge(formatAuthTypeLabel(server.authType), authTypeBadgeColor(server.authType))
                     if (server.proxy.type != ProxyType.NONE) AgBadge(server.proxy.type.uppercase(), AgCyan)
                     if (server.jumpHost.mode != JumpMode.NONE) AgBadge("JUMP", AgViolet)
                     if (server.tmuxAutoAttach) AgBadge("TMUX", AgCyan)

@@ -36,6 +36,7 @@ fun KeyVaultScreen(keys: KeysStore, hosts: HostsStore, onBack: () -> Unit) {
     var showImport by rememberSaveable { mutableStateOf(false) }
     var renamingKeyId by rememberSaveable { mutableStateOf<String?>(null) }
     var deployingKeyId by rememberSaveable { mutableStateOf<String?>(null) }
+    var unlockingKeyId by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingKeyId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val renamingKey = remember(keyList, renamingKeyId) {
@@ -43,6 +44,9 @@ fun KeyVaultScreen(keys: KeysStore, hosts: HostsStore, onBack: () -> Unit) {
     }
     val deployingKey = remember(keyList, deployingKeyId) {
         deployingKeyId?.let { id -> keyList.find { it.id == id } }
+    }
+    val unlockingKey = remember(keyList, unlockingKeyId) {
+        unlockingKeyId?.let { id -> keyList.find { it.id == id } }
     }
     val deletingKey = remember(keyList, deletingKeyId) {
         deletingKeyId?.let { id -> keyList.find { it.id == id } }
@@ -108,6 +112,7 @@ fun KeyVaultScreen(keys: KeysStore, hosts: HostsStore, onBack: () -> Unit) {
                             keys.showToast("已复制公钥")
                         },
                         onDeploy = { deployingKeyId = key.id },
+                        onUnlock = { unlockingKeyId = key.id },
                         onDelete = {
                             if (key.usageCount > 0) {
                                 keys.showToast("已关联服务器，已锁定")
@@ -159,6 +164,30 @@ fun KeyVaultScreen(keys: KeysStore, hosts: HostsStore, onBack: () -> Unit) {
                     }
             },
             onDismiss = { deployingKeyId = null }
+        )
+    }
+    unlockingKey?.let { key ->
+        UnlockKeyDialog(
+            key = key,
+            servers = servers,
+            onUnlock = { targets, nextPassword ->
+                val res = keys.unlockToPassword(key.id, targets.map { it.id }, nextPassword)
+                    .getOrElse { err ->
+                        targets.map {
+                            KeyDeployResult(
+                                serverId = it.id,
+                                serverName = it.name,
+                                ok = false,
+                                message = err.message ?: "恢复失败"
+                            )
+                        }
+                    }
+                val okCount = res.count { it.ok }
+                val failCount = res.size - okCount
+                keys.showToast(if (failCount == 0) "已恢复密码登录" else "完成：$okCount 成功，$failCount 失败")
+                res
+            },
+            onDismiss = { unlockingKeyId = null }
         )
     }
     deletingKey?.let { key ->

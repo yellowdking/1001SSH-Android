@@ -1,6 +1,8 @@
 package com.gravityssh.app.features.keys
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Lock
@@ -8,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -23,6 +26,7 @@ fun KeyCardItem(
     onRename: () -> Unit,
     onCopy: () -> Unit,
     onDeploy: () -> Unit,
+    onUnlock: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     val isLocked = key.usageCount > 0
@@ -40,7 +44,13 @@ fun KeyCardItem(
                 Text(key.name, style = MaterialTheme.typography.titleMedium, color = AgText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 AgBadge(key.keyType.uppercase(), AgAccent)
                 if (isLocked) {
-                    AgBadge("已锁定", AgWarning)
+                    AgBadge(
+                        "已锁定",
+                        AgWarning,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onUnlock)
+                    )
                 }
             }
             Row {

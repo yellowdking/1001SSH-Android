@@ -32,9 +32,9 @@ android {
         applicationId = "com.gravityssh.app"
         minSdk = 29
         targetSdk = 35
-        // Synchronized with root VERSION = "2.6.5" -> versionCode = 20605, versionName = "2.6.5"
-        versionCode = 20605
-        versionName = "2.6.5"
+        // Synchronized with root VERSION = "2.6.6" -> versionCode = 20606, versionName = "2.6.6"
+        versionCode = 20606
+        versionName = "2.6.6"
         require(versionCode == appVersionCode && versionName == appVersionName) {
             "app/build.gradle.kts version ($versionName / $versionCode) must match VERSION ($appVersionName / $appVersionCode)"
         }
