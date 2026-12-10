@@ -16,8 +16,8 @@ import com.gravityssh.app.core.JumpMode
 import com.gravityssh.app.core.KeyDeployResult
 import com.gravityssh.app.core.SSHKeyMeta
 import com.gravityssh.app.core.ServerView
-import com.gravityssh.app.shared.components.AgPasswordField
 import com.gravityssh.app.shared.components.AgStatusBanner
+import com.gravityssh.app.shared.components.AgTextField
 import com.gravityssh.app.shared.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -44,15 +44,13 @@ fun UnlockKeyDialog(
         mutableStateListOf<String>().apply { addAll(boundServers.map { it.id }) }
     }
     var password by rememberSaveable(key.id) { mutableStateOf("") }
-    var confirmPassword by rememberSaveable(key.id) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var results by remember(key.id) { mutableStateOf<List<KeyDeployResult>>(emptyList()) }
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
 
     val hasControlChar = password.any { it == '\n' || it == '\r' || it == '\u0000' }
-    val mismatch = confirmPassword.isNotEmpty() && password != confirmPassword
-    val passwordValid = password.isNotEmpty() && password == confirmPassword && !hasControlChar
+    val passwordValid = password.isNotEmpty() && !hasControlChar
 
     LaunchedEffect(results) {
         if (results.isNotEmpty()) {
@@ -100,23 +98,14 @@ fun UnlockKeyDialog(
                         }
                     }
                     HorizontalDivider(color = AgBorder, modifier = Modifier.padding(vertical = 4.dp))
-                    AgPasswordField(
+                    AgTextField(
                         value = password,
                         onValueChange = { password = it },
                         label = "新密码",
                         placeholder = "输入新登录密码",
+                        mono = true,
                         enabled = !busy
                     )
-                    AgPasswordField(
-                        value = confirmPassword,
-                        onValueChange = { confirmPassword = it },
-                        label = "确认密码",
-                        placeholder = "再次输入密码",
-                        enabled = !busy
-                    )
-                    if (mismatch) {
-                        Text("两次密码不一致", style = MaterialTheme.typography.labelSmall, color = AgDanger)
-                    }
                     if (hasControlChar) {
                         Text("密码不能包含换行或空字符", style = MaterialTheme.typography.labelSmall, color = AgDanger)
                     }
