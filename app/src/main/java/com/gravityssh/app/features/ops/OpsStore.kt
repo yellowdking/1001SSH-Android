@@ -64,15 +64,11 @@ val DEFAULT_SETIP_PROVINCES: List<SetipProvinceInfo> = listOf(
     SetipProvinceInfo(28, "620000", "甘肃", "gs"),
     SetipProvinceInfo(29, "630000", "青海", "qh"),
     SetipProvinceInfo(30, "640000", "宁夏", "nx"),
-    SetipProvinceInfo(31, "650000", "新疆", "xj"),
-    SetipProvinceInfo(32, "710000", "台湾", "tw"),
-    SetipProvinceInfo(33, "810000", "香港", "hk"),
-    SetipProvinceInfo(34, "820000", "澳门", "mo")
+    SetipProvinceInfo(31, "650000", "新疆", "xj")
 )
 
 private val SHORT_TO_NAME: Map<String, String> = buildMap {
-    put("china", "全国除港澳台")
-    put("cn", "全国")
+    put("china", "全国")
     for (p in DEFAULT_SETIP_PROVINCES) {
         put(p.short, p.name)
     }

@@ -785,6 +785,7 @@ data class SetipInspectResult(
     val localScriptVersion: String = "",
     val needsScriptUpgrade: Boolean = false,
     val legacyDetected: Boolean = false,
+    val hasResiduals: Boolean = false,
     val arch: String = "",
     val unconfirmed: Boolean = false,
     val mode: String = SetipRunMode.LOCAL,

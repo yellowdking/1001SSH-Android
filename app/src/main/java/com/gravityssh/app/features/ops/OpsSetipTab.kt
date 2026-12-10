@@ -258,8 +258,7 @@ internal fun OpsSetipTab(
                 ) {
                     Text("允许区域", style = MaterialTheme.typography.titleSmall, color = AgText)
                     val isMultiProvince = selectedRegions.size >= 2 &&
-                        "china" !in selectedRegions &&
-                        "cn" !in selectedRegions
+                        "china" !in selectedRegions
                     if (isMultiProvince) {
                         TextButton(
                             onClick = { showComboNameField = !showComboNameField },
@@ -271,19 +270,13 @@ internal fun OpsSetipTab(
                     }
                 }
 
-                // Builtin country presets
+                // Builtin country preset
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RegionSmallChip(
-                        label = "全国除港澳台",
+                        label = "全国",
                         selected = selectedRegions == listOf("china"),
                         selectedColor = AgCyan,
                         onClick = { selectedRegions = listOf("china") }
-                    )
-                    RegionSmallChip(
-                        label = "全国",
-                        selected = selectedRegions == listOf("cn"),
-                        selectedColor = AgCyan,
-                        onClick = { selectedRegions = listOf("cn") }
                     )
                 }
 
@@ -350,7 +343,7 @@ internal fun OpsSetipTab(
                             selected = active,
                             selectedColor = AgAccent,
                             onClick = {
-                                val base = selectedRegions.filterNot { it == "china" || it == "cn" }
+                                val base = selectedRegions.filterNot { it == "china" }
                                 val next = if (active) base - prov.short else base + prov.short
                                 selectedRegions = next.ifEmpty { listOf("china") }
                             }

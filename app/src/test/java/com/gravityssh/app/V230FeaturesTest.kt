@@ -337,10 +337,10 @@ class V230FeaturesTest {
     }
 
     @Test
-    fun opsSetipRpcState34ProvincesComboBuilderAndDockerProxyPull() = runTest(UnconfinedTestDispatcher()) {
-        assertEquals(34, DEFAULT_SETIP_PROVINCES.size)
+    fun opsSetipRpcState31ProvincesComboBuilderAndDockerProxyPull() = runTest(UnconfinedTestDispatcher()) {
+        assertEquals(31, DEFAULT_SETIP_PROVINCES.size)
         assertEquals("北京", DEFAULT_SETIP_PROVINCES.first().name)
-        assertEquals("澳门", DEFAULT_SETIP_PROVINCES.last().name)
+        assertEquals("新疆", DEFAULT_SETIP_PROVINCES.last().name)
         assertEquals("广东 · 广西 · 湖北", formatSetipRegionsDisplay("gd,gx,hb"))
 
         val core = FakeCoreBridgeClient()
@@ -350,7 +350,7 @@ class V230FeaturesTest {
                 SetipListCacheStatus(
                     ready = true,
                     updatedAt = "2026-12-08T01:00:00Z",
-                    fileCount = 38,
+                    fileCount = 32,
                     comboCount = 1,
                     combos = listOf(
                         SetipComboPreset(id = "c-1", name = "两广", regions = listOf("gd", "gx"), comboKey = "gd_gx")
@@ -369,7 +369,7 @@ class V230FeaturesTest {
                     mode = SetipRunMode.LOCAL,
                     paused = false,
                     rules = listOf(SetipRuleSpec(ports = "80,443", regions = "china", enabled = true)),
-                    cacheFileCount = 38
+                    cacheFileCount = 32
                 )
             )
         )
