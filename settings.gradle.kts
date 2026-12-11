@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "GravitySSH-Android"
-include(":app", ":gravitycore-stub")
+rootProject.name = "1001SSH-Android"
+include(":app", ":ssh1001core-stub")

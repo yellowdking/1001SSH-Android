@@ -1,0 +1,654 @@
+package com.ssh1001.app.features.ops
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ssh1001.app.core.DockerContainerItem
+import com.ssh1001.app.core.ListeningPortItem
+import com.ssh1001.app.core.OpsSnapshot
+import com.ssh1001.app.core.ProcessItem
+import com.ssh1001.app.core.SetipServerConfig
+import com.ssh1001.app.shared.components.AgBadge
+import com.ssh1001.app.shared.components.AgConfirmDialog
+import com.ssh1001.app.shared.components.AgEmptyState
+import com.ssh1001.app.shared.components.AgIcons
+import com.ssh1001.app.shared.components.AgTextField
+import com.ssh1001.app.shared.theme.AgAccent
+import com.ssh1001.app.shared.theme.AgBg
+import com.ssh1001.app.shared.theme.AgBorder
+import com.ssh1001.app.shared.theme.AgCyan
+import com.ssh1001.app.shared.theme.AgDanger
+import com.ssh1001.app.shared.theme.AgElevated
+import com.ssh1001.app.shared.theme.AgMuted
+import com.ssh1001.app.shared.theme.AgPanel
+import com.ssh1001.app.shared.theme.AgSuccess
+import com.ssh1001.app.shared.theme.AgText
+import com.ssh1001.app.shared.theme.AgWarning
+import com.ssh1001.app.shared.theme.MonoFontFamily
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OpsSheet(
+    ops: OpsStore,
+    sessionId: String,
+    serverId: String = "",
+    serverName: String,
+    onDismiss: () -> Unit
+) {
+    val state by ops.state.collectAsStateWithLifecycle()
+    val snap = state.snapshots[sessionId]
+    val loading = sessionId in state.loadingSessions
+    val setipLoading = sessionId in state.setipLoadingSessions
+    val proxyLoading = sessionId in state.proxyLoadingSessions
+    val proxyBusy = sessionId in state.proxyBusySessions
+    val proxyDownloadBusy = sessionId in state.proxyDownloadBusySessions
+    val proxyPullBusy = sessionId in state.proxyPullBusySessions
+    val proxyPullStatus = state.proxyPullStatusBySession[sessionId]
+    val clipboard = LocalClipboardManager.current
+    var tabIndex by remember(sessionId) { mutableIntStateOf(0) }
+    var searchQuery by remember(sessionId) { mutableStateOf("") }
+    var pullImageInput by remember(sessionId) { mutableStateOf("") }
+    var confirmKillProcess by remember(sessionId) { mutableStateOf<Pair<ProcessItem, Boolean>?>(null) }
+
+    LaunchedEffect(ops, sessionId) {
+        ops.inspect(sessionId)
+    }
+    LaunchedEffect(ops, sessionId, serverId, tabIndex) {
+        if (tabIndex == 3 && sessionId !in state.setipInspectBySession && !setipLoading) {
+            ops.loadSetipState(sessionId, serverId)
+        } else if (tabIndex == 4 && !proxyLoading) {
+            ops.loadSessionProxyStatus(sessionId)
+        }
+    }
+
+    val q = remember(searchQuery) { searchQuery.trim().lowercase() }
+    val filteredSnap = remember(snap, q) {
+        val base = snap ?: OpsSnapshot()
+        if (q.isEmpty()) base
+        else base.copy(
+            ports = base.ports.filter {
+                it.port.toString().contains(q) ||
+                    it.localAddr.lowercase().contains(q) ||
+                    it.process.lowercase().contains(q) ||
+                    it.proto.lowercase().contains(q) ||
+                    it.pid.toString().contains(q)
+            },
+            processes = base.processes.filter {
+                it.command.lowercase().contains(q) ||
+                    it.user.lowercase().contains(q) ||
+                    it.pid.toString().contains(q)
+            },
+            containers = base.containers.filter {
+                it.name.lowercase().contains(q) ||
+                    it.image.lowercase().contains(q) ||
+                    it.id.lowercase().contains(q) ||
+                    it.ports.lowercase().contains(q)
+            }
+        )
+    }
+
+    val tabTitles = listOf(
+        if (snap != null) "端口(${filteredSnap.ports.size})" else "端口",
+        if (snap != null) "进程(${filteredSnap.processes.size})" else "进程",
+        if (snap != null) "容器(${filteredSnap.containers.size})" else "容器",
+        "区域限制",
+        "代理加速"
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = AgPanel
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.82f)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (serverName.isNotBlank()) "运维 · $serverName" else "运维",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = AgText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = {
+                        when (tabIndex) {
+                            3 -> ops.loadSetipState(sessionId, serverId)
+                            4 -> ops.loadSessionProxyStatus(sessionId)
+                            else -> ops.inspect(sessionId)
+                        }
+                    },
+                    enabled = when (tabIndex) {
+                        3 -> !setipLoading && !state.setipBusy
+                        4 -> !proxyLoading && !proxyBusy
+                        else -> !loading
+                    }
+                ) {
+                    val refreshing = when (tabIndex) {
+                        3 -> setipLoading
+                        4 -> proxyLoading
+                        else -> loading
+                    }
+                    if (refreshing) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = AgAccent)
+                    } else {
+                        Icon(Icons.Rounded.Refresh, "刷新", tint = AgMuted)
+                    }
+                }
+            }
+
+            ScrollableTabRow(
+                selectedTabIndex = tabIndex,
+                containerColor = AgPanel,
+                contentColor = AgAccent,
+                edgePadding = 8.dp
+            ) {
+                tabTitles.forEachIndexed { idx, title ->
+                    Tab(
+                        selected = tabIndex == idx,
+                        onClick = { tabIndex = idx },
+                        text = {
+                            Text(
+                                text = title,
+                                color = if (tabIndex == idx) AgText else AgMuted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
+            }
+
+            if (tabIndex < 3) {
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    AgTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = "搜索"
+                    )
+                }
+            }
+
+            if (tabIndex == 3) {
+                OpsSetipTab(
+                    ops = ops,
+                    sessionId = sessionId,
+                    serverId = serverId,
+                    cacheStatus = state.setipCacheStatus,
+                    inspectResult = state.setipInspectBySession[sessionId],
+                    draft = state.setipDraftBySession[sessionId] ?: SetipServerConfig(serverId = serverId),
+                    loading = setipLoading,
+                    busy = state.setipBusy
+                )
+            } else if (tabIndex == 4) {
+                OpsProxyTab(
+                    ops = ops,
+                    sessionId = sessionId,
+                    proxyStatus = state.remoteProxyBySession[sessionId],
+                    loading = proxyLoading,
+                    proxyBusy = proxyBusy,
+                    downloadBusy = proxyDownloadBusy,
+                    downloadProgress = state.proxyDownloadProgressBySession[sessionId],
+                    onDismissSheet = onDismiss
+                )
+            } else if (loading && snap == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = AgAccent)
+                }
+            } else {
+                OpsTabBody(
+                    tabIndex = tabIndex,
+                    snapshot = filteredSnap,
+                    actionBusy = state.actionBusy,
+                    proxyPullBusy = proxyPullBusy,
+                    proxyPullStatus = proxyPullStatus,
+                    pullImageInput = pullImageInput,
+                    onPullImageInputChange = { pullImageInput = it },
+                    onProxyPullImage = { img ->
+                        ops.proxyPullImage(sessionId, img) { ok ->
+                            if (ok && img.trim() == pullImageInput.trim()) {
+                                pullImageInput = ""
+                            }
+                        }
+                    },
+                    onKillProcess = { proc, force -> confirmKillProcess = proc to force },
+                    onDockerAction = { id, act -> ops.dockerAction(sessionId, id, act) },
+                    onDockerLogs = { item ->
+                        ops.loadDockerLogs(sessionId, item.id, item.name.ifBlank { item.id })
+                    }
+                )
+            }
+        }
+    }
+
+    confirmKillProcess?.let { (proc, force) ->
+        AgConfirmDialog(
+            title = if (force) "强制结束" else "结束进程",
+            message = "PID ${proc.pid} (${proc.command.take(40)})",
+            confirmLabel = if (force) "强制结束" else "结束",
+            dangerous = true,
+            onConfirm = {
+                ops.killProcess(sessionId, proc.pid, force = force)
+                confirmKillProcess = null
+            },
+            onDismiss = { confirmKillProcess = null }
+        )
+    }
+
+    state.logsTitle?.let { title ->
+        AlertDialog(
+            onDismissRequest = { ops.dismissLogs() },
+            containerColor = AgPanel,
+            title = { Text("日志 · $title", color = AgText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                if (state.logsLoading) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = AgAccent)
+                    }
+                } else {
+                    val logs = state.logsContent.orEmpty().ifBlank { "暂无日志" }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .background(AgBg, RoundedCornerShape(8.dp))
+                            .padding(8.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            text = logs,
+                            fontFamily = MonoFontFamily,
+                            fontSize = 11.sp,
+                            color = AgText
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                val logs = state.logsContent.orEmpty()
+                if (!state.logsLoading && logs.isNotEmpty()) {
+                    Button(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(logs))
+                            ops.toast("已复制")
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AgAccent)
+                    ) {
+                        Text("复制", color = Color.White)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { ops.dismissLogs() }) {
+                    Text("关闭", color = AgMuted)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun OpsTabBody(
+    tabIndex: Int,
+    snapshot: OpsSnapshot,
+    actionBusy: Boolean,
+    proxyPullBusy: Boolean,
+    proxyPullStatus: String?,
+    pullImageInput: String,
+    onPullImageInputChange: (String) -> Unit,
+    onProxyPullImage: (String) -> Unit,
+    onKillProcess: (ProcessItem, Boolean) -> Unit,
+    onDockerAction: (containerId: String, action: String) -> Unit,
+    onDockerLogs: (DockerContainerItem) -> Unit
+) {
+    when (tabIndex) {
+        0 -> {
+            if (snapshot.ports.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    AgEmptyState(AgIcons.Dns, "暂无端口")
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(snapshot.ports, key = { "${it.proto}-${it.localAddr}-${it.port}-${it.pid}" }) { item ->
+                        PortRow(item)
+                    }
+                }
+            }
+        }
+        1 -> {
+            if (snapshot.processes.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    AgEmptyState(AgIcons.Tune, "暂无进程")
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(snapshot.processes, key = { it.pid }) { proc ->
+                        ProcessRow(
+                            item = proc,
+                            busy = actionBusy,
+                            onKill = { onKillProcess(proc, false) },
+                            onForceKill = { onKillProcess(proc, true) }
+                        )
+                    }
+                }
+            }
+        }
+        else -> {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AgTextField(
+                        value = pullImageInput,
+                        onValueChange = onPullImageInputChange,
+                        label = "镜像名称",
+                        placeholder = "nginx:alpine",
+                        mono = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = { onProxyPullImage(pullImageInput) },
+                        enabled = !proxyPullBusy && pullImageInput.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = AgAccent)
+                    ) {
+                        if (proxyPullBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text("代理拉取", color = Color.White, fontSize = 12.sp)
+                    }
+                }
+                if (!proxyPullStatus.isNullOrBlank()) {
+                    Text(
+                        text = proxyPullStatus,
+                        color = AgCyan,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
+                    )
+                }
+
+                if (snapshot.containers.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        AgEmptyState(
+                            icon = AgIcons.Dns,
+                            title = if (snapshot.dockerAvailable) "暂无容器" else "未检测到容器"
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(snapshot.containers, key = { it.id }) { item ->
+                            ContainerRow(
+                                item = item,
+                                busy = actionBusy || proxyPullBusy,
+                                onAction = { act -> onDockerAction(item.id, act) },
+                                onProxyUpdate = { onProxyPullImage(item.image) },
+                                onLogs = { onDockerLogs(item) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PortRow(item: ListeningPortItem) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = AgElevated,
+        border = BorderStroke(1.dp, AgBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                AgBadge(item.proto.uppercase(), AgCyan)
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${item.localAddr}:${item.port}",
+                        fontFamily = MonoFontFamily,
+                        fontSize = 12.sp,
+                        color = AgText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (item.process.isNotBlank() || item.pid > 0) {
+                        Text(
+                            text = listOfNotNull(
+                                item.process.takeIf { it.isNotBlank() },
+                                item.pid.takeIf { it > 0 }?.let { "PID $it" }
+                            ).joinToString(" · "),
+                            fontFamily = MonoFontFamily,
+                            fontSize = 11.sp,
+                            color = AgMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProcessRow(
+    item: ProcessItem,
+    busy: Boolean,
+    onKill: () -> Unit,
+    onForceKill: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = AgElevated,
+        border = BorderStroke(1.dp, AgBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.command.ifBlank { "PID ${item.pid}" },
+                    fontFamily = MonoFontFamily,
+                    fontSize = 12.sp,
+                    color = AgText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "PID %d · %s · CPU %.1f%% · MEM %.1f%%",
+                        item.pid,
+                        item.user.ifBlank { "-" },
+                        item.cpuPercent,
+                        item.memPercent
+                    ),
+                    fontFamily = MonoFontFamily,
+                    fontSize = 11.sp,
+                    color = AgMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (item.pid > 1) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onKill, enabled = !busy, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
+                        Text("结束", color = AgWarning, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = onForceKill, enabled = !busy, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
+                        Text("强制结束", color = AgDanger, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ContainerRow(
+    item: DockerContainerItem,
+    busy: Boolean,
+    onAction: (String) -> Unit,
+    onProxyUpdate: () -> Unit,
+    onLogs: () -> Unit
+) {
+    val running = item.state.equals("running", ignoreCase = true) ||
+        item.status.startsWith("Up", ignoreCase = true)
+    val stateColor = when {
+        running -> AgSuccess
+        item.state.equals("paused", ignoreCase = true) -> AgWarning
+        else -> AgMuted
+    }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = AgElevated,
+        border = BorderStroke(1.dp, AgBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = item.name.ifBlank { item.id },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = AgText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                AgBadge(if (running) "运行中" else (item.state.ifBlank { "已停止" }), stateColor)
+            }
+            Text(
+                text = listOf(item.image, item.status).filter { it.isNotBlank() }.joinToString(" · "),
+                fontFamily = MonoFontFamily,
+                fontSize = 11.sp,
+                color = AgMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (item.ports.isNotBlank()) {
+                Text(
+                    text = item.ports,
+                    fontFamily = MonoFontFamily,
+                    fontSize = 10.sp,
+                    color = AgCyan,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                TextButton(onClick = onLogs) { Text("日志", color = AgCyan, fontSize = 12.sp) }
+                if (item.image.isNotBlank()) {
+                    TextButton(onClick = onProxyUpdate, enabled = !busy) {
+                        Text("代理更新", color = AgCyan, fontSize = 12.sp)
+                    }
+                }
+                if (running) {
+                    TextButton(onClick = { onAction("restart") }, enabled = !busy) {
+                        Text("重启", color = AgAccent, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { onAction("stop") }, enabled = !busy) {
+                        Text("停止", color = AgDanger, fontSize = 12.sp)
+                    }
+                } else {
+                    TextButton(onClick = { onAction("start") }, enabled = !busy) {
+                        Text("启动", color = AgSuccess, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}

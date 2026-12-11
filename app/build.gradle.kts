@@ -25,16 +25,16 @@ val appVersionCode = appVersionName.substringBefore('+').substringBefore('-').sp
 }
 
 android {
-    namespace = "com.gravityssh.app"
+    namespace = "com.ssh1001.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.gravityssh.app"
+        applicationId = "com.ssh1001.app"
         minSdk = 29
         targetSdk = 35
-        // Synchronized with root VERSION = "2.7.0" -> versionCode = 20700, versionName = "2.7.0"
-        versionCode = 20700
-        versionName = "2.7.0"
+        // Synchronized with root VERSION = "2.7.1" -> versionCode = 20701, versionName = "2.7.1"
+        versionCode = 20701
+        versionName = "2.7.1"
         require(versionCode == appVersionCode && versionName == appVersionName) {
             "app/build.gradle.kts version ($versionName / $versionCode) must match VERSION ($appVersionName / $appVersionCode)"
         }
@@ -133,13 +133,13 @@ kotlin {
 }
 
 dependencies {
-    // Unified Go core: CI runs `gomobile bind` into app/libs/gravitycore.aar. Without the AAR (local/IDE/JVM tests)
+    // Unified Go core: CI runs `gomobile bind` into app/libs/ssh1001core.aar. Without the AAR (local/IDE/JVM tests)
     // the signature-identical stub keeps everything compiling; it is never packaged.
-    if (file("libs/gravitycore.aar").exists()) {
-        implementation(files("libs/gravitycore.aar"))
+    if (file("libs/ssh1001core.aar").exists()) {
+        implementation(files("libs/ssh1001core.aar"))
     } else {
-        compileOnly(project(":gravitycore-stub"))
-        testImplementation(project(":gravitycore-stub"))
+        compileOnly(project(":ssh1001core-stub"))
+        testImplementation(project(":ssh1001core-stub"))
     }
 
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")

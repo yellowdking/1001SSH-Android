@@ -108,12 +108,12 @@ jobs:
           gomobile bind -v \
             -target=android/arm64,android/amd64 \
             -androidapi 29 \
-            -javapkg=com.gravityssh.core \
+            -javapkg=com.ssh1001.core \
             -ldflags="-s -w" \
-            -o ../app/libs/gravitycore.aar \
-            ./gravitycore
+            -o ../app/libs/ssh1001core.aar \
+            ./ssh1001core
           popd >/dev/null
-          ls -lh app/libs/gravitycore.aar
+          ls -lh app/libs/ssh1001core.aar
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -369,8 +369,8 @@ jobs:
               if forbidden_bug in dex_blob:
                   sys.exit("::error::Found forbidden 16-bit requestCode Fragment bug string in release DEX")
 
-              if b"Lcom/gravityssh/core/gravitycore/Gravitycore;" not in dex_blob:
-                  sys.exit("::error::R8 stripped com.gravityssh.core.gravitycore.Gravitycore from release DEX")
+              if b"Lcom/ssh1001/core/ssh1001core/Ssh1001core;" not in dex_blob:
+                  sys.exit("::error::R8 stripped com.ssh1001.core.ssh1001core.Ssh1001core from release DEX")
 
               sig_schemes = find_apk_sig_schemes(apk_path)
               has_v1 = any(n.startswith("META-INF/") and n.endswith(".SF") for n in names)

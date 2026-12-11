@@ -69,7 +69,7 @@ def ensure_font() -> int:
             file=sys.stderr,
         )
 
-    with tempfile.TemporaryDirectory(prefix="gravityssh-fonts-") as tmp_dir_str:
+    with tempfile.TemporaryDirectory(prefix="1001ssh-fonts-") as tmp_dir_str:
         tmp_dir = Path(tmp_dir_str)
         tmp_zip = tmp_dir / "smiley-sans-v2.0.1.zip"
         tmp_ttf = tmp_dir / "smiley_sans.ttf"
@@ -107,7 +107,7 @@ def ensure_license() -> int:
     if LICENSE_DEST.exists() and sha256_file(LICENSE_DEST).lower() == EXPECTED_LICENSE_SHA256:
         print(f"[fetch_fonts] license already present: {LICENSE_DEST}")
         return 0
-    with tempfile.TemporaryDirectory(prefix="gravityssh-license-") as tmp_dir_str:
+    with tempfile.TemporaryDirectory(prefix="1001ssh-license-") as tmp_dir_str:
         tmp_lic = Path(tmp_dir_str) / "OFL-SmileySans.txt"
         download(LICENSE_URL, tmp_lic)
         lic_bytes = tmp_lic.read_bytes()

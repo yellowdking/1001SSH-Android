@@ -2,12 +2,12 @@
 
 # gomobile runtime (Seq/Universe/error proxies) and the unified Go core bindings (JNI looks these up by name)
 -keep class go.** { *; }
--keep class com.gravityssh.core.** { *; }
+-keep class com.ssh1001.core.** { *; }
 
 # App @Serializable wire models (core/CoreModels + per-slice state) and their generated serializers
--keep @kotlinx.serialization.Serializable class com.gravityssh.app.** { *; }
--keep,includedescriptorclasses class com.gravityssh.app.**$$serializer { *; }
--keepclassmembers class com.gravityssh.app.** {
+-keep @kotlinx.serialization.Serializable class com.ssh1001.app.** { *; }
+-keep,includedescriptorclasses class com.ssh1001.app.**$$serializer { *; }
+-keepclassmembers class com.ssh1001.app.** {
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }
