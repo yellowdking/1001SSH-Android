@@ -1,6 +1,5 @@
 package com.gravityssh.app.core
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
@@ -247,7 +246,7 @@ data class CompletionItem(
 
 @Serializable
 data class AppSettings(
-    val theme: String = "dark",
+    val theme: String = "jade_ice",
     val autocompleteEnabled: Boolean = true,
     val autocompleteFromHistory: Boolean = true,
     val autoOpenSftp: Boolean = true,

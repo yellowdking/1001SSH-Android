@@ -264,7 +264,7 @@ private fun PairedDeviceItemRow(
                         ) {
                             Text(
                                 "实时直传",
-                                color = if (AgThemeState.currentSkin.isLight) Color.White else AgBg,
+                                color = Color.White,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )

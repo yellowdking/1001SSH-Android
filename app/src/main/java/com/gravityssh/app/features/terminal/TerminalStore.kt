@@ -1072,7 +1072,7 @@ class TerminalStore(
         val ctrl = controllers[sessionId]
         val (rows, cols) = ctrl?.screenSize() ?: (24 to 80)
         updateSession(sessionId) { it.copy(info = it.info.copy(status = SessionStatus.CONNECTING, error = ""), metrics = null) }
-        ctrl?.resetForReconnect("\r\n\u001B[36m[GravitySSH] 正在重新连接...\u001B[0m\r\n")
+        ctrl?.resetForReconnect("\r\n\u001B[36m[1001SSH] 正在重新连接...\u001B[0m\r\n")
         resizeJobs.remove(sessionId)?.cancel()
         runCatchingNonCancel { core.callUnit("disconnectSession", rpc("sessionId" to sessionId)) }
         val result = runCatchingNonCancel {

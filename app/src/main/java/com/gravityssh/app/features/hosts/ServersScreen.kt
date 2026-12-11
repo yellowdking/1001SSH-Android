@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -49,19 +50,17 @@ import com.gravityssh.app.features.keys.KeysStore
 import com.gravityssh.app.features.tools.ToolsStore
 import com.gravityssh.app.features.tunnels.TunnelsSheet
 import com.gravityssh.app.features.tunnels.TunnelsStore
+import com.gravityssh.app.shared.components.AgBrandIcon
 import com.gravityssh.app.shared.components.AgConfirmDialog
 import com.gravityssh.app.shared.components.AgEmptyState
 import com.gravityssh.app.shared.components.AgIcons
 import com.gravityssh.app.shared.components.AgTextField
-import com.gravityssh.app.shared.components.agLiquidGelCapsule
-import com.gravityssh.app.shared.components.agLiquidGlassBar
 import com.gravityssh.app.shared.theme.AgAccent
 import com.gravityssh.app.shared.theme.AgBg
 import com.gravityssh.app.shared.theme.AgCyan
 import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgSurface
 import com.gravityssh.app.shared.theme.AgText
-import com.gravityssh.app.shared.theme.AgThemeState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,17 +148,20 @@ fun ServersScreen(
         return
     }
 
-    val isGlass = AgThemeState.currentSkin.isGlass
-
     Scaffold(
-        containerColor = if (isGlass) Color.Transparent else AgBg,
+        containerColor = AgBg,
         topBar = {
             TopAppBar(
-                modifier = if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = false, bottomEdgeHighlight = true) else Modifier,
                 title = {
-                    Column {
-                        Text("GravitySSH", style = MaterialTheme.typography.titleLarge, color = AgText)
-                        Text("${servers.size} 台主机", style = MaterialTheme.typography.labelSmall, color = AgMuted)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AgBrandIcon(size = 28.dp, showTile = true)
+                        Column {
+                            Text("1001SSH", style = MaterialTheme.typography.titleLarge, color = AgText)
+                            Text("${servers.size} 台主机", style = MaterialTheme.typography.labelSmall, color = AgMuted)
+                        }
                     }
                 },
                 actions = {
@@ -187,14 +189,13 @@ fun ServersScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (isGlass) Color.Transparent else AgSurface
+                    containerColor = AgSurface
                 )
             )
         },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { openEditor(null) },
-                modifier = if (isGlass) Modifier.agLiquidGelCapsule(cornerRadius = 16.dp, gelColor = AgAccent) else Modifier,
                 containerColor = AgAccent,
                 contentColor = Color.White,
                 shape = RoundedCornerShape(16.dp)

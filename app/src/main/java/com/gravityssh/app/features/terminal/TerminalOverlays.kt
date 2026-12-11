@@ -33,14 +33,13 @@ import com.gravityssh.app.shared.components.AgTextField
 import com.gravityssh.app.shared.theme.AgBg
 import com.gravityssh.app.shared.theme.AgBorder
 import com.gravityssh.app.shared.theme.AgPanel
-import com.gravityssh.app.shared.theme.AgThemeState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun EmptyTerminalPlaceholder(onJumpToServers: () -> Unit) {
     Box(
-        Modifier.fillMaxSize().background(if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg),
+        Modifier.fillMaxSize().background(AgBg),
         contentAlignment = Alignment.Center
     ) {
         AgEmptyState(AgIcons.Terminal, "暂无终端会话", "", "选择主机", onJumpToServers)

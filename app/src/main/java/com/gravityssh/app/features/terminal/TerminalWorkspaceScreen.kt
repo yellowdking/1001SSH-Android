@@ -150,7 +150,7 @@ fun TerminalWorkspaceScreen(
         SideEffect {
             onOverlayOpenChange(false)
         }
-        Column(Modifier.fillMaxSize().background(if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg)) {
+        Column(Modifier.fillMaxSize().background(AgBg)) {
             SessionTabsStripObserver(terminal, activeTab.sessionId, onSelectSession, onCloseSession)
         }
         return
@@ -307,7 +307,7 @@ fun TerminalWorkspaceScreen(
     val onCycleTouchSensitivity: () -> Unit = remember(settings) { { settings.cycleTouchCursorSensitivity() } }
     val onShowToast: (String) -> Unit = remember(terminal) { { msg -> terminal.toast(msg) } }
 
-    Column(Modifier.fillMaxSize().background(if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg).imePadding()) {
+    Column(Modifier.fillMaxSize().background(AgBg).imePadding()) {
         SessionTabsStripObserver(terminal, activeSid, onSelectSession, onCloseSession)
         TerminalToolbarRow(
             viaSummary = activeTab.viaSummary,

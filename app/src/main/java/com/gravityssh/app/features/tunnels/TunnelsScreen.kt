@@ -32,13 +32,11 @@ import com.gravityssh.app.core.TunnelRule
 import com.gravityssh.app.core.TunnelView
 import com.gravityssh.app.features.hosts.HostsStore
 import com.gravityssh.app.shared.components.AgConfirmDialog
-import com.gravityssh.app.shared.components.agLiquidGlassBar
 import com.gravityssh.app.shared.theme.AgAccent
 import com.gravityssh.app.shared.theme.AgBg
 import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgSurface
 import com.gravityssh.app.shared.theme.AgText
-import com.gravityssh.app.shared.theme.AgThemeState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,13 +53,10 @@ fun TunnelsScreen(
 
     LaunchedEffect(tunnels) { tunnels.refresh() }
 
-    val isGlass = AgThemeState.currentSkin.isGlass
-
     Scaffold(
-        containerColor = if (isGlass) Color.Transparent else AgBg,
+        containerColor = AgBg,
         topBar = {
             TopAppBar(
-                modifier = if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = false, bottomEdgeHighlight = true) else Modifier,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = AgText)
@@ -77,7 +72,7 @@ fun TunnelsScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (isGlass) Color.Transparent else AgSurface
+                    containerColor = AgSurface
                 )
             )
         }

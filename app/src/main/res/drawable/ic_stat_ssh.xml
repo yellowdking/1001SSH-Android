@@ -4,23 +4,24 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Monochrome white terminal frame for Android status bar -->
+    <!-- Monochrome white wavy rounded quadrilateral for Android status bar -->
     <path
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M4,4 L20,4 A2,2 0 0,1 22,6 L22,18 A2,2 0 0,1 20,20 L4,20 A2,2 0 0,1 2,18 L2,6 A2,2 0 0,1 4,4 Z" />
+        android:pathData="M6.48,3.60 C10.08,2.64 13.92,4.56 17.76,3.60 C20.16,3.12 21.36,4.80 20.88,7.44 C20.16,11.04 21.60,14.16 20.64,17.52 C20.16,19.92 18.48,21.12 15.84,20.64 C12.48,19.92 9.36,21.36 6.00,20.40 C3.60,19.92 2.64,18.24 3.12,15.60 C3.84,12.24 2.40,9.12 3.36,6.24 C3.84,4.32 4.80,3.84 6.48,3.60 Z" />
     <!-- Prompt chevron > -->
     <path
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2.0"
+        android:strokeWidth="2.1"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M6.5,8.5 L10.5,12 L6.5,15.5" />
+        android:pathData="M7.44,9.36 Q9.84,10.80 11.52,12.24 Q9.60,13.68 7.44,15.36" />
     <!-- Cursor underscore _ -->
     <path
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2.0"
+        android:strokeWidth="2.1"
         android:strokeLineCap="round"
-        android:pathData="M12.5,15.5 L17.5,15.5" />
+        android:pathData="M12.96,15.36 Q14.88,15.00 16.80,15.48" />
 </vector>

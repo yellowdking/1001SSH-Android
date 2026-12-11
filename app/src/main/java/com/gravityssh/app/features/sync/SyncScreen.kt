@@ -24,7 +24,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gravityssh.app.shared.components.AgBadge
 import com.gravityssh.app.shared.components.AgStatusBanner
-import com.gravityssh.app.shared.components.agLiquidGlassBar
 import com.gravityssh.app.shared.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,13 +68,10 @@ fun SyncScreen(sync: SyncStore, onBack: () -> Unit) {
         }
     }
 
-    val isGlass = AgThemeState.currentSkin.isGlass
-
     Scaffold(
-        containerColor = if (isGlass) Color.Transparent else AgBg,
+        containerColor = AgBg,
         topBar = {
             TopAppBar(
-                modifier = if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = false, bottomEdgeHighlight = false) else Modifier,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = AgText)
@@ -83,7 +79,7 @@ fun SyncScreen(sync: SyncStore, onBack: () -> Unit) {
                 },
                 title = { Text("多端同步", style = MaterialTheme.typography.titleLarge, color = AgText) },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (isGlass) Color.Transparent else AgSurface
+                    containerColor = AgSurface
                 )
             )
         }
@@ -97,8 +93,7 @@ fun SyncScreen(sync: SyncStore, onBack: () -> Unit) {
         ) {
             TabRow(
                 selectedTabIndex = selectedTab,
-                modifier = if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = false, bottomEdgeHighlight = true) else Modifier,
-                containerColor = if (isGlass) Color.Transparent else AgSurface,
+                containerColor = AgSurface,
                 contentColor = AgAccent
             ) {
                 Tab(

@@ -20,7 +20,6 @@ import com.gravityssh.app.core.RemoteFileContent
 import com.gravityssh.app.core.SFTPFileEntry
 import com.gravityssh.app.core.ServerView
 import com.gravityssh.app.shared.theme.AgBg
-import com.gravityssh.app.shared.theme.AgThemeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -173,7 +172,7 @@ fun SftpSheet(
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = if (AgThemeState.currentSkin.isGlass) AgBg.copy(alpha = 0.86f) else AgBg
+            color = AgBg
         ) {
             SftpBrowserContent(
                 serverName = serverName,

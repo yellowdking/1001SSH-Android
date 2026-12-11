@@ -74,7 +74,6 @@ import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgPanel
 import com.gravityssh.app.shared.theme.AgSuccess
 import com.gravityssh.app.shared.theme.AgText
-import com.gravityssh.app.shared.theme.AgThemeState
 import com.gravityssh.app.shared.theme.AgWarning
 import com.gravityssh.app.shared.theme.MonoFontFamily
 import java.util.Locale
@@ -148,12 +147,9 @@ fun OpsSheet(
         "代理加速"
     )
 
-    val isGlass = AgThemeState.currentSkin.isGlass
-    val sheetBg = if (isGlass) AgElevated.copy(alpha = 0.90f) else AgPanel
-
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = sheetBg
+        containerColor = AgPanel
     ) {
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.82f)) {
             Row(

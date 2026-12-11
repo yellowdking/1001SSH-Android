@@ -37,7 +37,7 @@ fun SyncReceiveCard(
         state.flowStage == SyncFlowStage.AWAITING_SAS_CONFIRM ||
         state.flowStage == SyncFlowStage.TRANSFERRING
 
-    val onCyan = if (AgThemeState.currentSkin.isLight) Color.White else AgBg
+    val onCyan = Color.White
     AgCard {
         if (!isReceiveFlowActive) {
             Text("接收配置", style = MaterialTheme.typography.titleMedium, color = AgText)

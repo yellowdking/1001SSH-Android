@@ -261,7 +261,7 @@ class SshKeepAliveService : Service() {
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_ssh)
-                .setContentTitle("GravitySSH")
+                .setContentTitle("1001SSH")
                 .setContentText(contentText)
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)

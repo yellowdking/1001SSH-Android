@@ -1,6 +1,6 @@
-# GravitySSH Android
+# 1001SSH Android
 
-Android companion client for **GravitySSH** (`v2.5.4`, `minSdk 29`), featuring 4 built-in skins (`深空暗夜`, `白灰极简`, `液态玻璃`, `青花翠绿`), SSH/SFTP management, port-forwarding tunnels, Jump Host & SOCKS5/HTTP proxy tunneling, session reverse proxy & system update/script pull acceleration, VPS quick ops, batch execution & terminal broadcast, host monitoring, local vault encryption & snapshots, and multi-device sync with GravitySSH (Windows / macOS / iOS).
+Android companion client for **1001SSH** (`v2.7.0`, `minSdk 29`), featuring the unified `如玉似冰` glare-free light theme, SSH/SFTP management, port-forwarding tunnels, Jump Host & SOCKS5/HTTP proxy tunneling, session reverse proxy & system update/script pull acceleration, VPS quick ops, batch execution & terminal broadcast, host monitoring, local vault encryption & snapshots, and multi-device sync with 1001SSH (Windows / macOS / iOS).
 
 ## Key Features
 - **Local Vault & Snapshots**: Android Keystore encryption + optional Master Password & Biometric lock, with local encrypted vault snapshots and one-tap restore.
@@ -15,9 +15,9 @@ docker run --rm -v synctool_data:/data bbplin/synctool:latest init --public-host
 docker run -d --name synctool-relay --restart unless-stopped -p 54843:54843 -e SYNCTOOL_SPOOL_EPHEMERAL_WRAP=true -v synctool_data:/data bbplin/synctool:latest
 ```
 
-## Build & Release (`v2.5.4`)
+## Build & Release (`v2.7.0`)
 ```bash
 (cd go-bridge && gomobile bind -target=android/arm64,android/amd64 -androidapi 29 -javapkg=com.gravityssh.core -ldflags="-s -w" -o ../app/libs/gravitycore.aar ./gravitycore)
 gradle testDebugUnitTest lintDebug assembleDebug assembleRelease
-# Release artifact: GravitySSH-Android-v2.5.4-release.apk
+# Release artifact: 1001SSH-Android-v2.7.0-release.apk
 ```

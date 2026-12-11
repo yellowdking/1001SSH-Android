@@ -27,7 +27,6 @@ import com.gravityssh.app.shared.components.AgConfirmDialog
 import com.gravityssh.app.shared.components.AgEmptyState
 import com.gravityssh.app.shared.components.AgIcons
 import com.gravityssh.app.shared.components.AgTextField
-import com.gravityssh.app.shared.components.agLiquidGlassBar
 import com.gravityssh.app.shared.theme.*
 import kotlinx.coroutines.flow.StateFlow
 
@@ -176,13 +175,10 @@ fun ToolsScreen(
         pendingCommand = pending
     }
 
-    val isGlass = AgThemeState.currentSkin.isGlass
-
     Scaffold(
-        containerColor = if (isGlass) Color.Transparent else AgBg,
+        containerColor = AgBg,
         topBar = {
             TopAppBar(
-                modifier = if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = false, bottomEdgeHighlight = false) else Modifier,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = AgText)
@@ -208,7 +204,7 @@ fun ToolsScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (isGlass) Color.Transparent else AgSurface
+                    containerColor = AgSurface
                 )
             )
         }
@@ -216,8 +212,7 @@ fun ToolsScreen(
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             TabRow(
                 selectedTabIndex = tabIndex,
-                modifier = if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = false, bottomEdgeHighlight = true) else Modifier,
-                containerColor = if (isGlass) Color.Transparent else AgSurface,
+                containerColor = AgSurface,
                 contentColor = AgAccent
             ) {
                 listOf("快捷命令(${shortcuts.size})", "运维模板(${templates.size})", "历史($historyCount)").forEachIndexed { idx, t ->

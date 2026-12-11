@@ -97,139 +97,53 @@ class TerminalSkinPalette(
 }
 
 object TerminalColors {
-    const val DEFAULT_FG: Int = 0xFFE6EAF5.toInt()
-    const val DEFAULT_BG: Int = 0xFF0B0D12.toInt()
+    const val DEFAULT_FG: Int = 0xFF132024.toInt()
+    const val DEFAULT_BG: Int = 0xFFCCD5D7.toInt()
     const val ANSI_PALETTE_TAG: Int = 0x01000000
 
-    private val DARK_PALETTE = TerminalSkinPalette(
-        defaultBg = 0xFF0B0D12.toInt(),
-        defaultFg = 0xFFE6EAF5.toInt(),
-        cursorArgb = 0xD9818CF8.toInt(),
-        selectionFillArgb = 0x4D38BDF8,
-        selectionHandleArgb = 0xFF38BDF8.toInt(),
-        canvasBackground = Color(0xFF0B0D12),
+    private val JADE_ICE_PALETTE = TerminalSkinPalette(
+        defaultBg = 0xFFCCD5D7.toInt(),
+        defaultFg = 0xFF132024.toInt(),
+        cursorArgb = 0xE61A6E72.toInt(),
+        selectionFillArgb = 0x381A6E72,
+        selectionHandleArgb = 0xFF1A6E72.toInt(),
+        canvasBackground = Color(0xFFCCD5D7),
         ansi16 = intArrayOf(
-            0xFF1A202E.toInt(), // 0 black
-            0xFFF87171.toInt(), // 1 red
-            0xFF4ADE80.toInt(), // 2 green
-            0xFFFBBF24.toInt(), // 3 yellow
-            0xFF60A5FA.toInt(), // 4 blue
-            0xFFC084FC.toInt(), // 5 magenta
-            0xFF38BDF8.toInt(), // 6 cyan
-            0xFFE6EAF5.toInt(), // 7 white
-            0xFF64748B.toInt(), // 8 bright black
-            0xFFFCA5A5.toInt(), // 9 bright red
-            0xFF86EFAC.toInt(), // 10 bright green
-            0xFFFDE047.toInt(), // 11 bright yellow
-            0xFF93C5FD.toInt(), // 12 bright blue
-            0xFFD8B4FE.toInt(), // 13 bright magenta
-            0xFF7DD3FC.toInt(), // 14 bright cyan
-            0xFFFFFFFF.toInt()  // 15 bright white
+            0xFF132024.toInt(), // 0 black (obsidian-jade ink)
+            0xFFA61B29.toInt(), // 1 red
+            0xFF0F6349.toInt(), // 2 green
+            0xFF7E4A08.toInt(), // 3 yellow
+            0xFF1B4E8A.toInt(), // 4 blue
+            0xFF66298A.toInt(), // 5 magenta
+            0xFF115B69.toInt(), // 6 cyan
+            0xFF3B4F55.toInt(), // 7 white
+            0xFF4A6066.toInt(), // 8 bright black
+            0xFF8E1522.toInt(), // 9 bright red
+            0xFF0B513B.toInt(), // 10 bright green
+            0xFF6B3D06.toInt(), // 11 bright yellow
+            0xFF153E70.toInt(), // 12 bright blue
+            0xFF521E70.toInt(), // 13 bright magenta
+            0xFF0C4954.toInt(), // 14 bright cyan
+            0xFF0B1518.toInt()  // 15 bright white
         )
     )
 
-    private val MINIMAL_LIGHT_PALETTE = TerminalSkinPalette(
-        defaultBg = 0xFFD4D9E1.toInt(),
-        defaultFg = 0xFF151D28.toInt(),
-        cursorArgb = 0xE6334155.toInt(),
-        selectionFillArgb = 0x330284C7,
-        selectionHandleArgb = 0xFF0284C7.toInt(),
-        canvasBackground = Color(0xFFD4D9E1),
-        ansi16 = intArrayOf(
-            0xFF151D28.toInt(), // 0 black (slate ink)
-            0xFFB91C1C.toInt(), // 1 red (deep crimson)
-            0xFF166534.toInt(), // 2 green (deep forest green)
-            0xFF92400E.toInt(), // 3 yellow (deep amber)
-            0xFF1D4ED8.toInt(), // 4 blue (cobalt)
-            0xFF6B21A8.toInt(), // 5 magenta (plum)
-            0xFF155E75.toInt(), // 6 cyan (deep teal)
-            0xFF434E5E.toInt(), // 7 white (muted slate)
-            0xFF5A6577.toInt(), // 8 bright black
-            0xFF991B1B.toInt(), // 9 bright red
-            0xFF14532D.toInt(), // 10 bright green
-            0xFF78350F.toInt(), // 11 bright yellow
-            0xFF1E40AF.toInt(), // 12 bright blue
-            0xFF581C87.toInt(), // 13 bright magenta
-            0xFF164E63.toInt(), // 14 bright cyan
-            0xFF0F172A.toInt()  // 15 bright white (deepest ink on dove-gray paper)
-        )
-    )
+    fun paletteFor(@Suppress("UNUSED_PARAMETER") skin: AgSkin = AgThemeState.currentSkin): TerminalSkinPalette =
+        JADE_ICE_PALETTE
 
-    private val APPLE_GLASS_PALETTE = TerminalSkinPalette(
-        defaultBg = 0xFFC2CBD7.toInt(),
-        defaultFg = 0xFF101A29.toInt(),
-        cursorArgb = 0xE60B63CE.toInt(),
-        selectionFillArgb = 0x380B63CE,
-        selectionHandleArgb = 0xFF0B63CE.toInt(),
-        canvasBackground = Color(0x88C4CEDB),
-        ansi16 = intArrayOf(
-            0xFF101A29.toInt(), // 0 black (deep slate-charcoal ink)
-            0xFFA61020.toInt(), // 1 smoked Apple HIG Red
-            0xFF066330.toInt(), // 2 smoked Apple HIG Green
-            0xFF7A4100.toInt(), // 3 smoked Apple HIG Amber
-            0xFF084CA6.toInt(), // 4 smoked Apple HIG Cobalt Blue
-            0xFF6E1E8C.toInt(), // 5 smoked Apple HIG Purple
-            0xFF0A567A.toInt(), // 6 smoked Apple HIG Sapphire Cyan
-            0xFF37465C.toInt(), // 7 smoked muted slate
-            0xFF4F6078.toInt(), // 8 bright black
-            0xFF8C0D1B.toInt(), // 9 bright Apple Red
-            0xFF055227.toInt(), // 10 bright Apple Green
-            0xFF663600.toInt(), // 11 bright Apple Amber
-            0xFF0952B0.toInt(), // 12 bright Apple Blue
-            0xFF5C1778.toInt(), // 13 bright Apple Purple
-            0xFF084968.toInt(), // 14 bright Apple Cyan
-            0xFF08101C.toInt()  // 15 bright white (deepest ink on smoked glass)
-        )
-    )
+    val defaultFg: Int get() = JADE_ICE_PALETTE.defaultFg
+    val defaultBg: Int get() = JADE_ICE_PALETTE.defaultBg
+    val cursorColor: Color get() = Color(JADE_ICE_PALETTE.cursorArgb)
+    val selectionFillColor: Color get() = Color(JADE_ICE_PALETTE.selectionFillArgb)
+    val selectionHandleColor: Color get() = Color(JADE_ICE_PALETTE.selectionHandleArgb)
+    val canvasBgColor: Color get() = JADE_ICE_PALETTE.canvasBackground
 
-    private val CELADON_JADE_PALETTE = TerminalSkinPalette(
-        defaultBg = 0xFFCAD7D1.toInt(),
-        defaultFg = 0xFF10241E.toInt(),
-        cursorArgb = 0xE60F766E.toInt(),
-        selectionFillArgb = 0x330F766E,
-        selectionHandleArgb = 0xFF0F766E.toInt(),
-        canvasBackground = Color(0xFFCAD7D1),
-        ansi16 = intArrayOf(
-            0xFF10241E.toInt(), // 0 black (pine ink)
-            0xFFAD1818.toInt(), // 1 red (deep vermilion)
-            0xFF065F46.toInt(), // 2 green (deep emerald)
-            0xFF854008.toInt(), // 3 yellow (deep amber)
-            0xFF1E3A8A.toInt(), // 4 blue (porcelain cobalt)
-            0xFF5B21B6.toInt(), // 5 magenta
-            0xFF115E59.toInt(), // 6 cyan (deep celadon teal)
-            0xFF355249.toInt(), // 7 white (jade muted)
-            0xFF4B6B60.toInt(), // 8 bright black
-            0xFF991B1B.toInt(), // 9 bright red
-            0xFF064E3B.toInt(), // 10 bright green
-            0xFF78350F.toInt(), // 11 bright yellow
-            0xFF1E40AF.toInt(), // 12 bright blue
-            0xFF4C1D95.toInt(), // 13 bright magenta
-            0xFF134E4A.toInt(), // 14 bright cyan
-            0xFF081713.toInt()  // 15 bright white (deepest ink on celadon paper)
-        )
-    )
-
-    fun paletteFor(skin: AgSkin = AgThemeState.currentSkin): TerminalSkinPalette = when (skin) {
-        AgSkin.DARK -> DARK_PALETTE
-        AgSkin.MINIMAL_LIGHT -> MINIMAL_LIGHT_PALETTE
-        AgSkin.APPLE_GLASS -> APPLE_GLASS_PALETTE
-        AgSkin.CELADON_JADE -> CELADON_JADE_PALETTE
-    }
-
-    val defaultFg: Int get() = paletteFor().defaultFg
-    val defaultBg: Int get() = paletteFor().defaultBg
-    val cursorColor: Color get() = Color(paletteFor().cursorArgb)
-    val selectionFillColor: Color get() = Color(paletteFor().selectionFillArgb)
-    val selectionHandleColor: Color get() = Color(paletteFor().selectionHandleArgb)
-    val canvasBgColor: Color get() = paletteFor().canvasBackground
-
-    /** Encodes an ANSI 0..255 palette slot into a cell style token for live skin switching. */
+    /** Encodes an ANSI 0..255 palette slot into a cell style token. */
     fun encodeAnsiToken(index: Int): Int = ANSI_PALETTE_TAG or (index.coerceIn(0, 255) and 0xFF)
 
-    fun ansi256(index: Int, skin: AgSkin = AgThemeState.currentSkin): Int {
+    fun ansi256(index: Int, @Suppress("UNUSED_PARAMETER") skin: AgSkin = AgThemeState.currentSkin): Int {
         val idx = index.coerceIn(0, 255)
-        val palette = paletteFor(skin)
-        if (idx < 16) return palette.ansi16[idx]
+        if (idx < 16) return JADE_ICE_PALETTE.ansi16[idx]
         val rawArgb = if (idx < 232) {
             val c = idx - 16
             val r = cubeValue(c / 36)
@@ -240,40 +154,30 @@ object TerminalColors {
             val gray = 8 + (idx - 232) * 10
             rgb(gray, gray, gray)
         }
-        return if (skin.isLight) adapt256ForLightBg(idx, rawArgb, palette) else rawArgb
+        return adapt256ForLightBg(idx, rawArgb, JADE_ICE_PALETTE)
     }
 
-    fun resolveCellFg(cellFg: Int, skin: AgSkin = AgThemeState.currentSkin): Int {
-        val palette = paletteFor(skin)
-        if (cellFg == DEFAULT_FG) return palette.defaultFg
-        if (cellFg == DEFAULT_BG) return palette.defaultBg
+    fun resolveCellFg(cellFg: Int, @Suppress("UNUSED_PARAMETER") skin: AgSkin = AgThemeState.currentSkin): Int {
+        if (cellFg == DEFAULT_FG) return JADE_ICE_PALETTE.defaultFg
+        if (cellFg == DEFAULT_BG) return JADE_ICE_PALETTE.defaultBg
         if ((cellFg ushr 24) == 0x01) {
-            return ansi256(cellFg and 0xFF, skin)
-        }
-        if (skin != AgSkin.DARK) {
-            val darkAnsiIdx = DARK_PALETTE.ansi16.indexOf(cellFg)
-            if (darkAnsiIdx >= 0) return palette.ansi16[darkAnsiIdx]
+            return ansi256(cellFg and 0xFF, AgSkin.JADE_ICE)
         }
         return cellFg
     }
 
-    fun resolveCellBg(cellBg: Int, skin: AgSkin = AgThemeState.currentSkin): Int {
-        val palette = paletteFor(skin)
-        if (cellBg == DEFAULT_BG) return palette.defaultBg
-        if (cellBg == DEFAULT_FG) return palette.defaultFg
+    fun resolveCellBg(cellBg: Int, @Suppress("UNUSED_PARAMETER") skin: AgSkin = AgThemeState.currentSkin): Int {
+        if (cellBg == DEFAULT_BG) return JADE_ICE_PALETTE.defaultBg
+        if (cellBg == DEFAULT_FG) return JADE_ICE_PALETTE.defaultFg
         if ((cellBg ushr 24) == 0x01) {
             val idx = cellBg and 0xFF
-            return if (idx < 16) palette.ansi16[idx] else rawAnsi256(idx)
-        }
-        if (skin != AgSkin.DARK) {
-            val darkAnsiIdx = DARK_PALETTE.ansi16.indexOf(cellBg)
-            if (darkAnsiIdx >= 0) return palette.ansi16[darkAnsiIdx]
+            return if (idx < 16) JADE_ICE_PALETTE.ansi16[idx] else rawAnsi256(idx)
         }
         return cellBg
     }
 
     private fun rawAnsi256(idx: Int): Int {
-        if (idx < 16) return DARK_PALETTE.ansi16[idx]
+        if (idx < 16) return JADE_ICE_PALETTE.ansi16[idx]
         if (idx < 232) {
             val c = idx - 16
             return rgb(cubeValue(c / 36), cubeValue((c / 6) % 6), cubeValue(c % 6))

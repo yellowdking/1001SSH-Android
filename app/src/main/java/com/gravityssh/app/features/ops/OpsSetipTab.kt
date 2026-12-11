@@ -63,7 +63,6 @@ import com.gravityssh.app.shared.theme.AgInputBg
 import com.gravityssh.app.shared.theme.AgMuted
 import com.gravityssh.app.shared.theme.AgSuccess
 import com.gravityssh.app.shared.theme.AgText
-import com.gravityssh.app.shared.theme.AgThemeState
 import com.gravityssh.app.shared.theme.AgWarning
 import com.gravityssh.app.shared.theme.MonoFontFamily
 
@@ -470,11 +469,10 @@ private fun RegionSmallChip(
     selectedColor: Color,
     onClick: () -> Unit
 ) {
-    val isLight = AgThemeState.currentSkin.isLight
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(7.dp),
-        color = if (selected) selectedColor.copy(alpha = if (isLight) 0.14f else 0.22f) else Color.Transparent,
+        color = if (selected) selectedColor.copy(alpha = 0.14f) else Color.Transparent,
         border = BorderStroke(1.dp, if (selected) selectedColor else AgBorder)
     ) {
         Text(
@@ -495,12 +493,11 @@ private fun SavedComboChip(
     onSelect: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val isLight = AgThemeState.currentSkin.isLight
     Surface(
         onClick = onSelect,
         enabled = enabled,
         shape = RoundedCornerShape(7.dp),
-        color = if (selected) AgCyan.copy(alpha = if (isLight) 0.14f else 0.22f) else Color.Transparent,
+        color = if (selected) AgCyan.copy(alpha = 0.14f) else Color.Transparent,
         border = BorderStroke(1.dp, if (selected) AgCyan else AgBorder)
     ) {
         Row(

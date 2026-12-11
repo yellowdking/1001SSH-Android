@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,13 +18,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gravityssh.app.core.security.MasterKeyProvider
+import com.gravityssh.app.shared.components.AgBrandIcon
 import com.gravityssh.app.shared.components.AgCard
 import com.gravityssh.app.shared.components.AgConfirmDialog
 import com.gravityssh.app.shared.components.AgIcons
 import com.gravityssh.app.shared.components.AgPasswordField
 import com.gravityssh.app.shared.components.AgStatusBanner
-import com.gravityssh.app.shared.components.agLiquidGelCapsule
-import com.gravityssh.app.shared.components.agLiquidGlassLens
 import com.gravityssh.app.shared.theme.*
 
 @Composable
@@ -103,7 +100,7 @@ fun VaultLockScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (AgThemeState.currentSkin.isGlass) Color.Transparent else AgBg)
+            .background(AgBg)
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
@@ -120,24 +117,8 @@ fun VaultLockScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                val isGlass = AgThemeState.currentSkin.isGlass
-                val iconShape = RoundedCornerShape(16.dp)
-                Surface(
-                    shape = iconShape,
-                    color = if (isGlass) Color(0x78FFFFFF) else AgElevated,
-                    border = if (isGlass) null else BorderStroke(1.dp, AgBorder),
-                    modifier = Modifier
-                        .size(56.dp)
-                        .then(
-                            if (isGlass) Modifier.agLiquidGlassLens(cornerRadius = 16.dp, shape = iconShape, elevatedShadow = false)
-                            else Modifier
-                        )
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Lock, null, tint = AgAccent, modifier = Modifier.size(28.dp))
-                    }
-                }
-                Text("已锁定", style = MaterialTheme.typography.titleLarge, color = AgText)
+                AgBrandIcon(size = 56.dp, showTile = true)
+                Text("1001SSH 已锁定", style = MaterialTheme.typography.titleLarge, color = AgText)
 
                 if (needsPassword) {
                     AgPasswordField(
@@ -153,8 +134,7 @@ fun VaultLockScreen(
                         enabled = !busy,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(46.dp)
-                            .then(if (isGlass && !busy) Modifier.agLiquidGelCapsule(cornerRadius = 10.dp, gelColor = AgAccent) else Modifier),
+                            .height(46.dp),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AgAccent)
                     ) {

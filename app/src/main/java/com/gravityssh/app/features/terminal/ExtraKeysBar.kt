@@ -14,9 +14,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.gravityssh.app.features.terminal.CursorDir
-import com.gravityssh.app.shared.components.agLiquidGelCapsule
-import com.gravityssh.app.shared.components.agLiquidGlassBar
-import com.gravityssh.app.shared.components.agLiquidGlassLens
 import com.gravityssh.app.shared.theme.*
 
 private data class CompactKey(val label: String, val seq: String = "", val arrow: CursorDir? = null)
@@ -48,13 +45,11 @@ fun ExtraKeysBar(
   modifier: Modifier = Modifier
 ) {
   val haptic = LocalHapticFeedback.current
-  val isGlass = AgThemeState.currentSkin.isGlass
-  val keyRadius = if (isGlass) 9.dp else 7.dp
-  val keyShape = RoundedCornerShape(keyRadius)
+  val keyShape = RoundedCornerShape(7.dp)
   Row(
     modifier
       .fillMaxWidth()
-      .then(if (isGlass) Modifier.agLiquidGlassBar(topEdgeHighlight = true, bottomEdgeHighlight = false) else Modifier.background(AgSurface))
+      .background(AgSurface)
       .padding(horizontal = 6.dp, vertical = 4.dp),
     Arrangement.spacedBy(5.dp),
     Alignment.CenterVertically
@@ -66,15 +61,11 @@ fun ExtraKeysBar(
           if (k.arrow != null) onSendArrow(k.arrow) else onSendSequence(k.seq)
         },
         shape = keyShape,
-        color = if (isGlass) Color(0x80FFFFFF) else AgElevated,
-        border = if (isGlass) null else BorderStroke(1.dp, AgBorder),
+        color = AgElevated,
+        border = BorderStroke(1.dp, AgBorder),
         modifier = Modifier
           .weight(1f)
           .height(34.dp)
-          .then(
-            if (isGlass) Modifier.agLiquidGlassLens(cornerRadius = keyRadius, shape = keyShape, elevatedShadow = false)
-            else Modifier
-          )
       ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           Text(
@@ -115,16 +106,13 @@ private fun FnKeysRow(
   onToggleCtrl: () -> Unit, onToggleAlt: () -> Unit, onSendSequence: (String) -> Unit
 ) {
   val haptic = LocalHapticFeedback.current
-  val isGlass = AgThemeState.currentSkin.isGlass
-  val keyRadius = if (isGlass) 8.dp else 6.dp
-  val keyShape = RoundedCornerShape(keyRadius)
+  val keyShape = RoundedCornerShape(6.dp)
   Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
     keys.forEach { k ->
       val active = (k.ctrl && ctrlActive) || (k.alt && altActive)
       val bg = when {
         active -> AgAccent
         k.red -> AgDanger.copy(alpha = 0.14f)
-        isGlass -> Color(0x78FFFFFF)
         else -> AgElevated
       }
       val border = if (active) AgCyan else if (k.red) AgDanger.copy(alpha = 0.55f) else AgBorder
@@ -136,17 +124,10 @@ private fun FnKeysRow(
         },
         shape = keyShape,
         color = bg,
-        border = if (isGlass && !k.red) null else BorderStroke(1.dp, border),
+        border = BorderStroke(1.dp, border),
         modifier = Modifier
           .weight(1f)
           .height(31.dp)
-          .then(
-            when {
-              !isGlass || k.red -> Modifier
-              active -> Modifier.agLiquidGelCapsule(cornerRadius = keyRadius, gelColor = AgAccent)
-              else -> Modifier.agLiquidGlassLens(cornerRadius = keyRadius, shape = keyShape, elevatedShadow = false)
-            }
-          )
       ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           Text(

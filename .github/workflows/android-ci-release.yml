@@ -209,10 +209,10 @@ jobs:
           mkdir -p dist
           if [ "$SIGNED" = "true" ]; then
             SRC_APK="app/build/outputs/apk/release/app-release.apk"
-            OUT_NAME="GravitySSH-Android-v${VER}-release.apk"
+            OUT_NAME="1001SSH-Android-v${VER}-release.apk"
           elif [ "$EVENT_NAME" = "pull_request" ]; then
             SRC_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
-            OUT_NAME="GravitySSH-Android-v${VER}-unsigned.apk"
+            OUT_NAME="1001SSH-Android-v${VER}-unsigned.apk"
             echo "::notice::Packaging unsigned PR build (${OUT_NAME}); release signature verification is skipped on unsigned pull_request."
           else
             echo "::error::Refusing to package unsigned APK on event '${EVENT_NAME}'."
@@ -390,7 +390,7 @@ jobs:
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: gravityssh-android-v${{ steps.pkg.outputs.version }}
+          name: 1001ssh-android-v${{ steps.pkg.outputs.version }}
           path: dist/*
 
   release:
@@ -431,7 +431,7 @@ jobs:
         if: steps.check.outputs.publish == 'true'
         uses: actions/download-artifact@v4
         with:
-          name: gravityssh-android-v${{ needs.build.outputs.version }}
+          name: 1001ssh-android-v${{ needs.build.outputs.version }}
           path: dist
 
       - name: Publish GitHub Release
@@ -440,9 +440,9 @@ jobs:
         with:
           tag_name: ${{ needs.build.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: GravitySSH Android ${{ needs.build.outputs.tag }}
+          name: 1001SSH Android ${{ needs.build.outputs.tag }}
           generate_release_notes: true
           make_latest: true
           files: |
-            dist/GravitySSH-Android-v${{ needs.build.outputs.version }}-release.apk
+            dist/1001SSH-Android-v${{ needs.build.outputs.version }}-release.apk
             dist/SHA256SUMS.txt
