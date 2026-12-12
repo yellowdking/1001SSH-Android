@@ -32,9 +32,9 @@ android {
         applicationId = "com.ssh1001.app"
         minSdk = 29
         targetSdk = 35
-        // Synchronized with root VERSION = "2.7.3" -> versionCode = 20703, versionName = "2.7.3"
-        versionCode = 20703
-        versionName = "2.7.3"
+        // Synchronized with root VERSION = "2.7.4" -> versionCode = 20704, versionName = "2.7.4"
+        versionCode = 20704
+        versionName = "2.7.4"
         require(versionCode == appVersionCode && versionName == appVersionName) {
             "app/build.gradle.kts version ($versionName / $versionCode) must match VERSION ($appVersionName / $appVersionCode)"
         }

@@ -13,16 +13,16 @@ class VersionConsistencyTest {
         val root = sequenceOf(File(".."), File(".")).firstOrNull { File(it, "VERSION").isFile }
             ?: error("Could not locate repository root containing VERSION")
         val versionName = File(root, "VERSION").readText().trim()
-        assertEquals("2.7.3", versionName)
+        assertEquals("2.7.4", versionName)
 
         val parts = versionName.substringBefore('+').substringBefore('-').split('.').map { it.toInt() }
         assertEquals(3, parts.size)
         val versionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
-        assertEquals(20703, versionCode)
+        assertEquals(20704, versionCode)
 
         val gradleText = File(root, "app/build.gradle.kts").readText()
-        assertTrue(gradleText.contains("versionCode = 20703"))
-        assertTrue(gradleText.contains("versionName = \"2.7.3\""))
+        assertTrue(gradleText.contains("versionCode = 20704"))
+        assertTrue(gradleText.contains("versionName = \"2.7.4\""))
 
         val ciText = File(root, ".github/workflows/android-ci-release.yml").readText()
         assertFalse(ciText.contains("Purge Legacy"))
