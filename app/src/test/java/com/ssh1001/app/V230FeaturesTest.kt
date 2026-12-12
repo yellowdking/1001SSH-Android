@@ -7,6 +7,8 @@ import com.ssh1001.app.core.ComposeUpdateProgressEvent
 import com.ssh1001.app.core.ComposeUpdatePrompt
 import com.ssh1001.app.core.CoreEvent
 import com.ssh1001.app.core.CoreJson
+import com.ssh1001.app.core.DockerContainerUpdateStatus
+import com.ssh1001.app.core.DockerUpdateSummary
 import com.ssh1001.app.core.InMemoryKeyValueStore
 import com.ssh1001.app.core.LocalPrefs
 import com.ssh1001.app.core.LocalSettings
@@ -35,6 +37,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -387,6 +390,7 @@ class V230FeaturesTest {
         core.respond("setipTogglePause", "true")
         core.respond("dockerProxyPullImage", "true")
         core.respond("opsInspect", """{"ports":[],"processes":[],"containers":[],"dockerAvailable":true}""")
+        core.respond("checkDockerUpdates", """{"sessionId":"sess-1","serverId":"srv-1","dockerAvailable":true,"totalChecked":1,"updatableCount":0,"items":[]}""")
 
         val store = OpsStore(
             core = core,
@@ -446,5 +450,127 @@ class V230FeaturesTest {
         val pullPayload = core.callsOf("dockerProxyPullImage").single().payload
         assertEquals("sess-1", pullPayload["sessionId"]?.jsonPrimitive?.content)
         assertEquals("redis:7-alpine", pullPayload["image"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun dockerUpdateEventsPopupAutoDismissAndBatchOpsSync() = runTest(UnconfinedTestDispatcher()) {
+        val summaryRaw = """
+            [
+              {
+                "type": "docker:update-summary",
+                "sessionId": "sess-dk",
+                "dockerUpdate": {
+                  "sessionId": "sess-dk",
+                  "serverId": "srv-dk",
+                  "dockerAvailable": true,
+                  "totalChecked": 2,
+                  "updatableCount": 1,
+                  "checkedAt": "2026-12-12T04:00:00Z",
+                  "items": [
+                    {
+                      "containerId": "c1",
+                      "containerName": "npm",
+                      "image": "jc21/nginx-proxy-manager:latest",
+                      "localCreated": "2026-10-15T10:00:00Z",
+                      "remoteCreated": "2026-12-10T10:00:00Z",
+                      "hasUpdate": true
+                    },
+                    {
+                      "containerId": "c2",
+                      "containerName": "npm-replica",
+                      "image": "jc21/nginx-proxy-manager:latest",
+                      "localCreated": "2026-10-15T10:00:00Z",
+                      "remoteCreated": "2026-12-10T10:00:00Z",
+                      "hasUpdate": true
+                    }
+                  ]
+                }
+              }
+            ]
+        """.trimIndent()
+        val parsed = parseEventBatch(summaryRaw)
+        assertEquals(1, parsed.size)
+        val ev = parsed.single() as CoreEvent.DockerUpdateAvailable
+        assertEquals("sess-dk", ev.summary.sessionId)
+        assertEquals(1, ev.summary.updatableCount)
+        assertEquals("npm", ev.summary.items.first().containerName)
+
+        val core = FakeCoreBridgeClient()
+        core.respond("dockerProxyPullImage", "true")
+        core.respond("opsInspect", """{"ports":[],"processes":[],"containers":[],"dockerAvailable":true}""")
+        core.respond(
+            "checkDockerUpdates",
+            CoreJson.json.encodeToString(
+                DockerUpdateSummary(
+                    sessionId = "sess-dk",
+                    serverId = "srv-dk",
+                    dockerAvailable = true,
+                    totalChecked = 2,
+                    updatableCount = 0,
+                    items = listOf(
+                        DockerContainerUpdateStatus(
+                            containerId = "c1",
+                            containerName = "npm",
+                            image = "jc21/nginx-proxy-manager:latest",
+                            hasUpdate = false
+                        )
+                    )
+                )
+            )
+        )
+
+        val toaster = Toaster()
+        val appSettings = MutableStateFlow(AppSettings())
+        val localSettings = MutableStateFlow(LocalSettings())
+        val terminal = TerminalStore(
+            core = core,
+            scope = backgroundScope + UnconfinedTestDispatcher(testScheduler),
+            toaster = toaster,
+            appSettings = appSettings,
+            localSettings = localSettings,
+            writeExecutor = directExecutor
+        )
+        val ops = OpsStore(
+            core = core,
+            scope = backgroundScope + UnconfinedTestDispatcher(testScheduler),
+            toaster = toaster
+        )
+
+        // Updatable summary stays visible until dismissed or updated
+        core.emit(ev)
+        runCurrent()
+        assertNotNull(terminal.state.value.activeDockerUpdate("sess-dk"))
+        assertNotNull(ops.state.value.dockerUpdatesBySession["sess-dk"])
+
+        // OpsStore.updateAllDockerImages deduplicates shared image across c1 & c2 -> single pull RPC
+        ops.updateAllDockerImages("sess-dk")
+        advanceUntilIdle()
+        assertEquals(1, core.callsOf("dockerProxyPullImage").size)
+
+        // All-up-to-date summary stays visible briefly then auto-dismisses after 6s
+        core.emit(
+            CoreEvent.DockerUpdateAvailable(
+                DockerUpdateSummary(
+                    sessionId = "sess-dk",
+                    serverId = "srv-dk",
+                    dockerAvailable = true,
+                    totalChecked = 2,
+                    updatableCount = 0,
+                    items = listOf(
+                        DockerContainerUpdateStatus(
+                            containerId = "c1",
+                            containerName = "npm",
+                            image = "jc21/nginx-proxy-manager:latest",
+                            hasUpdate = false
+                        )
+                    )
+                )
+            )
+        )
+        runCurrent()
+        assertNotNull(terminal.state.value.activeDockerUpdate("sess-dk"))
+        advanceTimeBy(6100L)
+        runCurrent()
+        assertNull(terminal.state.value.activeDockerUpdate("sess-dk"))
     }
 }

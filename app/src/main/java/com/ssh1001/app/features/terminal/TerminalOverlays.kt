@@ -107,6 +107,7 @@ internal fun TerminalOverlays(
     showSftp: Boolean,
     showTunnels: Boolean,
     showOps: Boolean,
+    opsInitialTab: Int = 0,
     quickDrawerTab: Int?,
     pendingPaste: Pair<String, PasteInspection>?,
     onDismissSftp: () -> Unit,
@@ -172,6 +173,7 @@ internal fun TerminalOverlays(
             sessionId = activeSessionId,
             serverId = activeTab?.serverId.orEmpty(),
             serverName = activeTab?.serverName.orEmpty(),
+            initialTabIndex = opsInitialTab,
             onDismiss = onDismissOps
         )
     }

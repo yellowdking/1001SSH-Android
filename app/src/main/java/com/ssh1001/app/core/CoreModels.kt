@@ -634,7 +634,40 @@ data class DockerContainerItem(
     val image: String = "",
     val state: String = "",
     val status: String = "",
-    val ports: String = ""
+    val ports: String = "",
+    val imageId: String = "",
+    val imageCreated: String = "",
+    val repoDigests: List<String> = emptyList(),
+    val composeDir: String = "",
+    val composeService: String = "",
+    val imageStale: Boolean = false
+)
+
+@Serializable
+data class DockerContainerUpdateStatus(
+    val containerId: String = "",
+    val containerName: String = "",
+    val image: String = "",
+    val composeDir: String = "",
+    val composeService: String = "",
+    val localImageId: String = "",
+    val localCreated: String = "",
+    val remoteDigest: String = "",
+    val remoteCreated: String = "",
+    val hasUpdate: Boolean = false,
+    val localTagNewer: Boolean = false,
+    val checkError: String = ""
+)
+
+@Serializable
+data class DockerUpdateSummary(
+    val sessionId: String = "",
+    val serverId: String = "",
+    val dockerAvailable: Boolean = false,
+    val totalChecked: Int = 0,
+    val updatableCount: Int = 0,
+    val checkedAt: String = "",
+    val items: List<DockerContainerUpdateStatus> = emptyList()
 )
 
 @Serializable
@@ -868,6 +901,8 @@ data class ComposeImageUpdateItem(
     val image: String = "",
     val localDigest: String = "",
     val remoteDigest: String = "",
+    val localCreated: String = "",
+    val remoteCreated: String = "",
     val hasUpdate: Boolean = false
 )
 
@@ -913,6 +948,7 @@ data class CoreEventEnvelope(
     val setipPrompt: SetipSyncPromptEvent? = null,
     val composePrompt: ComposeUpdatePrompt? = null,
     val composeProgress: ComposeUpdateProgressEvent? = null,
+    val dockerUpdate: DockerUpdateSummary? = null,
     val remoteProxy: RemoteProxyStatus? = null,
     val proxyDownload: ProxyDownloadProgressEvent? = null
 )

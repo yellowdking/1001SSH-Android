@@ -65,6 +65,10 @@ internal fun CoreEventEnvelope.toCoreEvent(): CoreEvent = when (type) {
         if (sessionId.isEmpty()) CoreEvent.Unknown(type) else CoreEvent.ComposeUpdateCleared(sessionId, cleanDir)
     }
     "compose:update-progress" -> composeProgress?.let { CoreEvent.ComposeUpdateProgress(it) } ?: CoreEvent.Unknown(type)
+    "docker:update-summary" -> dockerUpdate?.let { summary ->
+        val normalized = if (summary.sessionId.isBlank() && sessionId.isNotBlank()) summary.copy(sessionId = sessionId) else summary
+        CoreEvent.DockerUpdateAvailable(normalized)
+    } ?: CoreEvent.Unknown(type)
     "proxy:session-status" -> remoteProxy?.let { st ->
         val normalized = if (st.sessionId.isBlank() && sessionId.isNotBlank()) st.copy(sessionId = sessionId) else st
         CoreEvent.ProxySessionStatus(normalized)

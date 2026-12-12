@@ -372,13 +372,25 @@ fun AutocompleteBar(
             }
 
             showComposePrompt -> {
-                val firstImage = composePrompt?.images?.firstOrNull()?.image.orEmpty()
+                val firstItem = composePrompt?.images?.firstOrNull()
+                val firstImage = com.ssh1001.app.features.ops.formatDockerImageName(firstItem?.image)
+                val localDate = com.ssh1001.app.features.ops.formatDockerDate(firstItem?.localCreated)
+                val remoteDate = com.ssh1001.app.features.ops.formatDockerDate(firstItem?.remoteCreated)
+                val dateDiff = when {
+                    localDate.isNotEmpty() && remoteDate.isNotEmpty() -> "$localDate → $remoteDate"
+                    remoteDate.isNotEmpty() -> "最新 $remoteDate"
+                    else -> ""
+                }
                 val extraCount = ((composePrompt?.images?.size ?: 1) - 1).coerceAtLeast(0)
                 val titleText = buildString {
                     append("检测到新版本")
                     if (firstImage.isNotBlank()) {
                         append(" · ")
                         append(firstImage)
+                    }
+                    if (dateDiff.isNotEmpty()) {
+                        append(" · ")
+                        append(dateDiff)
                     }
                     if (extraCount > 0) {
                         append(" +$extraCount")

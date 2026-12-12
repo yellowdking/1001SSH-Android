@@ -3,6 +3,7 @@ package com.ssh1001.app.features.ops
 import com.ssh1001.app.core.ComposeUpdateProgressEvent
 import com.ssh1001.app.core.CoreBridgeClient
 import com.ssh1001.app.core.CoreEvent
+import com.ssh1001.app.core.DockerUpdateSummary
 import com.ssh1001.app.core.OpsSnapshot
 import com.ssh1001.app.core.ProxyDownloadProgressEvent
 import com.ssh1001.app.core.ProxyDownloadRequest
@@ -18,6 +19,7 @@ import com.ssh1001.app.core.SetipServerConfig
 import com.ssh1001.app.core.VaultAware
 import com.ssh1001.app.core.call
 import com.ssh1001.app.core.callUnit
+import com.ssh1001.app.core.checkDockerUpdates
 import com.ssh1001.app.core.payloadOf
 import com.ssh1001.app.core.rpc
 import com.ssh1001.app.core.sessionProxyDownload
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 val DEFAULT_SETIP_PROVINCES: List<SetipProvinceInfo> = listOf(
@@ -91,6 +94,8 @@ data class OpsUiState(
     val logsLoading: Boolean = false,
     val proxyPullBusySessions: Set<String> = emptySet(),
     val proxyPullStatusBySession: Map<String, String> = emptyMap(),
+    val dockerUpdatesBySession: Map<String, DockerUpdateSummary> = emptyMap(),
+    val checkingDockerUpdatesSessions: Set<String> = emptySet(),
     val setipCacheStatus: SetipListCacheStatus = SetipListCacheStatus(provinces = DEFAULT_SETIP_PROVINCES),
     val setipInspectBySession: Map<String, SetipInspectResult> = emptyMap(),
     val setipDraftBySession: Map<String, SetipServerConfig> = emptyMap(),
@@ -112,6 +117,7 @@ class OpsStore(
     val state: StateFlow<OpsUiState> = _state.asStateFlow()
 
     private val epoch = AtomicInteger(0)
+    private val lastPullDoneMessageBySession = ConcurrentHashMap<String, String>()
 
     init {
         scope.launch {
@@ -120,6 +126,12 @@ class OpsStore(
                     is CoreEvent.ComposeUpdateProgress -> {
                         if (ev.progress.dir.isBlank() && ev.progress.sessionId.isNotBlank()) {
                             onDockerProxyPullProgress(ev.progress)
+                        }
+                    }
+                    is CoreEvent.DockerUpdateAvailable -> {
+                        val sid = ev.summary.sessionId
+                        if (sid.isNotBlank()) {
+                            _state.update { it.copy(dockerUpdatesBySession = it.dockerUpdatesBySession + (sid to ev.summary)) }
                         }
                     }
                     is CoreEvent.ProxySessionStatus -> {
@@ -150,6 +162,9 @@ class OpsStore(
     private fun onDockerProxyPullProgress(progress: ComposeUpdateProgressEvent) {
         val sid = progress.sessionId
         if (progress.done) {
+            if (progress.error.isBlank() && progress.message.isNotBlank()) {
+                lastPullDoneMessageBySession[sid] = progress.message
+            }
             _state.update { it.copy(proxyPullStatusBySession = it.proxyPullStatusBySession - sid) }
         } else {
             val label = progress.message.ifBlank {
@@ -163,6 +178,7 @@ class OpsStore(
 
     override fun onVaultLocked() {
         epoch.incrementAndGet()
+        lastPullDoneMessageBySession.clear()
         _state.value = OpsUiState()
     }
 
@@ -274,10 +290,30 @@ class OpsStore(
 
     // ---- v2.3.0: Docker Proxy Pull & Native setip ----
 
+    fun checkDockerUpdates(sessionId: String, force: Boolean = false) {
+        if (sessionId.isBlank()) return
+        if (!force && sessionId in _state.value.checkingDockerUpdatesSessions) return
+        val ticket = epoch.get()
+        _state.update { it.copy(checkingDockerUpdatesSessions = it.checkingDockerUpdatesSessions + sessionId) }
+        scope.launch {
+            val res = core.checkDockerUpdates(sessionId)
+            if (ticket != epoch.get()) return@launch
+            _state.update { it.copy(checkingDockerUpdatesSessions = it.checkingDockerUpdatesSessions - sessionId) }
+            res.onSuccess { summary ->
+                _state.update { it.copy(dockerUpdatesBySession = it.dockerUpdatesBySession + (sessionId to summary)) }
+            }.onFailure { err ->
+                if (force) {
+                    toaster.show("检查镜像更新失败: ${err.message}")
+                }
+            }
+        }
+    }
+
     fun proxyPullImage(sessionId: String, image: String, onDone: (Boolean) -> Unit = {}) {
         val cleanImg = image.trim()
         if (sessionId.isBlank() || cleanImg.isEmpty()) return
         val ticket = epoch.get()
+        lastPullDoneMessageBySession.remove(sessionId)
         _state.update {
             it.copy(
                 proxyPullBusySessions = it.proxyPullBusySessions + sessionId,
@@ -297,12 +333,65 @@ class OpsStore(
                 )
             }
             res.onSuccess {
-                toaster.show("镜像已导入")
+                val msg = lastPullDoneMessageBySession.remove(sessionId).orEmpty().ifBlank { "镜像已更新" }
+                toaster.show(msg)
                 inspect(sessionId, "docker")
+                checkDockerUpdates(sessionId, force = false)
             }.onFailure { err ->
+                lastPullDoneMessageBySession.remove(sessionId)
                 toaster.show("拉取失败: ${err.message}")
             }
             onDone(res.isSuccess)
+        }
+    }
+
+    fun updateAllDockerImages(sessionId: String) {
+        if (sessionId.isBlank()) return
+        if (sessionId in _state.value.proxyPullBusySessions) return
+        val summary = _state.value.dockerUpdatesBySession[sessionId] ?: return
+        val uniqueImages = summary.items
+            .filter { it.hasUpdate || it.localTagNewer }
+            .map { it.image.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (uniqueImages.isEmpty()) return
+
+        val ticket = epoch.get()
+        lastPullDoneMessageBySession.remove(sessionId)
+        _state.update {
+            it.copy(
+                proxyPullBusySessions = it.proxyPullBusySessions + sessionId,
+                proxyPullStatusBySession = it.proxyPullStatusBySession + (sessionId to "批量更新中...")
+            )
+        }
+        scope.launch {
+            var failedErr: Throwable? = null
+            for (img in uniqueImages) {
+                if (ticket != epoch.get()) return@launch
+                val res = core.callUnit(
+                    "dockerProxyPullImage",
+                    rpc("sessionId" to sessionId, "image" to img)
+                )
+                if (res.isFailure) {
+                    failedErr = res.exceptionOrNull()
+                    break
+                }
+            }
+            if (ticket != epoch.get()) return@launch
+            lastPullDoneMessageBySession.remove(sessionId)
+            _state.update {
+                it.copy(
+                    proxyPullBusySessions = it.proxyPullBusySessions - sessionId,
+                    proxyPullStatusBySession = it.proxyPullStatusBySession - sessionId
+                )
+            }
+            if (failedErr != null) {
+                toaster.show("更新失败: ${failedErr.message}")
+            } else {
+                toaster.show("已更新 ${uniqueImages.size} 个镜像")
+            }
+            inspect(sessionId, "docker")
+            checkDockerUpdates(sessionId, force = false)
         }
     }
 

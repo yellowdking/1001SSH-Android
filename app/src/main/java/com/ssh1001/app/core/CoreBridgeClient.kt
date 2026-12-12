@@ -36,6 +36,7 @@ sealed interface CoreEvent {
     data class ComposeUpdateAvailable(val prompt: ComposeUpdatePrompt) : CoreEvent
     data class ComposeUpdateCleared(val sessionId: String, val dir: String) : CoreEvent
     data class ComposeUpdateProgress(val progress: ComposeUpdateProgressEvent) : CoreEvent
+    data class DockerUpdateAvailable(val summary: DockerUpdateSummary) : CoreEvent
     data class ProxySessionStatus(val status: RemoteProxyStatus) : CoreEvent
     data class ProxyDownloadProgress(val progress: ProxyDownloadProgressEvent) : CoreEvent
     data object VaultLocked : CoreEvent
@@ -135,3 +136,8 @@ suspend fun CoreBridgeClient.sessionProxyDownload(
     req: ProxyDownloadRequest
 ): Result<ProxyDownloadResult> =
     call("sessionProxyDownload", payloadOf(req))
+
+suspend fun CoreBridgeClient.checkDockerUpdates(
+    sessionId: String
+): Result<DockerUpdateSummary> =
+    call("checkDockerUpdates", rpc("sessionId" to sessionId))

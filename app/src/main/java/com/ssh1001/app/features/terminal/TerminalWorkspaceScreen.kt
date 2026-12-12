@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
@@ -12,6 +13,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle as collectState
@@ -99,6 +101,12 @@ fun TerminalWorkspaceScreen(
     val proxyToggling by remember(terminal, tab?.sessionId) {
         terminal.state.map { tab?.sessionId != null && tab?.sessionId in it.proxyTogglingSessions }.distinctUntilChanged()
     }.collectState(initialValue = tab?.sessionId != null && tab?.sessionId in terminal.state.value.proxyTogglingSessions)
+    val dockerUpdate by remember(terminal, tab?.sessionId) {
+        terminal.state.map { it.activeDockerUpdate(tab?.sessionId) }.distinctUntilChanged()
+    }.collectState(initialValue = terminal.state.value.activeDockerUpdate(tab?.sessionId))
+    val dockerUpdatingImage by remember(terminal, tab?.sessionId) {
+        terminal.state.map { tab?.sessionId?.let { sid -> it.dockerUpdatingImageBySession[sid] }.orEmpty() }.distinctUntilChanged()
+    }.collectState(initialValue = tab?.sessionId?.let { terminal.state.value.dockerUpdatingImageBySession[it] }.orEmpty())
     val runningTunnelCount by tunnels.runningCount.collectState()
 
     val clip = LocalClipboardManager.current
@@ -120,6 +128,7 @@ fun TerminalWorkspaceScreen(
     var sf by remember(sid) { mutableStateOf(false) }
     var tn by remember(sid) { mutableStateOf(false) }
     var op by remember(sid) { mutableStateOf(false) }
+    var opTab by remember(sid) { mutableIntStateOf(0) }
     var dt by remember(sid) { mutableStateOf<Int?>(null) }
     var ps by remember(sid) { mutableStateOf<Pair<String, PasteInspection>?>(null) }
     var sel by remember(sid) { mutableStateOf<TextSelection?>(null) }
@@ -334,6 +343,7 @@ fun TerminalWorkspaceScreen(
                     terminal.toast("会话尚未连接")
                 } else {
                     keyboard?.hide()
+                    opTab = 0
                     op = true
                 }
             },
@@ -364,6 +374,7 @@ fun TerminalWorkspaceScreen(
             onClick = {
                 if (connected) {
                     keyboard?.hide()
+                    opTab = 0
                     op = true
                 }
             }
@@ -375,39 +386,57 @@ fun TerminalWorkspaceScreen(
             )
         }
         HorizontalDivider(color = AgBorder)
-        TerminalCanvas(
-            controller = ctrl,
-            touchMode = tm,
-            touchSensitivity = ts,
-            touchFlingEnabled = local.touchCursorFling,
-            fontSizeSp = fSp,
-            searchQuery = sq,
-            scrollOffset = off,
-            autocomplete = ac,
-            selection = sel,
-            onScrollOffsetChange = { off = it },
-            onFontSizeChange = { fSp = it },
-            onFontSizeCommit = { sz ->
-                if (sz != cfg.terminalFontSize) settings.updateAppSettings { it.copy(terminalFontSize = sz) }
-            },
-            onResize = { c, r -> terminal.resizeSession(activeSid, c, r) },
-            onImeInput = sendWithModifiers,
-            onImePaste = { pasted ->
-                requestClipboardPaste(pasted, cfg.pasteGuardEnabled, bk, onShowToast, deliverPaste) { r, i ->
-                    ps = r to i
-                }
-            },
-            isConnected = connected,
-            onHardwareArrow = sendArrowWithModifiers,
-            onComposingPreviewChanged = { composingAscii = it },
-            imeResetNonce = imeResetNonce,
-            autoSwitchEnglishIme = cfg.autoSwitchEnglishIme,
-            onInterceptTab = tryAcceptFirstCompletionOnTab,
-            imeFocusRequester = imeFocusRequester,
-            onSelectionChange = { sel = it },
-            onCopySelection = { t -> if (t.isNotEmpty()) { clip.setText(AnnotatedString(t)); terminal.toast("已复制") } else terminal.toast("选中内容为空") },
-            modifier = Modifier.weight(1f)
-        )
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            TerminalCanvas(
+                controller = ctrl,
+                touchMode = tm,
+                touchSensitivity = ts,
+                touchFlingEnabled = local.touchCursorFling,
+                fontSizeSp = fSp,
+                searchQuery = sq,
+                scrollOffset = off,
+                autocomplete = ac,
+                selection = sel,
+                onScrollOffsetChange = { off = it },
+                onFontSizeChange = { fSp = it },
+                onFontSizeCommit = { sz ->
+                    if (sz != cfg.terminalFontSize) settings.updateAppSettings { it.copy(terminalFontSize = sz) }
+                },
+                onResize = { c, r -> terminal.resizeSession(activeSid, c, r) },
+                onImeInput = sendWithModifiers,
+                onImePaste = { pasted ->
+                    requestClipboardPaste(pasted, cfg.pasteGuardEnabled, bk, onShowToast, deliverPaste) { r, i ->
+                        ps = r to i
+                    }
+                },
+                isConnected = connected,
+                onHardwareArrow = sendArrowWithModifiers,
+                onComposingPreviewChanged = { composingAscii = it },
+                imeResetNonce = imeResetNonce,
+                autoSwitchEnglishIme = cfg.autoSwitchEnglishIme,
+                onInterceptTab = tryAcceptFirstCompletionOnTab,
+                imeFocusRequester = imeFocusRequester,
+                onSelectionChange = { sel = it },
+                onCopySelection = { t -> if (t.isNotEmpty()) { clip.setText(AnnotatedString(t)); terminal.toast("已复制") } else terminal.toast("选中内容为空") },
+                modifier = Modifier.fillMaxSize()
+            )
+            if (!tuiSuppressed && !secretPrompt) {
+                DockerUpdateFloatingPopup(
+                    summary = dockerUpdate,
+                    updatingImage = dockerUpdatingImage,
+                    onUpdateImage = { img -> terminal.updateDockerImage(activeSid, img) },
+                    onOpenContainers = {
+                        keyboard?.hide()
+                        opTab = 2
+                        op = true
+                    },
+                    onDismiss = { terminal.dismissDockerUpdate(activeSid) },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 10.dp)
+                )
+            }
+        }
         TerminalBottomAccessory(
             isAltScreen = alt,
             isNano = nn,
@@ -440,6 +469,7 @@ fun TerminalWorkspaceScreen(
         showSftp = sf,
         showTunnels = tn,
         showOps = op,
+        opsInitialTab = opTab,
         quickDrawerTab = dt,
         pendingPaste = ps,
         onDismissSftp = {

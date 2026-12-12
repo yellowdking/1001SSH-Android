@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ssh1001.app.core.DockerContainerItem
+import com.ssh1001.app.core.DockerContainerUpdateStatus
+import com.ssh1001.app.core.DockerUpdateSummary
 import com.ssh1001.app.core.ListeningPortItem
 import com.ssh1001.app.core.OpsSnapshot
 import com.ssh1001.app.core.ProcessItem
@@ -85,6 +87,7 @@ fun OpsSheet(
     sessionId: String,
     serverId: String = "",
     serverName: String,
+    initialTabIndex: Int = 0,
     onDismiss: () -> Unit
 ) {
     val state by ops.state.collectAsStateWithLifecycle()
@@ -96,8 +99,10 @@ fun OpsSheet(
     val proxyDownloadBusy = sessionId in state.proxyDownloadBusySessions
     val proxyPullBusy = sessionId in state.proxyPullBusySessions
     val proxyPullStatus = state.proxyPullStatusBySession[sessionId]
+    val dockerUpdates = state.dockerUpdatesBySession[sessionId]
+    val dockerChecking = sessionId in state.checkingDockerUpdatesSessions
     val clipboard = LocalClipboardManager.current
-    var tabIndex by remember(sessionId) { mutableIntStateOf(0) }
+    var tabIndex by remember(sessionId, initialTabIndex) { mutableIntStateOf(initialTabIndex) }
     var searchQuery by remember(sessionId) { mutableStateOf("") }
     var pullImageInput by remember(sessionId) { mutableStateOf("") }
     var confirmKillProcess by remember(sessionId) { mutableStateOf<Pair<ProcessItem, Boolean>?>(null) }
@@ -105,11 +110,17 @@ fun OpsSheet(
     LaunchedEffect(ops, sessionId) {
         ops.inspect(sessionId)
     }
-    LaunchedEffect(ops, sessionId, serverId, tabIndex) {
-        if (tabIndex == 3 && sessionId !in state.setipInspectBySession && !setipLoading) {
-            ops.loadSetipState(sessionId, serverId)
-        } else if (tabIndex == 4 && !proxyLoading) {
-            ops.loadSessionProxyStatus(sessionId)
+    LaunchedEffect(ops, sessionId, serverId, tabIndex, snap?.dockerAvailable) {
+        when (tabIndex) {
+            2 -> if (snap?.dockerAvailable == true && sessionId !in state.dockerUpdatesBySession && !dockerChecking) {
+                ops.checkDockerUpdates(sessionId)
+            }
+            3 -> if (sessionId !in state.setipInspectBySession && !setipLoading) {
+                ops.loadSetipState(sessionId, serverId)
+            }
+            4 -> if (!proxyLoading) {
+                ops.loadSessionProxyStatus(sessionId)
+            }
         }
     }
 
@@ -170,6 +181,10 @@ fun OpsSheet(
                 IconButton(
                     onClick = {
                         when (tabIndex) {
+                            2 -> {
+                                ops.inspect(sessionId, "docker")
+                                ops.checkDockerUpdates(sessionId, force = true)
+                            }
                             3 -> ops.loadSetipState(sessionId, serverId)
                             4 -> ops.loadSessionProxyStatus(sessionId)
                             else -> ops.inspect(sessionId)
@@ -260,6 +275,8 @@ fun OpsSheet(
                     actionBusy = state.actionBusy,
                     proxyPullBusy = proxyPullBusy,
                     proxyPullStatus = proxyPullStatus,
+                    dockerUpdates = dockerUpdates,
+                    dockerChecking = dockerChecking,
                     pullImageInput = pullImageInput,
                     onPullImageInputChange = { pullImageInput = it },
                     onProxyPullImage = { img ->
@@ -269,6 +286,8 @@ fun OpsSheet(
                             }
                         }
                     },
+                    onCheckDockerUpdates = { ops.checkDockerUpdates(sessionId, force = true) },
+                    onUpdateAllDockerImages = { ops.updateAllDockerImages(sessionId) },
                     onKillProcess = { proc, force -> confirmKillProcess = proc to force },
                     onDockerAction = { id, act -> ops.dockerAction(sessionId, id, act) },
                     onDockerLogs = { item ->
@@ -355,9 +374,13 @@ private fun OpsTabBody(
     actionBusy: Boolean,
     proxyPullBusy: Boolean,
     proxyPullStatus: String?,
+    dockerUpdates: DockerUpdateSummary?,
+    dockerChecking: Boolean,
     pullImageInput: String,
     onPullImageInputChange: (String) -> Unit,
     onProxyPullImage: (String) -> Unit,
+    onCheckDockerUpdates: () -> Unit,
+    onUpdateAllDockerImages: () -> Unit,
     onKillProcess: (ProcessItem, Boolean) -> Unit,
     onDockerAction: (containerId: String, action: String) -> Unit,
     onDockerLogs: (DockerContainerItem) -> Unit
@@ -438,6 +461,69 @@ private fun OpsTabBody(
                     )
                 }
 
+                if (snapshot.dockerAvailable) {
+                    val outdatedCount = remember(dockerUpdates) {
+                        dockerUpdates?.items?.count { it.hasUpdate || it.localTagNewer } ?: 0
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AgElevated,
+                        border = BorderStroke(1.dp, AgBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = when {
+                                    dockerChecking -> "正在检查镜像版本..."
+                                    dockerUpdates != null && dockerUpdates.totalChecked > 0 ->
+                                        if (outdatedCount > 0) "发现 $outdatedCount 个容器可更新"
+                                        else "全部镜像已是最新（${dockerUpdates.totalChecked} 个容器）"
+                                    else -> "镜像版本检查"
+                                },
+                                color = when {
+                                    dockerChecking -> AgCyan
+                                    dockerUpdates != null && outdatedCount > 0 -> AgWarning
+                                    dockerUpdates != null && dockerUpdates.totalChecked > 0 -> AgSuccess
+                                    else -> AgMuted
+                                },
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (outdatedCount > 0) {
+                                    TextButton(
+                                        onClick = onUpdateAllDockerImages,
+                                        enabled = !proxyPullBusy && !dockerChecking,
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("更新全部", color = AgWarning, fontSize = 12.sp)
+                                    }
+                                }
+                                TextButton(
+                                    onClick = onCheckDockerUpdates,
+                                    enabled = !dockerChecking && !proxyPullBusy,
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(if (dockerUpdates != null) "重新检查" else "检查更新", color = AgCyan, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (snapshot.containers.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         AgEmptyState(
@@ -446,6 +532,9 @@ private fun OpsTabBody(
                         )
                     }
                 } else {
+                    val updateById = remember(dockerUpdates) {
+                        dockerUpdates?.items?.associateBy { it.containerId }.orEmpty()
+                    }
                     LazyColumn(
                         contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -453,6 +542,7 @@ private fun OpsTabBody(
                         items(snapshot.containers, key = { it.id }) { item ->
                             ContainerRow(
                                 item = item,
+                                updateStatus = updateById[item.id],
                                 busy = actionBusy || proxyPullBusy,
                                 onAction = { act -> onDockerAction(item.id, act) },
                                 onProxyUpdate = { onProxyPullImage(item.image) },
@@ -571,6 +661,7 @@ private fun ProcessRow(
 @Composable
 private fun ContainerRow(
     item: DockerContainerItem,
+    updateStatus: DockerContainerUpdateStatus? = null,
     busy: Boolean,
     onAction: (String) -> Unit,
     onProxyUpdate: () -> Unit,
@@ -582,6 +673,22 @@ private fun ContainerRow(
         running -> AgSuccess
         item.state.equals("paused", ignoreCase = true) -> AgWarning
         else -> AgMuted
+    }
+    val displayImage = formatDockerImageName(item.image)
+    val diff = formatDockerVersionDiff(
+        imageStale = item.imageStale,
+        localCreated = updateStatus?.localCreated?.ifBlank { item.imageCreated } ?: item.imageCreated,
+        remoteCreated = updateStatus?.remoteCreated,
+        hasUpdate = updateStatus?.hasUpdate ?: false,
+        localTagNewer = updateStatus?.localTagNewer ?: false,
+        checkError = updateStatus?.checkError,
+        checked = updateStatus != null
+    )
+    val diffColor = when (diff.tone) {
+        DockerDiffTone.AMBER -> AgWarning
+        DockerDiffTone.CYAN -> AgCyan
+        DockerDiffTone.EMERALD -> AgSuccess
+        DockerDiffTone.NEUTRAL -> AgMuted
     }
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -606,16 +713,34 @@ private fun ContainerRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                AgBadge(if (running) "运行中" else (item.state.ifBlank { "已停止" }), stateColor)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (diff.label.isNotEmpty()) {
+                        AgBadge(diff.label, diffColor)
+                    }
+                    AgBadge(if (running) "运行中" else (item.state.ifBlank { "已停止" }), stateColor)
+                }
             }
             Text(
-                text = listOf(item.image, item.status).filter { it.isNotBlank() }.joinToString(" · "),
+                text = listOf(displayImage, item.status).filter { it.isNotBlank() }.joinToString(" · "),
                 fontFamily = MonoFontFamily,
                 fontSize = 11.sp,
                 color = AgMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (diff.detail.isNotEmpty()) {
+                Text(
+                    text = diff.detail,
+                    fontFamily = MonoFontFamily,
+                    fontSize = 10.sp,
+                    color = diffColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             if (item.ports.isNotBlank()) {
                 Text(
                     text = item.ports,

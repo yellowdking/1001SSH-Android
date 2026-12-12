@@ -5,6 +5,7 @@ import com.ssh1001.app.core.ComposeUpdateProgressEvent
 import com.ssh1001.app.core.ComposeUpdatePrompt
 import com.ssh1001.app.core.CoreBridgeClient
 import com.ssh1001.app.core.CoreEvent
+import com.ssh1001.app.core.DockerUpdateSummary
 import com.ssh1001.app.core.HostMetrics
 import com.ssh1001.app.core.LocalSettings
 import com.ssh1001.app.core.AppSettings
@@ -17,6 +18,7 @@ import com.ssh1001.app.core.SetipSyncPromptEvent
 import com.ssh1001.app.core.VaultAware
 import com.ssh1001.app.core.call
 import com.ssh1001.app.core.callUnit
+import com.ssh1001.app.core.checkDockerUpdates
 import com.ssh1001.app.core.rpc
 import com.ssh1001.app.core.sessionProxyGetStatus
 import com.ssh1001.app.core.sessionProxySetEnabled
@@ -75,6 +77,8 @@ data class TerminalUiState(
     val composePromptsBySession: Map<String, ComposeUpdatePrompt> = emptyMap(),
     val dismissedComposeDirs: Set<String> = emptySet(),
     val composeProgressBySession: Map<String, ComposeUpdateProgressEvent> = emptyMap(),
+    val dockerUpdatesBySession: Map<String, DockerUpdateSummary> = emptyMap(),
+    val dockerUpdatingImageBySession: Map<String, String> = emptyMap(),
     val setipPromptsBySession: Map<String, SetipSyncPromptEvent> = emptyMap(),
     val setipUpdatingSessions: Set<String> = emptySet(),
     val remoteProxyBySession: Map<String, RemoteProxyStatus> = emptyMap(),
@@ -120,6 +124,12 @@ data class TerminalUiState(
     fun activeRemoteProxy(sessionId: String? = activeSession?.sessionId): RemoteProxyStatus? {
         val sid = sessionId ?: return null
         return remoteProxyBySession[sid]
+    }
+
+    fun activeDockerUpdate(sessionId: String? = activeSession?.sessionId): DockerUpdateSummary? {
+        val sid = sessionId ?: return null
+        val summary = dockerUpdatesBySession[sid] ?: return null
+        return if (summary.dockerAvailable && summary.totalChecked > 0) summary else null
     }
 }
 
@@ -316,6 +326,8 @@ class TerminalStore(
     private val idAlias = ConcurrentHashMap<String, String>()
     private val resizeJobs = ConcurrentHashMap<String, Job>()
     private val scriptJobs = ConcurrentHashMap<String, Job>()
+    private val dockerDismissJobs = ConcurrentHashMap<String, Job>()
+    private val lastDockerPullDoneMessageBySession = ConcurrentHashMap<String, String>()
     private val tmuxAutoAttachByServer = ConcurrentHashMap<String, Boolean>()
     private val lastCompletionQueryBySession = ConcurrentHashMap<String, String>()
     private val completionReqSeq = AtomicLong(0L)
@@ -358,6 +370,7 @@ class TerminalStore(
             is CoreEvent.ComposeUpdateAvailable -> onComposeUpdateAvailable(event.prompt)
             is CoreEvent.ComposeUpdateCleared -> onComposeUpdateCleared(event.sessionId, event.dir)
             is CoreEvent.ComposeUpdateProgress -> onComposeUpdateProgress(event.progress)
+            is CoreEvent.DockerUpdateAvailable -> onDockerUpdateAvailable(event.summary)
             is CoreEvent.ProxySessionStatus -> onProxySessionStatus(event.status)
             is CoreEvent.HistoryUpdated -> Unit
             CoreEvent.VaultLocked -> onVaultLocked()
@@ -562,6 +575,8 @@ class TerminalStore(
         if (progress.done) {
             if (progress.error.isNotBlank()) {
                 toaster.show(progress.message.ifBlank { progress.error })
+            } else if (progress.dir.isBlank() && progress.message.isNotBlank()) {
+                lastDockerPullDoneMessageBySession[sid] = progress.message
             }
             mutate { st ->
                 val nextPrompts = if (progress.error.isBlank()) {
@@ -580,6 +595,71 @@ class TerminalStore(
             }
         }
     }
+
+    private fun onDockerUpdateAvailable(summary: DockerUpdateSummary) {
+        val sid = summary.sessionId
+        if (sid.isBlank() || sid in closedIds || !summary.dockerAvailable || summary.totalChecked <= 0) return
+        dockerDismissJobs.remove(sid)?.cancel()
+        mutate { st ->
+            st.copy(dockerUpdatesBySession = st.dockerUpdatesBySession + (sid to summary))
+        }
+        val outdated = summary.items.any { it.hasUpdate || it.localTagNewer }
+        if (summary.updatableCount == 0 && !outdated) {
+            dockerDismissJobs[sid] = scope.launch {
+                delay(6000L)
+                mutate { st ->
+                    st.copy(dockerUpdatesBySession = st.dockerUpdatesBySession - sid)
+                }
+            }
+        }
+    }
+
+    fun dismissDockerUpdate(sessionId: String) {
+        if (sessionId.isBlank()) return
+        dockerDismissJobs.remove(sessionId)?.cancel()
+        mutate { st ->
+            st.copy(dockerUpdatesBySession = st.dockerUpdatesBySession - sessionId)
+        }
+    }
+
+    fun updateDockerImage(sessionId: String, image: String) {
+        val cleanImg = image.trim()
+        if (sessionId.isBlank() || cleanImg.isEmpty()) return
+        if (sessionId in _state.value.dockerUpdatingImageBySession) return
+        lastDockerPullDoneMessageBySession.remove(sessionId)
+        mutate { st ->
+            st.copy(dockerUpdatingImageBySession = st.dockerUpdatingImageBySession + (sessionId to cleanImg))
+        }
+        scope.launch {
+            val pullRes = runCatchingNonCancel {
+                core.callUnit(
+                    "dockerProxyPullImage",
+                    rpc("sessionId" to sessionId, "image" to cleanImg)
+                ).getOrThrow()
+            }
+            if (pullRes.isFailure) {
+                lastDockerPullDoneMessageBySession.remove(sessionId)
+                mutate { st ->
+                    st.copy(dockerUpdatingImageBySession = st.dockerUpdatingImageBySession - sessionId)
+                }
+                pullRes.exceptionOrNull()?.let { toaster.show(it.userMessage("更新失败")) }
+                return@launch
+            }
+            val msg = lastDockerPullDoneMessageBySession.remove(sessionId).orEmpty().ifBlank { "镜像已更新" }
+            val nextRes = runCatchingNonCancel { core.checkDockerUpdates(sessionId).getOrThrow() }
+            mutate { st ->
+                st.copy(dockerUpdatingImageBySession = st.dockerUpdatingImageBySession - sessionId)
+            }
+            toaster.show(msg)
+            nextRes.onSuccess { summary ->
+                if (summary.dockerAvailable && summary.totalChecked > 0) {
+                    onDockerUpdateAvailable(summary.copy(sessionId = sidOrFallback(summary.sessionId, sessionId)))
+                }
+            }
+        }
+    }
+
+    private fun sidOrFallback(candidate: String, fallback: String): String = candidate.ifBlank { fallback }
 
     fun dismissComposePrompt(sessionId: String, dir: String = "") {
         if (sessionId.isBlank()) return
@@ -1039,6 +1119,8 @@ class TerminalStore(
         reconnecting.remove(sessionId)
         resizeJobs.remove(sessionId)?.cancel()
         scriptJobs.remove(sessionId)?.cancel()
+        dockerDismissJobs.remove(sessionId)?.cancel()
+        lastDockerPullDoneMessageBySession.remove(sessionId)
         lastCompletionQueryBySession.remove(sessionId)
         idAlias.entries.removeAll { it.key == sessionId || it.value == sessionId }
         if (!existed) return false
@@ -1052,6 +1134,8 @@ class TerminalStore(
                 completions = emptyList(),
                 composePromptsBySession = st.composePromptsBySession - sessionId,
                 composeProgressBySession = st.composeProgressBySession - sessionId,
+                dockerUpdatesBySession = st.dockerUpdatesBySession - sessionId,
+                dockerUpdatingImageBySession = st.dockerUpdatingImageBySession - sessionId,
                 setipPromptsBySession = st.setipPromptsBySession - sessionId,
                 setipUpdatingSessions = st.setipUpdatingSessions - sessionId,
                 remoteProxyBySession = st.remoteProxyBySession - sessionId,
@@ -1163,6 +1247,9 @@ class TerminalStore(
         resizeJobs.clear()
         scriptJobs.values.forEach { it.cancel() }
         scriptJobs.clear()
+        dockerDismissJobs.values.forEach { it.cancel() }
+        dockerDismissJobs.clear()
+        lastDockerPullDoneMessageBySession.clear()
         controllers.clear()
         decoders.clear()
         reconnecting.clear()
