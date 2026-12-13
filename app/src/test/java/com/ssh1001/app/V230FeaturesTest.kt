@@ -35,7 +35,6 @@ import com.ssh1001.app.features.terminal.TerminalStore
 import com.ssh1001.app.features.terminal.resolveCompletionCategoryTag
 import com.ssh1001.app.shared.Toaster
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -43,6 +42,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.boolean
@@ -672,7 +672,21 @@ class V230FeaturesTest {
         assertTrue(warnEv.progress.warning.contains("nocase"))
         core.respondSuspend("composeRunUpdate") {
             core.emit(warnEv)
-            delay(1)
+            yield()
+            RpcResult(ok = true, data = CoreJson.json.parseToJsonElement("true"))
+        }
+        ops.directPullImage("sess-dk", "ghcr.io/metatube-community/metatube-server:latest", "/opt/metatube")
+        advanceUntilIdle()
+        assertEquals(
+            "metatube-postgres 检测到排序规则版本不匹配（nocase），建议手工执行 REINDEX 并刷新版本",
+            ops.state.value.dockerPostUpdateWarningBySession["sess-dk"]
+        )
+        ops.dismissDockerWarning("sess-dk")
+        assertNull(ops.state.value.dockerPostUpdateWarningBySession["sess-dk"])
+
+        // Also cover late event-after-RPC completion ordering (WaitEvents delivers done+warning right after RPC returns)
+        core.respondWith("composeRunUpdate") {
+            core.tryEmit(warnEv)
             RpcResult(ok = true, data = CoreJson.json.parseToJsonElement("true"))
         }
         ops.directPullImage("sess-dk", "ghcr.io/metatube-community/metatube-server:latest", "/opt/metatube")

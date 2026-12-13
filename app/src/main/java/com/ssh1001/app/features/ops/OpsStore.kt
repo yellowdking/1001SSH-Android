@@ -120,6 +120,7 @@ class OpsStore(
     private val epoch = AtomicInteger(0)
     private val lastPullDoneMessageBySession = ConcurrentHashMap<String, String>()
     private val lastPullWarningsBySession = ConcurrentHashMap<String, MutableList<String>>()
+    private val opsCompletedNoWarnSessions: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     init {
         scope.launch {
@@ -127,8 +128,11 @@ class OpsStore(
                 when (ev) {
                     is CoreEvent.ComposeUpdateProgress -> {
                         val sid = ev.progress.sessionId
-                        if (sid.isNotBlank() && (ev.progress.dir.isBlank() || sid in _state.value.proxyPullBusySessions)) {
-                            onDockerProxyPullProgress(ev.progress)
+                        if (sid.isNotBlank()) {
+                            val hasWarning = ev.progress.done && ev.progress.error.isBlank() && ev.progress.warning.isNotBlank()
+                            if (hasWarning || ev.progress.dir.isBlank() || sid in _state.value.proxyPullBusySessions) {
+                                onDockerProxyPullProgress(ev.progress)
+                            }
                         }
                     }
                     is CoreEvent.DockerUpdateAvailable -> {
@@ -162,17 +166,40 @@ class OpsStore(
         }
     }
 
+    private fun mergePostUpdateWarning(existing: String?, incoming: String): String {
+        val clean = incoming.trim()
+        if (clean.isEmpty()) return existing.orEmpty()
+        val prev = existing.orEmpty().trim()
+        if (prev.isEmpty()) return clean
+        if (clean in prev.split("；")) return prev
+        return "$prev；$clean"
+    }
+
     private fun onDockerProxyPullProgress(progress: ComposeUpdateProgressEvent) {
         val sid = progress.sessionId
         if (progress.done) {
             if (progress.error.isBlank()) {
-                if (progress.message.isNotBlank()) {
+                val isBusy = sid in _state.value.proxyPullBusySessions
+                if (progress.message.isNotBlank() && isBusy) {
                     lastPullDoneMessageBySession[sid] = progress.message
                 }
-                if (progress.warning.isNotBlank()) {
-                    val list = lastPullWarningsBySession.getOrPut(sid) { mutableListOf() }
-                    synchronized(list) {
-                        if (progress.warning !in list) list.add(progress.warning)
+                val warn = progress.warning.trim()
+                if (warn.isNotBlank()) {
+                    if (isBusy) {
+                        val list = lastPullWarningsBySession.getOrPut(sid) { mutableListOf() }
+                        synchronized(list) {
+                            if (warn !in list) list.add(warn)
+                        }
+                    } else {
+                        _state.update { st ->
+                            st.copy(
+                                dockerPostUpdateWarningBySession = st.dockerPostUpdateWarningBySession +
+                                    (sid to mergePostUpdateWarning(st.dockerPostUpdateWarningBySession[sid], warn))
+                            )
+                        }
+                        if (opsCompletedNoWarnSessions.remove(sid)) {
+                            toaster.show(warn)
+                        }
                     }
                 }
             }
@@ -191,11 +218,13 @@ class OpsStore(
         epoch.incrementAndGet()
         lastPullDoneMessageBySession.clear()
         lastPullWarningsBySession.clear()
+        opsCompletedNoWarnSessions.clear()
         _state.value = OpsUiState()
     }
 
     fun dismissDockerWarning(sessionId: String) {
         if (sessionId.isBlank()) return
+        opsCompletedNoWarnSessions.remove(sessionId)
         _state.update { it.copy(dockerPostUpdateWarningBySession = it.dockerPostUpdateWarningBySession - sessionId) }
     }
 
@@ -347,6 +376,7 @@ class OpsStore(
         val ticket = epoch.get()
         lastPullDoneMessageBySession.remove(sessionId)
         lastPullWarningsBySession.remove(sessionId)
+        opsCompletedNoWarnSessions.remove(sessionId)
         _state.update {
             it.copy(
                 proxyPullBusySessions = it.proxyPullBusySessions + sessionId,
@@ -389,6 +419,9 @@ class OpsStore(
                 )
             }
             res.onSuccess {
+                if (warnText.isBlank()) {
+                    opsCompletedNoWarnSessions.add(sessionId)
+                }
                 val fallbackMsg = if (cleanDir.isNotEmpty()) "更新完成" else "镜像已更新"
                 val msg = lastPullDoneMessageBySession.remove(sessionId).orEmpty().ifBlank { fallbackMsg }
                 toaster.show(warnText.ifBlank { msg })
@@ -423,6 +456,7 @@ class OpsStore(
         val ticket = epoch.get()
         lastPullDoneMessageBySession.remove(sessionId)
         lastPullWarningsBySession.remove(sessionId)
+        opsCompletedNoWarnSessions.remove(sessionId)
         _state.update {
             it.copy(
                 proxyPullBusySessions = it.proxyPullBusySessions + sessionId,
@@ -478,6 +512,7 @@ class OpsStore(
             } else if (warnText.isNotBlank()) {
                 toaster.show(warnText)
             } else {
+                opsCompletedNoWarnSessions.add(sessionId)
                 toaster.show(if (composeDirs.isNotEmpty() && standaloneImages.isEmpty()) "更新完成" else "已更新 $totalTargets 项")
             }
             inspect(sessionId, "docker")

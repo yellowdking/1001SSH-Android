@@ -329,6 +329,7 @@ class TerminalStore(
     private val dockerDismissJobs = ConcurrentHashMap<String, Job>()
     private val lastDockerPullDoneMessageBySession = ConcurrentHashMap<String, String>()
     private val lastDockerPullWarningBySession = ConcurrentHashMap<String, String>()
+    private val terminalCompletedNoWarnSessions: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val tmuxAutoAttachByServer = ConcurrentHashMap<String, Boolean>()
     private val lastCompletionQueryBySession = ConcurrentHashMap<String, String>()
     private val completionReqSeq = AtomicLong(0L)
@@ -581,7 +582,11 @@ class TerminalStore(
                     lastDockerPullDoneMessageBySession[sid] = progress.message
                 }
                 if (progress.warning.isNotBlank()) {
-                    lastDockerPullWarningBySession[sid] = progress.warning
+                    if (sid in _state.value.dockerUpdatingImageBySession || sid in _state.value.composeProgressBySession) {
+                        lastDockerPullWarningBySession[sid] = progress.warning
+                    } else if (terminalCompletedNoWarnSessions.remove(sid)) {
+                        toaster.show(progress.warning)
+                    }
                 }
             }
             mutate { st ->
@@ -636,6 +641,7 @@ class TerminalStore(
         val busyToken = if (cleanDir.isNotEmpty()) "compose:$cleanDir" else cleanImg
         lastDockerPullDoneMessageBySession.remove(sessionId)
         lastDockerPullWarningBySession.remove(sessionId)
+        terminalCompletedNoWarnSessions.remove(sessionId)
         mutate { st ->
             st.copy(dockerUpdatingImageBySession = st.dockerUpdatingImageBySession + (sessionId to busyToken))
         }
@@ -674,6 +680,9 @@ class TerminalStore(
             val nextRes = runCatchingNonCancel { core.checkDockerUpdates(sessionId).getOrThrow() }
             mutate { st ->
                 st.copy(dockerUpdatingImageBySession = st.dockerUpdatingImageBySession - sessionId)
+            }
+            if (warn.isBlank()) {
+                terminalCompletedNoWarnSessions.add(sessionId)
             }
             toaster.show(warn.ifBlank { msg })
             nextRes.onSuccess { summary ->
@@ -726,6 +735,7 @@ class TerminalStore(
             )
         }
         lastDockerPullWarningBySession.remove(sessionId)
+        terminalCompletedNoWarnSessions.remove(sessionId)
         scope.launch {
             val res = runCatchingNonCancel {
                 core.callUnit(
@@ -747,6 +757,9 @@ class TerminalStore(
                         composePromptsBySession = st.composePromptsBySession - sessionId,
                         dismissedComposeDirs = st.dismissedComposeDirs - "$sessionId|$cleanDir"
                     )
+                }
+                if (warn.isBlank()) {
+                    terminalCompletedNoWarnSessions.add(sessionId)
                 }
                 toaster.show(warn.ifBlank { "更新完成" })
             }.onFailure { err ->
@@ -1150,6 +1163,7 @@ class TerminalStore(
         dockerDismissJobs.remove(sessionId)?.cancel()
         lastDockerPullDoneMessageBySession.remove(sessionId)
         lastDockerPullWarningBySession.remove(sessionId)
+        terminalCompletedNoWarnSessions.remove(sessionId)
         lastCompletionQueryBySession.remove(sessionId)
         idAlias.entries.removeAll { it.key == sessionId || it.value == sessionId }
         if (!existed) return false
@@ -1280,6 +1294,7 @@ class TerminalStore(
         dockerDismissJobs.clear()
         lastDockerPullDoneMessageBySession.clear()
         lastDockerPullWarningBySession.clear()
+        terminalCompletedNoWarnSessions.clear()
         controllers.clear()
         decoders.clear()
         reconnecting.clear()
