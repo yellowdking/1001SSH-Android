@@ -101,6 +101,7 @@ fun OpsSheet(
     val proxyPullStatus = state.proxyPullStatusBySession[sessionId]
     val dockerUpdates = state.dockerUpdatesBySession[sessionId]
     val dockerChecking = sessionId in state.checkingDockerUpdatesSessions
+    val dockerPostUpdateWarning = state.dockerPostUpdateWarningBySession[sessionId].orEmpty()
     val clipboard = LocalClipboardManager.current
     var tabIndex by remember(sessionId, initialTabIndex) { mutableIntStateOf(initialTabIndex) }
     var searchQuery by remember(sessionId) { mutableStateOf("") }
@@ -277,6 +278,8 @@ fun OpsSheet(
                     proxyPullStatus = proxyPullStatus,
                     dockerUpdates = dockerUpdates,
                     dockerChecking = dockerChecking,
+                    dockerPostUpdateWarning = dockerPostUpdateWarning,
+                    onDismissDockerWarning = { ops.dismissDockerWarning(sessionId) },
                     pullImageInput = pullImageInput,
                     onPullImageInputChange = { pullImageInput = it },
                     onProxyPullImage = { img, dir ->
@@ -384,6 +387,8 @@ private fun OpsTabBody(
     proxyPullStatus: String?,
     dockerUpdates: DockerUpdateSummary?,
     dockerChecking: Boolean,
+    dockerPostUpdateWarning: String,
+    onDismissDockerWarning: () -> Unit,
     pullImageInput: String,
     onPullImageInputChange: (String) -> Unit,
     onProxyPullImage: (String, String) -> Unit,
@@ -550,6 +555,39 @@ private fun OpsTabBody(
                                 ) {
                                     Text(if (dockerUpdates != null) "重新检查" else "检查更新", color = AgCyan, fontSize = 12.sp)
                                 }
+                            }
+                        }
+                    }
+                }
+
+                if (dockerPostUpdateWarning.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AgWarning.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, AgWarning.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = dockerPostUpdateWarning,
+                                color = AgWarning,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = onDismissDockerWarning,
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text("关闭", color = AgWarning, fontSize = 11.sp)
                             }
                         }
                     }

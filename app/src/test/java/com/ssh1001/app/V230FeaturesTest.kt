@@ -646,5 +646,44 @@ class V230FeaturesTest {
         advanceTimeBy(6100L)
         runCurrent()
         assertNull(terminal.state.value.activeDockerUpdate("sess-dk"))
+
+        // Read-only post-update warning event is parsed cleanly and surfaced to OpsStore + Toaster
+        val warnRaw = """
+            [
+              {
+                "type": "compose:update-progress",
+                "composeProgress": {
+                  "sessionId": "sess-dk",
+                  "dir": "/opt/metatube",
+                  "mode": "proxy",
+                  "stage": "done",
+                  "percent": 100,
+                  "message": "更新完成",
+                  "done": true,
+                  "warning": "metatube-postgres 检测到排序规则版本不匹配（nocase），建议手工执行 REINDEX 并刷新版本"
+                }
+              }
+            ]
+        """.trimIndent()
+        val parsedWarn = parseEventBatch(warnRaw)
+        assertEquals(1, parsedWarn.size)
+        val warnEv = parsedWarn.single() as CoreEvent.ComposeUpdateProgress
+        assertTrue(warnEv.progress.warning.contains("nocase"))
+        core.respondWith("composeRunUpdate") {
+            core.tryEmit(warnEv)
+            RpcResult(ok = true, data = CoreJson.json.parseToJsonElement("true"))
+        }
+        ops.directPullImage("sess-dk", "ghcr.io/metatube-community/metatube-server:latest", "/opt/metatube")
+        advanceUntilIdle()
+        assertEquals(
+            "metatube-postgres 检测到排序规则版本不匹配（nocase），建议手工执行 REINDEX 并刷新版本",
+            ops.state.value.dockerPostUpdateWarningBySession["sess-dk"]
+        )
+        ops.dismissDockerWarning("sess-dk")
+        assertNull(ops.state.value.dockerPostUpdateWarningBySession["sess-dk"])
+
+        terminal.updateDockerImage("sess-dk", "ghcr.io/metatube-community/metatube-server:latest", "proxy", "/opt/metatube")
+        advanceUntilIdle()
+        assertNull(terminal.state.value.dockerUpdatingImageBySession["sess-dk"])
     }
 }

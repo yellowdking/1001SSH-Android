@@ -50,6 +50,8 @@ class FakeCoreBridgeClient : CoreBridgeClient {
 
     suspend fun emit(event: CoreEvent) = _events.emit(event)
 
+    fun tryEmit(event: CoreEvent): Boolean = _events.tryEmit(event)
+
     override suspend fun init(config: CoreInitConfig): Result<VaultLockState> {
         initConfig = config
         return initResult

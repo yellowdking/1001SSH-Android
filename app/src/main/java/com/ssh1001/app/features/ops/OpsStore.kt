@@ -105,7 +105,8 @@ data class OpsUiState(
     val proxyLoadingSessions: Set<String> = emptySet(),
     val proxyBusySessions: Set<String> = emptySet(),
     val proxyDownloadBusySessions: Set<String> = emptySet(),
-    val proxyDownloadProgressBySession: Map<String, ProxyDownloadProgressEvent> = emptyMap()
+    val proxyDownloadProgressBySession: Map<String, ProxyDownloadProgressEvent> = emptyMap(),
+    val dockerPostUpdateWarningBySession: Map<String, String> = emptyMap()
 )
 
 class OpsStore(
@@ -118,6 +119,7 @@ class OpsStore(
 
     private val epoch = AtomicInteger(0)
     private val lastPullDoneMessageBySession = ConcurrentHashMap<String, String>()
+    private val lastPullWarningsBySession = ConcurrentHashMap<String, MutableList<String>>()
 
     init {
         scope.launch {
@@ -163,8 +165,16 @@ class OpsStore(
     private fun onDockerProxyPullProgress(progress: ComposeUpdateProgressEvent) {
         val sid = progress.sessionId
         if (progress.done) {
-            if (progress.error.isBlank() && progress.message.isNotBlank()) {
-                lastPullDoneMessageBySession[sid] = progress.message
+            if (progress.error.isBlank()) {
+                if (progress.message.isNotBlank()) {
+                    lastPullDoneMessageBySession[sid] = progress.message
+                }
+                if (progress.warning.isNotBlank()) {
+                    val list = lastPullWarningsBySession.getOrPut(sid) { mutableListOf() }
+                    synchronized(list) {
+                        if (progress.warning !in list) list.add(progress.warning)
+                    }
+                }
             }
             _state.update { it.copy(proxyPullStatusBySession = it.proxyPullStatusBySession - sid) }
         } else {
@@ -180,7 +190,13 @@ class OpsStore(
     override fun onVaultLocked() {
         epoch.incrementAndGet()
         lastPullDoneMessageBySession.clear()
+        lastPullWarningsBySession.clear()
         _state.value = OpsUiState()
+    }
+
+    fun dismissDockerWarning(sessionId: String) {
+        if (sessionId.isBlank()) return
+        _state.update { it.copy(dockerPostUpdateWarningBySession = it.dockerPostUpdateWarningBySession - sessionId) }
     }
 
     fun inspect(sessionId: String, section: String = "all") {
@@ -330,10 +346,12 @@ class OpsStore(
         }
         val ticket = epoch.get()
         lastPullDoneMessageBySession.remove(sessionId)
+        lastPullWarningsBySession.remove(sessionId)
         _state.update {
             it.copy(
                 proxyPullBusySessions = it.proxyPullBusySessions + sessionId,
-                proxyPullStatusBySession = it.proxyPullStatusBySession + (sessionId to initialStatus)
+                proxyPullStatusBySession = it.proxyPullStatusBySession + (sessionId to initialStatus),
+                dockerPostUpdateWarningBySession = it.dockerPostUpdateWarningBySession - sessionId
             )
         }
         scope.launch {
@@ -355,16 +373,25 @@ class OpsStore(
                 )
             }
             if (ticket != epoch.get()) return@launch
-            _state.update {
-                it.copy(
-                    proxyPullBusySessions = it.proxyPullBusySessions - sessionId,
-                    proxyPullStatusBySession = it.proxyPullStatusBySession - sessionId
+            val warnText = lastPullWarningsBySession.remove(sessionId)?.let { list ->
+                synchronized(list) { list.joinToString("；") }
+            }.orEmpty()
+            _state.update { st ->
+                val nextWarns = if (res.isSuccess && warnText.isNotBlank()) {
+                    st.dockerPostUpdateWarningBySession + (sessionId to warnText)
+                } else {
+                    st.dockerPostUpdateWarningBySession
+                }
+                st.copy(
+                    proxyPullBusySessions = st.proxyPullBusySessions - sessionId,
+                    proxyPullStatusBySession = st.proxyPullStatusBySession - sessionId,
+                    dockerPostUpdateWarningBySession = nextWarns
                 )
             }
             res.onSuccess {
                 val fallbackMsg = if (cleanDir.isNotEmpty()) "更新完成" else "镜像已更新"
                 val msg = lastPullDoneMessageBySession.remove(sessionId).orEmpty().ifBlank { fallbackMsg }
-                toaster.show(msg)
+                toaster.show(warnText.ifBlank { msg })
                 inspect(sessionId, "docker")
                 checkDockerUpdates(sessionId, force = false)
             }.onFailure { err ->
@@ -395,10 +422,12 @@ class OpsStore(
         val initialStatus = if (isDirect) "直接批量更新中..." else "代理批量更新中..."
         val ticket = epoch.get()
         lastPullDoneMessageBySession.remove(sessionId)
+        lastPullWarningsBySession.remove(sessionId)
         _state.update {
             it.copy(
                 proxyPullBusySessions = it.proxyPullBusySessions + sessionId,
-                proxyPullStatusBySession = it.proxyPullStatusBySession + (sessionId to initialStatus)
+                proxyPullStatusBySession = it.proxyPullStatusBySession + (sessionId to initialStatus),
+                dockerPostUpdateWarningBySession = it.dockerPostUpdateWarningBySession - sessionId
             )
         }
         scope.launch {
@@ -429,14 +458,25 @@ class OpsStore(
             }
             if (ticket != epoch.get()) return@launch
             lastPullDoneMessageBySession.remove(sessionId)
-            _state.update {
-                it.copy(
-                    proxyPullBusySessions = it.proxyPullBusySessions - sessionId,
-                    proxyPullStatusBySession = it.proxyPullStatusBySession - sessionId
+            val warnText = lastPullWarningsBySession.remove(sessionId)?.let { list ->
+                synchronized(list) { list.joinToString("；") }
+            }.orEmpty()
+            _state.update { st ->
+                val nextWarns = if (failedErr == null && warnText.isNotBlank()) {
+                    st.dockerPostUpdateWarningBySession + (sessionId to warnText)
+                } else {
+                    st.dockerPostUpdateWarningBySession
+                }
+                st.copy(
+                    proxyPullBusySessions = st.proxyPullBusySessions - sessionId,
+                    proxyPullStatusBySession = st.proxyPullStatusBySession - sessionId,
+                    dockerPostUpdateWarningBySession = nextWarns
                 )
             }
             if (failedErr != null) {
                 toaster.show("更新失败: ${failedErr.message}")
+            } else if (warnText.isNotBlank()) {
+                toaster.show(warnText)
             } else {
                 toaster.show(if (composeDirs.isNotEmpty() && standaloneImages.isEmpty()) "更新完成" else "已更新 $totalTargets 项")
             }

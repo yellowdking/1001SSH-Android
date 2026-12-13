@@ -328,6 +328,7 @@ class TerminalStore(
     private val scriptJobs = ConcurrentHashMap<String, Job>()
     private val dockerDismissJobs = ConcurrentHashMap<String, Job>()
     private val lastDockerPullDoneMessageBySession = ConcurrentHashMap<String, String>()
+    private val lastDockerPullWarningBySession = ConcurrentHashMap<String, String>()
     private val tmuxAutoAttachByServer = ConcurrentHashMap<String, Boolean>()
     private val lastCompletionQueryBySession = ConcurrentHashMap<String, String>()
     private val completionReqSeq = AtomicLong(0L)
@@ -575,8 +576,13 @@ class TerminalStore(
         if (progress.done) {
             if (progress.error.isNotBlank()) {
                 toaster.show(progress.message.ifBlank { progress.error })
-            } else if ((progress.dir.isBlank() || sid in _state.value.dockerUpdatingImageBySession) && progress.message.isNotBlank()) {
-                lastDockerPullDoneMessageBySession[sid] = progress.message
+            } else {
+                if ((progress.dir.isBlank() || sid in _state.value.dockerUpdatingImageBySession) && progress.message.isNotBlank()) {
+                    lastDockerPullDoneMessageBySession[sid] = progress.message
+                }
+                if (progress.warning.isNotBlank()) {
+                    lastDockerPullWarningBySession[sid] = progress.warning
+                }
             }
             mutate { st ->
                 val nextPrompts = if (progress.error.isBlank()) {
@@ -629,6 +635,7 @@ class TerminalStore(
         if (sessionId in _state.value.dockerUpdatingImageBySession) return
         val busyToken = if (cleanDir.isNotEmpty()) "compose:$cleanDir" else cleanImg
         lastDockerPullDoneMessageBySession.remove(sessionId)
+        lastDockerPullWarningBySession.remove(sessionId)
         mutate { st ->
             st.copy(dockerUpdatingImageBySession = st.dockerUpdatingImageBySession + (sessionId to busyToken))
         }
@@ -654,19 +661,21 @@ class TerminalStore(
             }
             if (pullRes.isFailure) {
                 lastDockerPullDoneMessageBySession.remove(sessionId)
+                lastDockerPullWarningBySession.remove(sessionId)
                 mutate { st ->
                     st.copy(dockerUpdatingImageBySession = st.dockerUpdatingImageBySession - sessionId)
                 }
                 pullRes.exceptionOrNull()?.let { toaster.show(it.userMessage("更新失败")) }
                 return@launch
             }
+            val warn = lastDockerPullWarningBySession.remove(sessionId).orEmpty()
             val msg = lastDockerPullDoneMessageBySession.remove(sessionId).orEmpty()
                 .ifBlank { if (cleanDir.isNotEmpty()) "更新完成" else "镜像已更新" }
             val nextRes = runCatchingNonCancel { core.checkDockerUpdates(sessionId).getOrThrow() }
             mutate { st ->
                 st.copy(dockerUpdatingImageBySession = st.dockerUpdatingImageBySession - sessionId)
             }
-            toaster.show(msg)
+            toaster.show(warn.ifBlank { msg })
             nextRes.onSuccess { summary ->
                 if (summary.dockerAvailable && summary.totalChecked > 0) {
                     onDockerUpdateAvailable(summary.copy(sessionId = sidOrFallback(summary.sessionId, sessionId)))
@@ -716,6 +725,7 @@ class TerminalStore(
                     )
             )
         }
+        lastDockerPullWarningBySession.remove(sessionId)
         scope.launch {
             val res = runCatchingNonCancel {
                 core.callUnit(
@@ -729,6 +739,7 @@ class TerminalStore(
                 ).getOrThrow()
             }
             res.onSuccess {
+                val warn = lastDockerPullWarningBySession.remove(sessionId).orEmpty()
                 val cleanDir = normalizeRemoteDirKey(dir)
                 mutate { st ->
                     st.copy(
@@ -737,8 +748,9 @@ class TerminalStore(
                         dismissedComposeDirs = st.dismissedComposeDirs - "$sessionId|$cleanDir"
                     )
                 }
-                toaster.show("更新完成")
+                toaster.show(warn.ifBlank { "更新完成" })
             }.onFailure { err ->
+                lastDockerPullWarningBySession.remove(sessionId)
                 mutate { st ->
                     st.copy(composeProgressBySession = st.composeProgressBySession - sessionId)
                 }
@@ -1137,6 +1149,7 @@ class TerminalStore(
         scriptJobs.remove(sessionId)?.cancel()
         dockerDismissJobs.remove(sessionId)?.cancel()
         lastDockerPullDoneMessageBySession.remove(sessionId)
+        lastDockerPullWarningBySession.remove(sessionId)
         lastCompletionQueryBySession.remove(sessionId)
         idAlias.entries.removeAll { it.key == sessionId || it.value == sessionId }
         if (!existed) return false
@@ -1266,6 +1279,7 @@ class TerminalStore(
         dockerDismissJobs.values.forEach { it.cancel() }
         dockerDismissJobs.clear()
         lastDockerPullDoneMessageBySession.clear()
+        lastDockerPullWarningBySession.clear()
         controllers.clear()
         decoders.clear()
         reconnecting.clear()

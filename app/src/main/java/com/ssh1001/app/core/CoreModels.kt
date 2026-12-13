@@ -925,7 +925,8 @@ data class ComposeUpdateProgressEvent(
     val percent: Int = 0,
     val message: String = "",
     val done: Boolean = false,
-    val error: String = ""
+    val error: String = "",
+    val warning: String = ""
 )
 
 // ---- Event stream ----
