@@ -47,7 +47,7 @@ import com.ssh1001.app.shared.theme.MonoFontFamily
 internal fun DockerUpdateFloatingPopup(
     summary: DockerUpdateSummary?,
     updatingImage: String,
-    onUpdateImage: (String, String) -> Unit,
+    onUpdateImage: (String, String, String) -> Unit,
     onOpenContainers: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -172,7 +172,9 @@ internal fun DockerUpdateFloatingPopup(
                     localTagNewer = item.localTagNewer,
                     checked = true
                 )
-                val isUpdating = updatingImage == item.image
+                val isUpdating = updatingImage == item.image ||
+                    (item.composeDir.isNotBlank() && updatingImage == "compose:${item.composeDir}")
+                val canUpdate = updatingImage.isEmpty() && (item.image.isNotBlank() || item.composeDir.isNotBlank())
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = AgElevated,
@@ -239,15 +241,15 @@ internal fun DockerUpdateFloatingPopup(
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 TextButton(
-                                    onClick = { onUpdateImage(item.image, "direct") },
-                                    enabled = updatingImage.isEmpty() && item.image.isNotBlank(),
+                                    onClick = { onUpdateImage(item.image, "direct", item.composeDir) },
+                                    enabled = canUpdate,
                                     contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
                                 ) {
                                     Text("直接", color = AgSuccess, fontSize = 11.sp)
                                 }
                                 TextButton(
-                                    onClick = { onUpdateImage(item.image, "proxy") },
-                                    enabled = updatingImage.isEmpty() && item.image.isNotBlank(),
+                                    onClick = { onUpdateImage(item.image, "proxy", item.composeDir) },
+                                    enabled = canUpdate,
                                     contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
                                 ) {
                                     Text("代理", color = AgCyan, fontSize = 11.sp)

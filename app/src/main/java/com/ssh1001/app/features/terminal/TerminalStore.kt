@@ -575,7 +575,7 @@ class TerminalStore(
         if (progress.done) {
             if (progress.error.isNotBlank()) {
                 toaster.show(progress.message.ifBlank { progress.error })
-            } else if (progress.dir.isBlank() && progress.message.isNotBlank()) {
+            } else if ((progress.dir.isBlank() || sid in _state.value.dockerUpdatingImageBySession) && progress.message.isNotBlank()) {
                 lastDockerPullDoneMessageBySession[sid] = progress.message
             }
             mutate { st ->
@@ -622,21 +622,35 @@ class TerminalStore(
         }
     }
 
-    fun updateDockerImage(sessionId: String, image: String, mode: String = "proxy") {
+    fun updateDockerImage(sessionId: String, image: String, mode: String = "proxy", composeDir: String = "") {
         val cleanImg = image.trim()
-        if (sessionId.isBlank() || cleanImg.isEmpty()) return
+        val cleanDir = composeDir.trim()
+        if (sessionId.isBlank() || (cleanImg.isEmpty() && cleanDir.isEmpty())) return
         if (sessionId in _state.value.dockerUpdatingImageBySession) return
-        val rpcMethod = if (mode == "direct") "dockerDirectPullImage" else "dockerProxyPullImage"
+        val busyToken = if (cleanDir.isNotEmpty()) "compose:$cleanDir" else cleanImg
         lastDockerPullDoneMessageBySession.remove(sessionId)
         mutate { st ->
-            st.copy(dockerUpdatingImageBySession = st.dockerUpdatingImageBySession + (sessionId to cleanImg))
+            st.copy(dockerUpdatingImageBySession = st.dockerUpdatingImageBySession + (sessionId to busyToken))
         }
         scope.launch {
             val pullRes = runCatchingNonCancel {
-                core.callUnit(
-                    rpcMethod,
-                    rpc("sessionId" to sessionId, "image" to cleanImg)
-                ).getOrThrow()
+                if (cleanDir.isNotEmpty()) {
+                    core.callUnit(
+                        "composeRunUpdate",
+                        rpc(
+                            "sessionId" to sessionId,
+                            "dir" to cleanDir,
+                            "mode" to (if (mode == "direct") "direct" else "proxy"),
+                            "images" to emptyList<String>()
+                        )
+                    ).getOrThrow()
+                } else {
+                    val rpcMethod = if (mode == "direct") "dockerDirectPullImage" else "dockerProxyPullImage"
+                    core.callUnit(
+                        rpcMethod,
+                        rpc("sessionId" to sessionId, "image" to cleanImg)
+                    ).getOrThrow()
+                }
             }
             if (pullRes.isFailure) {
                 lastDockerPullDoneMessageBySession.remove(sessionId)
@@ -646,7 +660,8 @@ class TerminalStore(
                 pullRes.exceptionOrNull()?.let { toaster.show(it.userMessage("更新失败")) }
                 return@launch
             }
-            val msg = lastDockerPullDoneMessageBySession.remove(sessionId).orEmpty().ifBlank { "镜像已更新" }
+            val msg = lastDockerPullDoneMessageBySession.remove(sessionId).orEmpty()
+                .ifBlank { if (cleanDir.isNotEmpty()) "更新完成" else "镜像已更新" }
             val nextRes = runCatchingNonCancel { core.checkDockerUpdates(sessionId).getOrThrow() }
             mutate { st ->
                 st.copy(dockerUpdatingImageBySession = st.dockerUpdatingImageBySession - sessionId)

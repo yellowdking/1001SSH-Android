@@ -424,7 +424,7 @@ fun TerminalWorkspaceScreen(
                 DockerUpdateFloatingPopup(
                     summary = dockerUpdate,
                     updatingImage = dockerUpdatingImage,
-                    onUpdateImage = { img, mode -> terminal.updateDockerImage(activeSid, img, mode) },
+                    onUpdateImage = { img, mode, dir -> terminal.updateDockerImage(activeSid, img, mode, dir) },
                     onOpenContainers = {
                         keyboard?.hide()
                         opTab = 2

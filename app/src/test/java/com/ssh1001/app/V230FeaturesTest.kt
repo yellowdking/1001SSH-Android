@@ -499,6 +499,7 @@ class V230FeaturesTest {
         val core = FakeCoreBridgeClient()
         core.respond("dockerProxyPullImage", "true")
         core.respond("dockerDirectPullImage", "true")
+        core.respond("composeRunUpdate", "true")
         core.respond("opsInspect", """{"ports":[],"processes":[],"containers":[],"dockerAvailable":true}""")
         core.respond(
             "checkDockerUpdates",
@@ -563,6 +564,47 @@ class V230FeaturesTest {
         terminal.updateDockerImage("sess-dk", "jc21/nginx-proxy-manager:latest", "direct")
         advanceUntilIdle()
         assertEquals(3, core.callsOf("dockerDirectPullImage").size)
+
+        // Compose-managed container routes through composeRunUpdate (updating sibling services like metatube-postgres too)
+        ops.directPullImage("sess-dk", "ghcr.io/metatube-community/metatube-server:latest", "/opt/metatube")
+        advanceUntilIdle()
+        assertEquals(1, core.callsOf("composeRunUpdate").size)
+
+        terminal.updateDockerImage("sess-dk", "ghcr.io/metatube-community/metatube-server:latest", "proxy", "/opt/metatube")
+        advanceUntilIdle()
+        assertEquals(2, core.callsOf("composeRunUpdate").size)
+
+        core.emit(
+            CoreEvent.DockerUpdateAvailable(
+                DockerUpdateSummary(
+                    sessionId = "sess-dk",
+                    serverId = "srv-dk",
+                    dockerAvailable = true,
+                    totalChecked = 2,
+                    updatableCount = 2,
+                    items = listOf(
+                        DockerContainerUpdateStatus(
+                            containerId = "m1",
+                            containerName = "metatube",
+                            image = "ghcr.io/metatube-community/metatube-server:latest",
+                            composeDir = "/opt/metatube",
+                            hasUpdate = true
+                        ),
+                        DockerContainerUpdateStatus(
+                            containerId = "m2",
+                            containerName = "metatube-postgres",
+                            image = "postgres:15-alpine",
+                            composeDir = "/opt/metatube",
+                            hasUpdate = true
+                        )
+                    )
+                )
+            )
+        )
+        runCurrent()
+        ops.updateAllDockerImages("sess-dk", "proxy")
+        advanceUntilIdle()
+        assertEquals(3, core.callsOf("composeRunUpdate").size)
 
         assertEquals(
             "jc21/nginx-proxy-manager:latest",

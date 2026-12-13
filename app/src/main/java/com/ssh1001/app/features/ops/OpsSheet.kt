@@ -279,16 +279,16 @@ fun OpsSheet(
                     dockerChecking = dockerChecking,
                     pullImageInput = pullImageInput,
                     onPullImageInputChange = { pullImageInput = it },
-                    onProxyPullImage = { img ->
-                        ops.proxyPullImage(sessionId, img) { ok ->
-                            if (ok && img.trim() == pullImageInput.trim()) {
+                    onProxyPullImage = { img, dir ->
+                        ops.proxyPullImage(sessionId, img, dir) { ok ->
+                            if (ok && dir.isBlank() && img.trim() == pullImageInput.trim()) {
                                 pullImageInput = ""
                             }
                         }
                     },
-                    onDirectPullImage = { img ->
-                        ops.directPullImage(sessionId, img) { ok ->
-                            if (ok && img.trim() == pullImageInput.trim()) {
+                    onDirectPullImage = { img, dir ->
+                        ops.directPullImage(sessionId, img, dir) { ok ->
+                            if (ok && dir.isBlank() && img.trim() == pullImageInput.trim()) {
                                 pullImageInput = ""
                             }
                         }
@@ -386,8 +386,8 @@ private fun OpsTabBody(
     dockerChecking: Boolean,
     pullImageInput: String,
     onPullImageInputChange: (String) -> Unit,
-    onProxyPullImage: (String) -> Unit,
-    onDirectPullImage: (String) -> Unit,
+    onProxyPullImage: (String, String) -> Unit,
+    onDirectPullImage: (String, String) -> Unit,
     onCheckDockerUpdates: () -> Unit,
     onUpdateAllDockerImages: (String) -> Unit,
     onKillProcess: (ProcessItem, Boolean) -> Unit,
@@ -453,7 +453,7 @@ private fun OpsTabBody(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = { onDirectPullImage(pullImageInput) },
+                            onClick = { onDirectPullImage(pullImageInput, "") },
                             enabled = !proxyPullBusy && pullImageInput.isNotBlank(),
                             colors = ButtonDefaults.buttonColors(containerColor = AgSuccess),
                             modifier = Modifier.weight(1f)
@@ -465,7 +465,7 @@ private fun OpsTabBody(
                             Text("直接拉取", color = Color.White, fontSize = 12.sp)
                         }
                         Button(
-                            onClick = { onProxyPullImage(pullImageInput) },
+                            onClick = { onProxyPullImage(pullImageInput, "") },
                             enabled = !proxyPullBusy && pullImageInput.isNotBlank(),
                             colors = ButtonDefaults.buttonColors(containerColor = AgAccent),
                             modifier = Modifier.weight(1f)
@@ -573,13 +573,14 @@ private fun OpsTabBody(
                         items(snapshot.containers, key = { it.id }) { item ->
                             val upd = updateById[item.id]
                             val targetImage = pickPreferredDockerImage(item.image, upd?.image)
+                            val composeDir = item.composeDir.ifBlank { upd?.composeDir.orEmpty() }.trim()
                             ContainerRow(
                                 item = item,
                                 updateStatus = upd,
                                 busy = actionBusy || proxyPullBusy,
                                 onAction = { act -> onDockerAction(item.id, act) },
-                                onDirectUpdate = { onDirectPullImage(targetImage) },
-                                onProxyUpdate = { onProxyPullImage(targetImage) },
+                                onDirectUpdate = { onDirectPullImage(targetImage, composeDir) },
+                                onProxyUpdate = { onProxyPullImage(targetImage, composeDir) },
                                 onLogs = { onDockerLogs(item) }
                             )
                         }
@@ -710,6 +711,7 @@ private fun ContainerRow(
         else -> AgMuted
     }
     val preferredImage = pickPreferredDockerImage(item.image, updateStatus?.image)
+    val composeDir = item.composeDir.ifBlank { updateStatus?.composeDir.orEmpty() }.trim()
     val displayImage = formatDockerImageName(preferredImage)
     val diff = formatDockerVersionDiff(
         imageStale = item.imageStale,
@@ -792,7 +794,7 @@ private fun ContainerRow(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 TextButton(onClick = onLogs) { Text("日志", color = AgCyan, fontSize = 12.sp) }
-                if (preferredImage.isNotBlank()) {
+                if (preferredImage.isNotBlank() || composeDir.isNotBlank()) {
                     TextButton(onClick = onDirectUpdate, enabled = !busy) {
                         Text("直接更新", color = AgSuccess, fontSize = 12.sp)
                     }

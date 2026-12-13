@@ -124,7 +124,8 @@ class OpsStore(
             core.events.collect { ev ->
                 when (ev) {
                     is CoreEvent.ComposeUpdateProgress -> {
-                        if (ev.progress.dir.isBlank() && ev.progress.sessionId.isNotBlank()) {
+                        val sid = ev.progress.sessionId
+                        if (sid.isNotBlank() && (ev.progress.dir.isBlank() || sid in _state.value.proxyPullBusySessions)) {
                             onDockerProxyPullProgress(ev.progress)
                         }
                     }
@@ -309,20 +310,24 @@ class OpsStore(
         }
     }
 
-    fun proxyPullImage(sessionId: String, image: String, onDone: (Boolean) -> Unit = {}) {
-        pullImage(mode = "proxy", sessionId = sessionId, image = image, onDone = onDone)
+    fun proxyPullImage(sessionId: String, image: String, composeDir: String = "", onDone: (Boolean) -> Unit = {}) {
+        pullImage(mode = "proxy", sessionId = sessionId, image = image, composeDir = composeDir, onDone = onDone)
     }
 
-    fun directPullImage(sessionId: String, image: String, onDone: (Boolean) -> Unit = {}) {
-        pullImage(mode = "direct", sessionId = sessionId, image = image, onDone = onDone)
+    fun directPullImage(sessionId: String, image: String, composeDir: String = "", onDone: (Boolean) -> Unit = {}) {
+        pullImage(mode = "direct", sessionId = sessionId, image = image, composeDir = composeDir, onDone = onDone)
     }
 
-    private fun pullImage(mode: String, sessionId: String, image: String, onDone: (Boolean) -> Unit = {}) {
+    private fun pullImage(mode: String, sessionId: String, image: String, composeDir: String = "", onDone: (Boolean) -> Unit = {}) {
         val cleanImg = image.trim()
-        if (sessionId.isBlank() || cleanImg.isEmpty() || sessionId in _state.value.proxyPullBusySessions) return
+        val cleanDir = composeDir.trim()
+        if (sessionId.isBlank() || (cleanImg.isEmpty() && cleanDir.isEmpty()) || sessionId in _state.value.proxyPullBusySessions) return
         val isDirect = mode == "direct"
-        val rpcMethod = if (isDirect) "dockerDirectPullImage" else "dockerProxyPullImage"
-        val initialStatus = if (isDirect) "直接拉取镜像..." else "代理拉取镜像..."
+        val initialStatus = if (cleanDir.isNotEmpty()) {
+            if (isDirect) "直接更新..." else "代理更新..."
+        } else {
+            if (isDirect) "直接拉取镜像..." else "代理拉取镜像..."
+        }
         val ticket = epoch.get()
         lastPullDoneMessageBySession.remove(sessionId)
         _state.update {
@@ -332,10 +337,23 @@ class OpsStore(
             )
         }
         scope.launch {
-            val res = core.callUnit(
-                rpcMethod,
-                rpc("sessionId" to sessionId, "image" to cleanImg)
-            )
+            val res = if (cleanDir.isNotEmpty()) {
+                core.callUnit(
+                    "composeRunUpdate",
+                    rpc(
+                        "sessionId" to sessionId,
+                        "dir" to cleanDir,
+                        "mode" to (if (isDirect) "direct" else "proxy"),
+                        "images" to emptyList<String>()
+                    )
+                )
+            } else {
+                val rpcMethod = if (isDirect) "dockerDirectPullImage" else "dockerProxyPullImage"
+                core.callUnit(
+                    rpcMethod,
+                    rpc("sessionId" to sessionId, "image" to cleanImg)
+                )
+            }
             if (ticket != epoch.get()) return@launch
             _state.update {
                 it.copy(
@@ -344,7 +362,8 @@ class OpsStore(
                 )
             }
             res.onSuccess {
-                val msg = lastPullDoneMessageBySession.remove(sessionId).orEmpty().ifBlank { "镜像已更新" }
+                val fallbackMsg = if (cleanDir.isNotEmpty()) "更新完成" else "镜像已更新"
+                val msg = lastPullDoneMessageBySession.remove(sessionId).orEmpty().ifBlank { fallbackMsg }
                 toaster.show(msg)
                 inspect(sessionId, "docker")
                 checkDockerUpdates(sessionId, force = false)
@@ -360,14 +379,18 @@ class OpsStore(
         if (sessionId.isBlank()) return
         if (sessionId in _state.value.proxyPullBusySessions) return
         val summary = _state.value.dockerUpdatesBySession[sessionId] ?: return
-        val uniqueImages = summary.items
-            .filter { it.hasUpdate || it.localTagNewer }
+        val outdated = summary.items.filter { it.hasUpdate || it.localTagNewer }
+        val composeDirs = outdated.map { it.composeDir.trim() }.filter { it.isNotEmpty() }.distinct()
+        val standaloneImages = outdated
+            .filter { it.composeDir.trim().isEmpty() }
             .map { it.image.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
-        if (uniqueImages.isEmpty()) return
+        val totalTargets = composeDirs.size + standaloneImages.size
+        if (totalTargets == 0) return
 
         val isDirect = mode == "direct"
+        val rpcMode = if (isDirect) "direct" else "proxy"
         val rpcMethod = if (isDirect) "dockerDirectPullImage" else "dockerProxyPullImage"
         val initialStatus = if (isDirect) "直接批量更新中..." else "代理批量更新中..."
         val ticket = epoch.get()
@@ -380,15 +403,28 @@ class OpsStore(
         }
         scope.launch {
             var failedErr: Throwable? = null
-            for (img in uniqueImages) {
+            for (dir in composeDirs) {
                 if (ticket != epoch.get()) return@launch
                 val res = core.callUnit(
-                    rpcMethod,
-                    rpc("sessionId" to sessionId, "image" to img)
+                    "composeRunUpdate",
+                    rpc("sessionId" to sessionId, "dir" to dir, "mode" to rpcMode, "images" to emptyList<String>())
                 )
                 if (res.isFailure) {
                     failedErr = res.exceptionOrNull()
                     break
+                }
+            }
+            if (failedErr == null) {
+                for (img in standaloneImages) {
+                    if (ticket != epoch.get()) return@launch
+                    val res = core.callUnit(
+                        rpcMethod,
+                        rpc("sessionId" to sessionId, "image" to img)
+                    )
+                    if (res.isFailure) {
+                        failedErr = res.exceptionOrNull()
+                        break
+                    }
                 }
             }
             if (ticket != epoch.get()) return@launch
@@ -402,7 +438,7 @@ class OpsStore(
             if (failedErr != null) {
                 toaster.show("更新失败: ${failedErr.message}")
             } else {
-                toaster.show("已更新 ${uniqueImages.size} 个镜像")
+                toaster.show(if (composeDirs.isNotEmpty() && standaloneImages.isEmpty()) "更新完成" else "已更新 $totalTargets 项")
             }
             inspect(sessionId, "docker")
             checkDockerUpdates(sessionId, force = false)
