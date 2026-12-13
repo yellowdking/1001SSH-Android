@@ -698,6 +698,23 @@ class V230FeaturesTest {
         ops.dismissDockerWarning("sess-dk")
         assertNull(ops.state.value.dockerPostUpdateWarningBySession["sess-dk"])
 
+        // Also cover non-Postgres post-update warnings (e.g. Nginx config error)
+        val nginxWarnEv = parseEventBatch(
+            """[{"type":"compose:update-progress","composeProgress":{"sessionId":"sess-dk","dir":"","mode":"proxy","stage":"done","percent":100,"message":"镜像已导入","done":true,"warning":"npm 检测到 Nginx 配置错误，请查看日志"}}]"""
+        ).single() as CoreEvent.ComposeUpdateProgress
+        core.respondWith("dockerProxyPullImage") {
+            core.tryEmit(nginxWarnEv)
+            RpcResult(ok = true, data = CoreJson.json.parseToJsonElement("true"))
+        }
+        ops.proxyPullImage("sess-dk", "jc21/nginx-proxy-manager:latest")
+        advanceUntilIdle()
+        assertEquals(
+            "npm 检测到 Nginx 配置错误，请查看日志",
+            ops.state.value.dockerPostUpdateWarningBySession["sess-dk"]
+        )
+        ops.dismissDockerWarning("sess-dk")
+        assertNull(ops.state.value.dockerPostUpdateWarningBySession["sess-dk"])
+
         terminal.updateDockerImage("sess-dk", "ghcr.io/metatube-community/metatube-server:latest", "proxy", "/opt/metatube")
         advanceUntilIdle()
         assertNull(terminal.state.value.dockerUpdatingImageBySession["sess-dk"])
