@@ -30,19 +30,28 @@ class FakeCoreBridgeClient : CoreBridgeClient {
     var initResult: Result<VaultLockState> = Result.success(VaultLockState())
 
     private val handlers = ConcurrentHashMap<String, (String) -> RpcResult>()
+    private val suspendHandlers = ConcurrentHashMap<String, suspend (String) -> RpcResult>()
     private val _events = MutableSharedFlow<CoreEvent>(extraBufferCapacity = 256, onBufferOverflow = BufferOverflow.SUSPEND)
     override val events: SharedFlow<CoreEvent> = _events.asSharedFlow()
 
     /** Replies `{ok:true,data:<dataJson>}` for [method]. */
     fun respond(method: String, dataJson: String = "true") {
+        suspendHandlers.remove(method)
         handlers[method] = { RpcResult(ok = true, data = CoreJson.json.parseToJsonElement(dataJson)) }
     }
 
     fun respondWith(method: String, handler: (String) -> RpcResult) {
+        suspendHandlers.remove(method)
         handlers[method] = handler
     }
 
+    fun respondSuspend(method: String, handler: suspend (String) -> RpcResult) {
+        handlers.remove(method)
+        suspendHandlers[method] = handler
+    }
+
     fun fail(method: String, error: String, code: String = "") {
+        suspendHandlers.remove(method)
         handlers[method] = { RpcResult(ok = false, error = error, errorCode = code) }
     }
 
@@ -59,6 +68,7 @@ class FakeCoreBridgeClient : CoreBridgeClient {
 
     override suspend fun callRaw(method: String, payloadJson: String): RpcResult {
         calls += Call(method, payloadJson)
+        suspendHandlers[method]?.let { return it(payloadJson) }
         val h = handlers[method] ?: return RpcResult(ok = false, error = "未知方法: $method", errorCode = "rpc_unknown")
         return h(payloadJson)
     }

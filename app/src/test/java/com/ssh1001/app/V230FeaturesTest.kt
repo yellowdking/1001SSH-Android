@@ -35,6 +35,7 @@ import com.ssh1001.app.features.terminal.TerminalStore
 import com.ssh1001.app.features.terminal.resolveCompletionCategoryTag
 import com.ssh1001.app.shared.Toaster
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -669,8 +670,9 @@ class V230FeaturesTest {
         assertEquals(1, parsedWarn.size)
         val warnEv = parsedWarn.single() as CoreEvent.ComposeUpdateProgress
         assertTrue(warnEv.progress.warning.contains("nocase"))
-        core.respondWith("composeRunUpdate") {
-            core.tryEmit(warnEv)
+        core.respondSuspend("composeRunUpdate") {
+            core.emit(warnEv)
+            delay(1)
             RpcResult(ok = true, data = CoreJson.json.parseToJsonElement("true"))
         }
         ops.directPullImage("sess-dk", "ghcr.io/metatube-community/metatube-server:latest", "/opt/metatube")
