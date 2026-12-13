@@ -286,8 +286,15 @@ fun OpsSheet(
                             }
                         }
                     },
+                    onDirectPullImage = { img ->
+                        ops.directPullImage(sessionId, img) { ok ->
+                            if (ok && img.trim() == pullImageInput.trim()) {
+                                pullImageInput = ""
+                            }
+                        }
+                    },
                     onCheckDockerUpdates = { ops.checkDockerUpdates(sessionId, force = true) },
-                    onUpdateAllDockerImages = { ops.updateAllDockerImages(sessionId) },
+                    onUpdateAllDockerImages = { mode -> ops.updateAllDockerImages(sessionId, mode) },
                     onKillProcess = { proc, force -> confirmKillProcess = proc to force },
                     onDockerAction = { id, act -> ops.dockerAction(sessionId, id, act) },
                     onDockerLogs = { item ->
@@ -367,6 +374,7 @@ fun OpsSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OpsTabBody(
     tabIndex: Int,
@@ -379,8 +387,9 @@ private fun OpsTabBody(
     pullImageInput: String,
     onPullImageInputChange: (String) -> Unit,
     onProxyPullImage: (String) -> Unit,
+    onDirectPullImage: (String) -> Unit,
     onCheckDockerUpdates: () -> Unit,
-    onUpdateAllDockerImages: () -> Unit,
+    onUpdateAllDockerImages: (String) -> Unit,
     onKillProcess: (ProcessItem, Boolean) -> Unit,
     onDockerAction: (containerId: String, action: String) -> Unit,
     onDockerLogs: (DockerContainerItem) -> Unit
@@ -425,12 +434,11 @@ private fun OpsTabBody(
         }
         else -> {
             Column(Modifier.fillMaxSize()) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     AgTextField(
                         value = pullImageInput,
@@ -438,18 +446,36 @@ private fun OpsTabBody(
                         label = "镜像名称",
                         placeholder = "nginx:alpine",
                         mono = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    Button(
-                        onClick = { onProxyPullImage(pullImageInput) },
-                        enabled = !proxyPullBusy && pullImageInput.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = AgAccent)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (proxyPullBusy) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
-                            Spacer(Modifier.width(6.dp))
+                        Button(
+                            onClick = { onDirectPullImage(pullImageInput) },
+                            enabled = !proxyPullBusy && pullImageInput.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = AgSuccess),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (proxyPullBusy) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text("直接拉取", color = Color.White, fontSize = 12.sp)
                         }
-                        Text("代理拉取", color = Color.White, fontSize = 12.sp)
+                        Button(
+                            onClick = { onProxyPullImage(pullImageInput) },
+                            enabled = !proxyPullBusy && pullImageInput.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = AgAccent),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (proxyPullBusy) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text("代理拉取", color = Color.White, fontSize = 12.sp)
+                        }
                     }
                 }
                 if (!proxyPullStatus.isNullOrBlank()) {
@@ -473,12 +499,11 @@ private fun OpsTabBody(
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 4.dp)
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
                                 text = when {
@@ -496,20 +521,26 @@ private fun OpsTabBody(
                                 },
                                 fontSize = 12.sp,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Row(
+                            FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 if (outdatedCount > 0) {
                                     TextButton(
-                                        onClick = onUpdateAllDockerImages,
+                                        onClick = { onUpdateAllDockerImages("direct") },
                                         enabled = !proxyPullBusy && !dockerChecking,
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
-                                        Text("更新全部", color = AgWarning, fontSize = 12.sp)
+                                        Text("直接更新", color = AgSuccess, fontSize = 12.sp)
+                                    }
+                                    TextButton(
+                                        onClick = { onUpdateAllDockerImages("proxy") },
+                                        enabled = !proxyPullBusy && !dockerChecking,
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("代理更新", color = AgWarning, fontSize = 12.sp)
                                     }
                                 }
                                 TextButton(
@@ -540,12 +571,15 @@ private fun OpsTabBody(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(snapshot.containers, key = { it.id }) { item ->
+                            val upd = updateById[item.id]
+                            val targetImage = pickPreferredDockerImage(item.image, upd?.image)
                             ContainerRow(
                                 item = item,
-                                updateStatus = updateById[item.id],
+                                updateStatus = upd,
                                 busy = actionBusy || proxyPullBusy,
                                 onAction = { act -> onDockerAction(item.id, act) },
-                                onProxyUpdate = { onProxyPullImage(item.image) },
+                                onDirectUpdate = { onDirectPullImage(targetImage) },
+                                onProxyUpdate = { onProxyPullImage(targetImage) },
                                 onLogs = { onDockerLogs(item) }
                             )
                         }
@@ -664,6 +698,7 @@ private fun ContainerRow(
     updateStatus: DockerContainerUpdateStatus? = null,
     busy: Boolean,
     onAction: (String) -> Unit,
+    onDirectUpdate: () -> Unit,
     onProxyUpdate: () -> Unit,
     onLogs: () -> Unit
 ) {
@@ -674,7 +709,8 @@ private fun ContainerRow(
         item.state.equals("paused", ignoreCase = true) -> AgWarning
         else -> AgMuted
     }
-    val displayImage = formatDockerImageName(item.image)
+    val preferredImage = pickPreferredDockerImage(item.image, updateStatus?.image)
+    val displayImage = formatDockerImageName(preferredImage)
     val diff = formatDockerVersionDiff(
         imageStale = item.imageStale,
         localCreated = updateStatus?.localCreated?.ifBlank { item.imageCreated } ?: item.imageCreated,
@@ -756,7 +792,10 @@ private fun ContainerRow(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 TextButton(onClick = onLogs) { Text("日志", color = AgCyan, fontSize = 12.sp) }
-                if (item.image.isNotBlank()) {
+                if (preferredImage.isNotBlank()) {
+                    TextButton(onClick = onDirectUpdate, enabled = !busy) {
+                        Text("直接更新", color = AgSuccess, fontSize = 12.sp)
+                    }
                     TextButton(onClick = onProxyUpdate, enabled = !busy) {
                         Text("代理更新", color = AgCyan, fontSize = 12.sp)
                     }

@@ -310,19 +310,30 @@ class OpsStore(
     }
 
     fun proxyPullImage(sessionId: String, image: String, onDone: (Boolean) -> Unit = {}) {
+        pullImage(mode = "proxy", sessionId = sessionId, image = image, onDone = onDone)
+    }
+
+    fun directPullImage(sessionId: String, image: String, onDone: (Boolean) -> Unit = {}) {
+        pullImage(mode = "direct", sessionId = sessionId, image = image, onDone = onDone)
+    }
+
+    private fun pullImage(mode: String, sessionId: String, image: String, onDone: (Boolean) -> Unit = {}) {
         val cleanImg = image.trim()
-        if (sessionId.isBlank() || cleanImg.isEmpty()) return
+        if (sessionId.isBlank() || cleanImg.isEmpty() || sessionId in _state.value.proxyPullBusySessions) return
+        val isDirect = mode == "direct"
+        val rpcMethod = if (isDirect) "dockerDirectPullImage" else "dockerProxyPullImage"
+        val initialStatus = if (isDirect) "直接拉取镜像..." else "代理拉取镜像..."
         val ticket = epoch.get()
         lastPullDoneMessageBySession.remove(sessionId)
         _state.update {
             it.copy(
                 proxyPullBusySessions = it.proxyPullBusySessions + sessionId,
-                proxyPullStatusBySession = it.proxyPullStatusBySession + (sessionId to "拉取镜像...")
+                proxyPullStatusBySession = it.proxyPullStatusBySession + (sessionId to initialStatus)
             )
         }
         scope.launch {
             val res = core.callUnit(
-                "dockerProxyPullImage",
+                rpcMethod,
                 rpc("sessionId" to sessionId, "image" to cleanImg)
             )
             if (ticket != epoch.get()) return@launch
@@ -345,7 +356,7 @@ class OpsStore(
         }
     }
 
-    fun updateAllDockerImages(sessionId: String) {
+    fun updateAllDockerImages(sessionId: String, mode: String = "proxy") {
         if (sessionId.isBlank()) return
         if (sessionId in _state.value.proxyPullBusySessions) return
         val summary = _state.value.dockerUpdatesBySession[sessionId] ?: return
@@ -356,12 +367,15 @@ class OpsStore(
             .distinct()
         if (uniqueImages.isEmpty()) return
 
+        val isDirect = mode == "direct"
+        val rpcMethod = if (isDirect) "dockerDirectPullImage" else "dockerProxyPullImage"
+        val initialStatus = if (isDirect) "直接批量更新中..." else "代理批量更新中..."
         val ticket = epoch.get()
         lastPullDoneMessageBySession.remove(sessionId)
         _state.update {
             it.copy(
                 proxyPullBusySessions = it.proxyPullBusySessions + sessionId,
-                proxyPullStatusBySession = it.proxyPullStatusBySession + (sessionId to "批量更新中...")
+                proxyPullStatusBySession = it.proxyPullStatusBySession + (sessionId to initialStatus)
             )
         }
         scope.launch {
@@ -369,7 +383,7 @@ class OpsStore(
             for (img in uniqueImages) {
                 if (ticket != epoch.get()) return@launch
                 val res = core.callUnit(
-                    "dockerProxyPullImage",
+                    rpcMethod,
                     rpc("sessionId" to sessionId, "image" to img)
                 )
                 if (res.isFailure) {

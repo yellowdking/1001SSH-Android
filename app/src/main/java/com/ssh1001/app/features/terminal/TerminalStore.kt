@@ -622,10 +622,11 @@ class TerminalStore(
         }
     }
 
-    fun updateDockerImage(sessionId: String, image: String) {
+    fun updateDockerImage(sessionId: String, image: String, mode: String = "proxy") {
         val cleanImg = image.trim()
         if (sessionId.isBlank() || cleanImg.isEmpty()) return
         if (sessionId in _state.value.dockerUpdatingImageBySession) return
+        val rpcMethod = if (mode == "direct") "dockerDirectPullImage" else "dockerProxyPullImage"
         lastDockerPullDoneMessageBySession.remove(sessionId)
         mutate { st ->
             st.copy(dockerUpdatingImageBySession = st.dockerUpdatingImageBySession + (sessionId to cleanImg))
@@ -633,7 +634,7 @@ class TerminalStore(
         scope.launch {
             val pullRes = runCatchingNonCancel {
                 core.callUnit(
-                    "dockerProxyPullImage",
+                    rpcMethod,
                     rpc("sessionId" to sessionId, "image" to cleanImg)
                 ).getOrThrow()
             }

@@ -47,7 +47,7 @@ import com.ssh1001.app.shared.theme.MonoFontFamily
 internal fun DockerUpdateFloatingPopup(
     summary: DockerUpdateSummary?,
     updatingImage: String,
-    onUpdateImage: (String) -> Unit,
+    onUpdateImage: (String, String) -> Unit,
     onOpenContainers: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -114,7 +114,7 @@ internal fun DockerUpdateFloatingPopup(
         color = AgPanel.copy(alpha = 0.96f),
         border = BorderStroke(1.dp, AgWarning.copy(alpha = 0.45f)),
         shadowElevation = 6.dp,
-        modifier = modifier.widthIn(min = 250.dp, max = 315.dp)
+        modifier = modifier.widthIn(min = 250.dp, max = 330.dp)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -221,20 +221,38 @@ internal fun DockerUpdateFloatingPopup(
                                 )
                             }
                         }
-                        TextButton(
-                            onClick = { onUpdateImage(item.image) },
-                            enabled = updatingImage.isEmpty() && item.image.isNotBlank(),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                        ) {
-                            if (isUpdating) {
+                        if (isUpdating) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(12.dp),
                                     strokeWidth = 1.5.dp,
                                     color = AgCyan
                                 )
-                                Spacer(Modifier.size(4.dp))
+                                Text("更新中", color = AgCyan, fontSize = 11.sp)
                             }
-                            Text("更新", color = AgCyan, fontSize = 11.sp)
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                TextButton(
+                                    onClick = { onUpdateImage(item.image, "direct") },
+                                    enabled = updatingImage.isEmpty() && item.image.isNotBlank(),
+                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+                                ) {
+                                    Text("直接", color = AgSuccess, fontSize = 11.sp)
+                                }
+                                TextButton(
+                                    onClick = { onUpdateImage(item.image, "proxy") },
+                                    enabled = updatingImage.isEmpty() && item.image.isNotBlank(),
+                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+                                ) {
+                                    Text("代理", color = AgCyan, fontSize = 11.sp)
+                                }
+                            }
                         }
                     }
                 }

@@ -29,6 +29,7 @@ import com.ssh1001.app.core.parseEventBatch
 import com.ssh1001.app.features.ops.DEFAULT_SETIP_PROVINCES
 import com.ssh1001.app.features.ops.OpsStore
 import com.ssh1001.app.features.ops.formatSetipRegionsDisplay
+import com.ssh1001.app.features.ops.pickPreferredDockerImage
 import com.ssh1001.app.features.settings.SettingsStore
 import com.ssh1001.app.features.terminal.TerminalStore
 import com.ssh1001.app.features.terminal.resolveCompletionCategoryTag
@@ -497,6 +498,7 @@ class V230FeaturesTest {
 
         val core = FakeCoreBridgeClient()
         core.respond("dockerProxyPullImage", "true")
+        core.respond("dockerDirectPullImage", "true")
         core.respond("opsInspect", """{"ports":[],"processes":[],"containers":[],"dockerAvailable":true}""")
         core.respond(
             "checkDockerUpdates",
@@ -546,6 +548,36 @@ class V230FeaturesTest {
         ops.updateAllDockerImages("sess-dk")
         advanceUntilIdle()
         assertEquals(1, core.callsOf("dockerProxyPullImage").size)
+
+        // Direct update mode uses dockerDirectPullImage on bulk update, manual pull, and popup update
+        core.emit(ev)
+        runCurrent()
+        ops.updateAllDockerImages("sess-dk", "direct")
+        advanceUntilIdle()
+        assertEquals(1, core.callsOf("dockerDirectPullImage").size)
+
+        ops.directPullImage("sess-dk", "nginx:alpine")
+        advanceUntilIdle()
+        assertEquals(2, core.callsOf("dockerDirectPullImage").size)
+
+        terminal.updateDockerImage("sess-dk", "jc21/nginx-proxy-manager:latest", "direct")
+        advanceUntilIdle()
+        assertEquals(3, core.callsOf("dockerDirectPullImage").size)
+
+        assertEquals(
+            "jc21/nginx-proxy-manager:latest",
+            pickPreferredDockerImage(
+                "sha256:6b906b29aee05da90feb85cd2bb1e4473df2d6b4498fd8a23abcdef123456789",
+                "jc21/nginx-proxy-manager:latest"
+            )
+        )
+        assertEquals(
+            "nginx:alpine",
+            pickPreferredDockerImage(
+                "nginx:alpine",
+                "sha256:1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff"
+            )
+        )
 
         // All-up-to-date summary stays visible briefly then auto-dismisses after 6s
         core.emit(

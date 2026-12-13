@@ -35,6 +35,20 @@ fun formatDockerDate(raw: String?): String {
     return ""
 }
 
+fun isRawDockerImageId(image: String?): Boolean {
+    val s = image?.trim().orEmpty()
+    if (s.isEmpty()) return false
+    return s.startsWith("sha256:", ignoreCase = true) || HEX_ID_REGEX.matches(s)
+}
+
+fun pickPreferredDockerImage(itemImage: String?, updateImage: String?): String {
+    val upd = updateImage?.trim().orEmpty()
+    if (upd.isNotEmpty() && !isRawDockerImageId(upd)) {
+        return upd
+    }
+    return itemImage?.trim().orEmpty()
+}
+
 fun formatDockerImageName(image: String?): String {
     val s = image?.trim().orEmpty()
     if (s.isEmpty()) return ""
