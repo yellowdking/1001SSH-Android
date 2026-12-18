@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 data class KeysUiState(
     val keys: List<SSHKeyMeta> = emptyList(),
@@ -32,6 +33,10 @@ class KeysStore(
     private val _state = MutableStateFlow(KeysUiState())
     val state: StateFlow<KeysUiState> = _state.asStateFlow()
 
+    /** Bumped on lock and each load so stale listSSHKeys responses cannot overwrite newer state. */
+    private val epoch = AtomicInteger(0)
+    private val loadSeq = AtomicInteger(0)
+
     var onMutated: (() -> Unit)? = null
 
     override fun onVaultUnlocked() {
@@ -39,6 +44,8 @@ class KeysStore(
     }
 
     override fun onVaultLocked() {
+        epoch.incrementAndGet()
+        loadSeq.incrementAndGet()
         _state.value = KeysUiState()
     }
 
@@ -47,8 +54,11 @@ class KeysStore(
     }
 
     private suspend fun reload(silent: Boolean) {
+        val ticket = epoch.get()
+        val seq = loadSeq.incrementAndGet()
         _state.update { it.copy(loading = true) }
         val res = runCatchingNonCancel { core.call<List<SSHKeyMeta>>("listSSHKeys").getOrThrow() }
+        if (ticket != epoch.get() || seq != loadSeq.get()) return
         res.onSuccess { list -> _state.update { it.copy(keys = list, loading = false) } }
             .onFailure { err ->
                 _state.update { it.copy(loading = false) }

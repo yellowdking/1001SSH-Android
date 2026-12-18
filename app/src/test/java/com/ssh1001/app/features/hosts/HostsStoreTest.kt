@@ -5,6 +5,7 @@ import com.ssh1001.app.core.JumpMode
 import com.ssh1001.app.core.ServerLatencyResult
 import com.ssh1001.app.core.ServerSaveRequest
 import com.ssh1001.app.core.ServerView
+import com.ssh1001.app.features.keys.KeysStore
 import com.ssh1001.app.shared.Toaster
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -91,10 +92,41 @@ class HostsStoreTest {
         core.respond("listServers", "[]")
         val toasts = collectToasts()
         val store = newStore()
+        var mutatedCount = 0
+        store.onMutated = { mutatedCount++ }
         store.deleteServer("a")
         assertEquals("a", core.callsOf("deleteServer").single().payload["id"]!!.jsonPrimitive.content)
         assertEquals(listOf("已删除主机"), toasts)
         assertEquals(1, core.callsOf("listServers").size)
+        assertEquals(1, mutatedCount)
+    }
+
+    @Test
+    fun deleteServerRefreshesKeysStoreToClearUsageCountAndAllowKeyDelete() = runTest(UnconfinedTestDispatcher()) {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val keysStore = KeysStore(core, backgroundScope + dispatcher, toaster)
+        val hostsStore = newStore()
+        hostsStore.onMutated = { keysStore.refresh() }
+
+        core.respond(
+            "listSSHKeys",
+            """[{"id":"k1","name":"k1","keyType":"ed25519","fingerprint":"SHA256:x","publicKey":"ssh-ed25519 AAA","usageCount":1}]"""
+        )
+        keysStore.refresh()
+        assertEquals(1, keysStore.state.value.keys.single().usageCount)
+
+        core.respond("deleteServer")
+        core.respond("listServers", "[]")
+        core.respond(
+            "listSSHKeys",
+            """[{"id":"k1","name":"k1","keyType":"ed25519","fingerprint":"SHA256:x","publicKey":"ssh-ed25519 AAA","usageCount":0}]"""
+        )
+        hostsStore.deleteServer("srv-1")
+        assertEquals(0, keysStore.state.value.keys.single().usageCount)
+
+        core.respond("deleteSSHKey", "true")
+        keysStore.delete("k1")
+        assertTrue(keysStore.state.value.keys.isEmpty())
     }
 
     @Test

@@ -31,6 +31,10 @@ fun KeyVaultScreen(keys: KeysStore, hosts: HostsStore, onBack: () -> Unit) {
     val servers = hostsState.servers
     val clipboard = LocalClipboardManager.current
 
+    LaunchedEffect(Unit) {
+        keys.refresh()
+    }
+
     var showGenerate by rememberSaveable { mutableStateOf(false) }
     var showImport by rememberSaveable { mutableStateOf(false) }
     var renamingKeyId by rememberSaveable { mutableStateOf<String?>(null) }

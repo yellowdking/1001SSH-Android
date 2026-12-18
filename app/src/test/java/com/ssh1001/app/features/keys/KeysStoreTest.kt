@@ -147,6 +147,24 @@ class KeysStoreTest {
     }
 
     @Test
+    fun vaultLockDiscardsStaleListResponseAndKeepsClearedState() = kotlinx.coroutines.test.runTest(UnconfinedTestDispatcher()) {
+        val gate = kotlinx.coroutines.CompletableDeferred<String>()
+        val gatedCore = FakeCoreBridgeClient()
+        gatedCore.respondSuspend("listSSHKeys") {
+            com.ssh1001.app.core.RpcResult(
+                ok = true,
+                data = com.ssh1001.app.core.CoreJson.json.parseToJsonElement(gate.await())
+            )
+        }
+        val gatedStore = KeysStore(gatedCore, this, toaster)
+        gatedStore.refresh()
+        gatedStore.onVaultLocked()
+        gate.complete("[${keyJson("k1", "stale")}]")
+        assertTrue(gatedStore.state.value.keys.isEmpty())
+        assertFalse(gatedStore.state.value.loading)
+    }
+
+    @Test
     fun keyNameHelpers() {
         assertEquals("a b", sanitizeSshKeyName(" a\tb\n"))
         assertEquals("id_rsa", suggestImportedKeyName("/x/y/id_rsa.pem"))
