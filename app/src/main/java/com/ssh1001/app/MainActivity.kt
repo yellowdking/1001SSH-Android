@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -46,6 +48,7 @@ class MainActivity : FragmentActivity() {
         requestNotificationPermissionOnceIfNeeded()
 
         graph = ViewModelProvider(this, GraphFactory(app))[AppGraph::class.java]
+        graph.lock.touchActivity(SystemClock.elapsedRealtime())
 
         setContent {
             Ssh1001Theme {
@@ -61,8 +64,24 @@ class MainActivity : FragmentActivity() {
         if (bgAt > 0L && graph.lock.shouldAutoLock(bgAt, SystemClock.elapsedRealtime())) {
             // UI locks synchronously (no plaintext frame); the core lock RPC follows asynchronously.
             graph.lock.lockNow()
+        } else {
+            graph.lock.touchActivity(SystemClock.elapsedRealtime())
         }
         graph.onAppStart()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (::graph.isInitialized) {
+            graph.lock.touchActivity(SystemClock.elapsedRealtime())
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::graph.isInitialized) {
+            graph.lock.touchActivity(SystemClock.elapsedRealtime())
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onStop() {

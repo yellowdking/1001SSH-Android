@@ -14,6 +14,3 @@
 
 # ZXing QR Code reader/writer (lets R8 strip unused 1D/Aztec/PDF417 codecs)
 -keep class com.google.zxing.qrcode.** { *; }
-
-# AndroidX Biometric (support fragment reflection under R8)
--keep class androidx.biometric.** { *; }

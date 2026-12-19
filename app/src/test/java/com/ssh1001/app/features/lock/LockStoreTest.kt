@@ -39,10 +39,8 @@ class LockStoreTest {
     private class MemoryKeyProvider : MasterKeyProvider {
         private var key: SecretKey = newKey()
         var masterResetCount = 0
-        var bioResetCount = 0
         override fun getOrCreateKey(): SecretKey = key
         override fun resetMasterKey() { masterResetCount++; rotate() }
-        override fun resetBiometricAuthKey() { bioResetCount++ }
         fun rotate() { key = newKey() }
         private fun newKey(): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     }
@@ -223,7 +221,6 @@ class LockStoreTest {
         core.initResult = Result.failure(IllegalStateException("corrupted vault"))
 
         val prefs = LocalPrefs(InMemoryKeyValueStore())
-        prefs.update { it.copy(biometricLockEnabled = true) }
         val migrator = LegacyGsvaMigrator(dir, LegacyGsvaCodec(kp), prefs, UnconfinedTestDispatcher(testScheduler))
         val cfgProvider = FixedConfigProvider(dir, DeviceKeyStore(File(dir, DeviceKeyStore.FILE_NAME), kp))
         val lock = LockStore(core, backgroundScope, Toaster(), prefs, migrator, cfgProvider, kp)
@@ -238,8 +235,6 @@ class LockStoreTest {
         advanceUntilIdle()
         assertTrue(failRes!!.isFailure)
         assertEquals(1, kp.masterResetCount)
-        assertEquals(1, kp.bioResetCount)
-        assertFalse(prefs.settings.value.biometricLockEnabled)
         assertFalse(legacyFile.exists())
 
         // Once core.init succeeds on retry, resetVault succeeds cleanly

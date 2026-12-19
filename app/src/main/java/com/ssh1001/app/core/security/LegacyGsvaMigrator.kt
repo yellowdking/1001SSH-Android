@@ -197,10 +197,8 @@ class LegacyGsvaMigrator(
     }
 
     private fun applyLocalPrefs(s: LegacySettings, mode: Byte, hasPassword: Boolean) {
-        val biometric = !hasPassword && (mode == LegacyGsvaCodec.MODE_BIOMETRIC || s.biometricLockEnabled)
         prefs.update {
             it.copy(
-                biometricLockEnabled = biometric,
                 autoLockMinutes = s.autoLockMinutes,
                 touchCursorMode = s.touchCursorMode,
                 touchCursorSensitivity = s.touchCursorSensitivity,

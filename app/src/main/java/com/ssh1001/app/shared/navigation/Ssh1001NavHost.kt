@@ -2,6 +2,7 @@ package com.ssh1001.app.shared.navigation
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -105,13 +106,24 @@ fun Ssh1001Root(graph: AppGraph) {
             lockState.locked -> {
                 VaultLockScreen(
                     lockState = lockState,
-                    masterKeyProvider = graph.masterKeyProvider,
                     onUnlockPassword = { pw, done -> graph.lock.unlockWithPassword(pw, done) },
-                    onUnlockBiometric = { done -> graph.lock.unlockWithBiometricVerified(done) },
                     onResetCorruptedVault = { done -> graph.lock.resetVault(done) }
                 )
             }
             else -> {
+                val localSettings by graph.settings.localSettings.collectAsStateWithLifecycle()
+                LaunchedEffect(lockState.hasPassword, localSettings.autoLockMinutes) {
+                    if (!lockState.hasPassword || localSettings.autoLockMinutes <= 0) return@LaunchedEffect
+                    graph.lock.touchActivity(SystemClock.elapsedRealtime())
+                    while (true) {
+                        kotlinx.coroutines.delay(15_000L)
+                        val last = graph.lock.lastActivityElapsedMs
+                        if (graph.lock.shouldAutoLock(last, SystemClock.elapsedRealtime())) {
+                            graph.lock.lockNow()
+                            break
+                        }
+                    }
+                }
                 Ssh1001UnlockedContent(
                     graph = graph,
                     activeCount = activeCount,
@@ -241,7 +253,7 @@ private fun Ssh1001UnlockedContent(
             ) {
                 composable(Routes.SERVERS) {
                     val lockState by graph.lock.state.collectAsStateWithLifecycle()
-                    val canLock = lockState.hasPassword || lockState.biometricEnabled
+                    val canLock = lockState.hasPassword
                     ServersScreen(
                         hosts = graph.hosts,
                         keys = graph.keys,

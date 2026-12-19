@@ -32,9 +32,9 @@ android {
         applicationId = "com.ssh1001.app"
         minSdk = 29
         targetSdk = 35
-        // Synchronized with root VERSION = "2.7.9" -> versionCode = 20709, versionName = "2.7.9"
-        versionCode = 20709
-        versionName = "2.7.9"
+        // Synchronized with root VERSION = "2.8.0" -> versionCode = 20800, versionName = "2.8.0"
+        versionCode = 20800
+        versionName = "2.8.0"
         require(versionCode == appVersionCode && versionName == appVersionName) {
             "app/build.gradle.kts version ($versionName / $versionCode) must match VERSION ($appVersionName / $appVersionCode)"
         }
@@ -158,7 +158,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.navigation:navigation-compose:2.8.4")
-    implementation("androidx.biometric:biometric:1.1.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")

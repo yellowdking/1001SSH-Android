@@ -77,6 +77,7 @@ internal fun CoreEventEnvelope.toCoreEvent(): CoreEvent = when (type) {
         val normalized = if (ev.sessionId.isBlank() && sessionId.isNotBlank()) ev.copy(sessionId = sessionId) else ev
         CoreEvent.ProxyDownloadProgress(normalized)
     } ?: CoreEvent.Unknown(type)
+    "webdav:status" -> webdav?.let { CoreEvent.WebdavStatus(it) } ?: CoreEvent.Unknown(type)
     "vault:locked" -> CoreEvent.VaultLocked
     else -> CoreEvent.Unknown(type)
 }

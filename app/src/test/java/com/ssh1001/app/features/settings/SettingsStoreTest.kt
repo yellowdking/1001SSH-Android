@@ -55,5 +55,47 @@ class SettingsStoreTest {
 
         store.onVaultLocked()
         assertEquals(null, store.updateResult.value)
+        assertFalse(store.webdavView.value.configured)
+    }
+
+    @Test
+    fun webdavRequestPreservesHiddenSavedFieldsAndClearsCleanly() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCoreBridgeClient()
+        core.respond(
+            "getWebDAVConfig",
+            """{"configured":true,"enabled":true,"hasUrl":true,"hasUsername":true,"hasPassword":true,"hasSyncPassword":true,"insecureSkipVerify":true}"""
+        )
+        core.respond(
+            "clearWebDAVConfig",
+            """{"configured":false,"enabled":false,"hasUrl":false,"hasUsername":false,"hasPassword":false,"hasSyncPassword":false,"insecureSkipVerify":false}"""
+        )
+        val prefs = LocalPrefs(InMemoryKeyValueStore())
+        val store = SettingsStore(core, backgroundScope, Toaster(), prefs)
+
+        store.loadWebdavConfig()
+        advanceUntilIdle()
+        val view = store.webdavView.value
+        assertTrue(view.configured)
+        assertTrue(view.hasUrl)
+        assertTrue(view.hasUsername)
+
+        val keepReq = buildWebdavRequest(
+            view = view,
+            enabled = false,
+            urlInput = "",
+            usernameInput = "",
+            passwordInput = "",
+            syncPasswordInput = "",
+            insecureSkipVerify = true
+        )
+        assertTrue(keepReq.keepExistingUrl)
+        assertTrue(keepReq.keepExistingUsername)
+        assertTrue(keepReq.keepExistingPassword)
+        assertTrue(keepReq.keepExistingSyncPassword)
+
+        store.clearWebdavConfig()
+        advanceUntilIdle()
+        assertFalse(store.webdavView.value.configured)
+        assertFalse(store.webdavView.value.hasUrl)
     }
 }

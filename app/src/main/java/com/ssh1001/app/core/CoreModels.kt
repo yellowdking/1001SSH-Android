@@ -39,6 +39,52 @@ data class VaultLockState(
     val schemaVersion: Int = 0
 )
 
+@Serializable
+data class WebDAVSyncSaveRequest(
+    val enabled: Boolean = false,
+    val url: String = "",
+    val keepExistingUrl: Boolean = false,
+    val username: String = "",
+    val keepExistingUsername: Boolean = false,
+    val password: String = "",
+    val keepExistingPassword: Boolean = false,
+    val syncPassword: String = "",
+    val keepExistingSyncPassword: Boolean = false,
+    val insecureSkipVerify: Boolean = false
+)
+
+@Serializable
+data class WebDAVSyncView(
+    val configured: Boolean = false,
+    val enabled: Boolean = false,
+    val hasUrl: Boolean = false,
+    val hasUsername: Boolean = false,
+    val hasPassword: Boolean = false,
+    val hasSyncPassword: Boolean = false,
+    val insecureSkipVerify: Boolean = false,
+    val lastSyncAt: String = "",
+    val syncing: Boolean = false,
+    val lastError: String = ""
+)
+
+@Serializable
+data class WebDAVTestResult(
+    val ok: Boolean = false,
+    val latencyMs: Long = 0,
+    val remoteExists: Boolean = false,
+    val message: String = ""
+)
+
+@Serializable
+data class WebDAVRestoreResult(
+    val serverCount: Int = 0,
+    val keyCount: Int = 0,
+    val shortcutCount: Int = 0,
+    val templateCount: Int = 0,
+    val tunnelCount: Int = 0,
+    val syncedAt: String = ""
+)
+
 // ---- Hosts ----
 
 @Serializable
@@ -951,7 +997,8 @@ data class CoreEventEnvelope(
     val composeProgress: ComposeUpdateProgressEvent? = null,
     val dockerUpdate: DockerUpdateSummary? = null,
     val remoteProxy: RemoteProxyStatus? = null,
-    val proxyDownload: ProxyDownloadProgressEvent? = null
+    val proxyDownload: ProxyDownloadProgressEvent? = null,
+    val webdav: WebDAVSyncView? = null
 )
 
 // ---- Legacy Android vault import (importLegacyVault RPC) ----

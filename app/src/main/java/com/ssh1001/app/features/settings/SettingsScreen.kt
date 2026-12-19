@@ -152,6 +152,7 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsWebdavCard(settings = settings)
             SettingsAppProxyCard(settings = settings)
             SettingsTouchCursorCard(settings = settings)
             SettingsSecuritySection(settings = settings, lock = lock, hosts = hosts)

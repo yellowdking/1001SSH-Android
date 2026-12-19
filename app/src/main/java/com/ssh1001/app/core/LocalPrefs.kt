@@ -27,7 +27,6 @@ class InMemoryKeyValueStore : KeyValueStore {
 /** Android-only preferences that do not exist in the Go core's AppSettings. */
 data class LocalSettings(
     val theme: String = "jade_ice",
-    val biometricLockEnabled: Boolean = false,
     val autoLockMinutes: Int = 0,
     val touchCursorMode: String = "auto",
     val touchCursorSensitivity: String = "balanced",
@@ -40,7 +39,6 @@ class LocalPrefs(private val store: KeyValueStore) {
 
     private fun read() = LocalSettings(
         theme = store.getString(K_THEME, "jade_ice"),
-        biometricLockEnabled = store.getBoolean(K_BIOMETRIC, false),
         autoLockMinutes = store.getInt(K_AUTO_LOCK, 0).coerceIn(0, 1440),
         touchCursorMode = store.getString(K_TOUCH_MODE, "auto"),
         touchCursorSensitivity = store.getString(K_TOUCH_SENS, "balanced"),
@@ -50,7 +48,6 @@ class LocalPrefs(private val store: KeyValueStore) {
     fun update(transform: (LocalSettings) -> LocalSettings) {
         val next = transform(_settings.value)
         store.putString(K_THEME, next.theme)
-        store.putBoolean(K_BIOMETRIC, next.biometricLockEnabled)
         store.putInt(K_AUTO_LOCK, next.autoLockMinutes.coerceIn(0, 1440))
         store.putString(K_TOUCH_MODE, next.touchCursorMode)
         store.putString(K_TOUCH_SENS, next.touchCursorSensitivity)
@@ -63,7 +60,6 @@ class LocalPrefs(private val store: KeyValueStore) {
 
     private companion object {
         const val K_THEME = "ui_skin_theme"
-        const val K_BIOMETRIC = "biometric_lock_enabled"
         const val K_AUTO_LOCK = "auto_lock_minutes"
         const val K_TOUCH_MODE = "touch_cursor_mode"
         const val K_TOUCH_SENS = "touch_cursor_sensitivity"

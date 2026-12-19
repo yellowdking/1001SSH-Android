@@ -464,11 +464,11 @@ class NavigationPolicyTest {
         val versionFile = sequenceOf(File("../VERSION"), File("VERSION")).firstOrNull { it.isFile }
             ?: error("Could not locate root VERSION file")
         val versionName = versionFile.readText().trim()
-        assertEquals("2.7.9", versionName)
+        assertEquals("2.8.0", versionName)
         val parts = versionName.substringBefore('+').substringBefore('-').split('.').map { it.toInt() }
         assertEquals(3, parts.size)
         val versionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
-        assertEquals(20709, versionCode)
+        assertEquals(20800, versionCode)
 
         val navHostText = File(sharedDir, "navigation/Ssh1001NavHost.kt").readText()
         assertFalse(

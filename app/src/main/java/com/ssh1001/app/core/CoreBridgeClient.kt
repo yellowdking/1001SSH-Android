@@ -39,6 +39,7 @@ sealed interface CoreEvent {
     data class DockerUpdateAvailable(val summary: DockerUpdateSummary) : CoreEvent
     data class ProxySessionStatus(val status: RemoteProxyStatus) : CoreEvent
     data class ProxyDownloadProgress(val progress: ProxyDownloadProgressEvent) : CoreEvent
+    data class WebdavStatus(val view: WebDAVSyncView) : CoreEvent
     data object VaultLocked : CoreEvent
     data class Unknown(val type: String) : CoreEvent
 }

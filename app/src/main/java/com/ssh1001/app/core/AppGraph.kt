@@ -138,6 +138,15 @@ class AppGraph(private val app: Ssh1001App) : ViewModel() {
             settings.refresh()
             sync.onVaultUnlocked()
         }
+        settings.onWebdavRestored = {
+            hosts.refresh()
+            keys.refresh()
+            tools.refresh()
+            tunnels.refresh()
+            snapshots.refresh()
+            settings.refresh()
+            sync.onVaultUnlocked()
+        }
 
         // Propagate lock transitions to every slice store.
         scope.launch {

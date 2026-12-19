@@ -1,13 +1,13 @@
 # 1001SSH Android
 
-**1001SSH** 的 Android 配套客户端（`v2.7.9`，`minSdk 29` / Android 10+，包名 `com.ssh1001.app`），采用统一「如玉似冰」浅灰阶主题，与桌面端 [1001SSH](https://github.com/yellowdking/1001SSH) 共用同一核心引擎并支持多端同步。
+**1001SSH** 的 Android 配套客户端（`v2.8.0`，`minSdk 29` / Android 10+，包名 `com.ssh1001.app`），采用统一「如玉似冰」浅灰阶主题，与桌面端 [1001SSH](https://github.com/yellowdking/1001SSH) 共用同一核心引擎并支持多端同步。
 
-![Release](https://img.shields.io/badge/Release-v2.7.9-10b981?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v2.8.0-10b981?style=flat-square)
 ![Platform](https://img.shields.io/badge/Platform-Android%2010%2B-38bdf8?style=flat-square)
 
 ## 功能概览
 
-- **本地保险库与快照**：支持主密码与生物识别解锁、本地配置快照创建与一键恢复。
+- **本地保险库与加密同步**：设备硬件密钥绑定存储、密码锁定与自动锁定、WebDAV 加密自动同步与快照恢复。
 - **多端同步**：支持与桌面端 [1001SSH](https://github.com/yellowdking/1001SSH) 配对推送、离线收件箱及扫码/房间码直传，支持自建中继：
   ```bash
   docker run --rm -v synctool_data:/data bbplin/synctool:latest init --public-host <公网IP>
@@ -19,7 +19,7 @@
 
 ## 下载与安装
 
-前往 **[Releases](https://github.com/yellowdking/1001SSH-Android/releases)** 下载 `v2.7.9` APK：`1001SSH-Android-v2.7.9-release.apk`。
+前往 **[Releases](https://github.com/yellowdking/1001SSH-Android/releases)** 下载 `v2.8.0` APK：`1001SSH-Android-v2.8.0-release.apk`。
 
 ## 本地开发与构建
 

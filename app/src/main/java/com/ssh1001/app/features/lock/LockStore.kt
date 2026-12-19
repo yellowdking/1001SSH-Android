@@ -26,7 +26,6 @@ data class LockUiState(
     /** UI-level lock: core locked, or a legacy password vault still awaiting its password. */
     val locked: Boolean = false,
     val hasPassword: Boolean = false,
-    val biometricEnabled: Boolean = false,
     val startupError: String? = null,
     val pendingLegacyPassword: Boolean = false
 )
@@ -40,23 +39,28 @@ class LockStore(
     private val configProvider: CoreInitConfigProvider,
     private val masterKeyProvider: MasterKeyProvider? = null
 ) {
-    private val _state = MutableStateFlow(LockUiState(biometricEnabled = localPrefs.settings.value.biometricLockEnabled))
+    private val _state = MutableStateFlow(LockUiState())
     val state: StateFlow<LockUiState> = _state.asStateFlow()
+
+    @Volatile
+    var lastActivityElapsedMs: Long = 0L
+        private set
 
     private var coreInitialized = false
 
     init {
-        scope.launch {
-            localPrefs.settings.collect { s ->
-                _state.update { it.copy(biometricEnabled = s.biometricLockEnabled) }
-            }
-        }
         scope.launch {
             core.events.collect { ev ->
                 if (ev is CoreEvent.VaultLocked && coreInitialized) {
                     _state.update { it.copy(locked = true) }
                 }
             }
+        }
+    }
+
+    fun touchActivity(elapsedMs: Long) {
+        if (elapsedMs > 0L) {
+            lastActivityElapsedMs = elapsedMs
         }
     }
 
@@ -88,15 +92,10 @@ class LockStore(
             else -> Unit
         }
 
-        var coreLocked = false
-        val snapshot = _state.value
-        if (!pending && localPrefs.settings.value.biometricLockEnabled && !snapshot.hasPassword) {
-            coreLocked = core.callUnit("lockVault").isSuccess
-        }
         _state.update {
             it.copy(
                 initialized = true,
-                locked = coreLocked || pending,
+                locked = pending,
                 pendingLegacyPassword = pending
             )
         }
@@ -144,23 +143,6 @@ class LockStore(
         }
     }
 
-    /** Called after the OS biometric / device-credential prompt succeeded. */
-    fun unlockWithBiometricVerified(onResult: (Result<Unit>) -> Unit = {}) {
-        scope.launch {
-            if (_state.value.hasPassword) {
-                onResult(Result.failure(IllegalStateException("请输入主密码")))
-                return@launch
-            }
-            val res = core.callUnit("unlockVault", rpc("password" to ""))
-            res.onSuccess {
-                refreshCoreLockState()
-                _state.update { it.copy(locked = false) }
-                runPostUnlockMigration()
-            }
-            onResult(res)
-        }
-    }
-
     private suspend fun runPostUnlockMigration() {
         if (!migrator.hasLegacyVault()) return
         when (val outcome = migrator.migrateAtBootstrap(core)) {
@@ -170,21 +152,20 @@ class LockStore(
         }
     }
 
-    /** Locks immediately (UI first, so no plaintext frame is shown); no-op without password/biometric protection. */
+    /** Locks immediately (UI first, so no plaintext frame is shown); no-op without password protection. */
     fun lockNow() {
         val s = _state.value
-        if (!s.initialized || s.locked || (!s.hasPassword && !s.biometricEnabled)) return
+        if (!s.initialized || s.locked || !s.hasPassword) return
         _state.update { it.copy(locked = true) }
         scope.launch { core.callUnit("lockVault") }
     }
 
-    fun shouldAutoLock(backgroundedAtElapsedMs: Long, nowElapsedMs: Long): Boolean {
+    fun shouldAutoLock(sinceElapsedMs: Long, nowElapsedMs: Long): Boolean {
         val s = _state.value
         val minutes = localPrefs.settings.value.autoLockMinutes
-        if (!s.initialized || s.locked || minutes <= 0) return false
-        if (!s.hasPassword && !s.biometricEnabled) return false
-        if (backgroundedAtElapsedMs <= 0L || nowElapsedMs < backgroundedAtElapsedMs) return false
-        return nowElapsedMs - backgroundedAtElapsedMs >= minutes * 60_000L
+        if (!s.initialized || s.locked || !s.hasPassword || minutes <= 0) return false
+        if (sinceElapsedMs <= 0L || nowElapsedMs < sinceElapsedMs) return false
+        return nowElapsedMs - sinceElapsedMs >= minutes * 60_000L
     }
 
     /** Backup + recreate the vault (`resetVaultWithBackup`); also the escape hatch when init failed. */
@@ -193,9 +174,7 @@ class LockStore(
             val res: Result<Unit> = if (!coreInitialized) {
                 runCatchingNonCancel {
                     masterKeyProvider?.resetMasterKey()
-                    masterKeyProvider?.resetBiometricAuthKey()
                     migrator.discardLegacy()
-                    localPrefs.update { it.copy(biometricLockEnabled = false) }
                     configProvider.discardLocalVault()
                     bootstrap()
                     val err = _state.value.startupError
@@ -204,13 +183,12 @@ class LockStore(
             } else {
                 core.callUnit("resetVaultWithBackup").onSuccess {
                     migrator.discardLegacy()
-                    localPrefs.update { it.copy(biometricLockEnabled = false) }
                     refreshCoreLockState()
                     _state.update { it.copy(locked = false, pendingLegacyPassword = false, startupError = null) }
                 }
             }
-            res.onSuccess { toaster.show("已备份旧文件并重置保险库") }
-                .onFailure { toaster.show("重置保险库失败: ${it.message}") }
+            res.onSuccess { toaster.show("已备份旧文件并重置") }
+                .onFailure { toaster.show("重置失败: ${it.message}") }
             onResult(res)
         }
     }
@@ -219,21 +197,11 @@ class LockStore(
         scope.launch {
             val res = core.callUnit("setVaultPassword", rpc("currentPassword" to current, "newPassword" to next))
             res.onSuccess {
-                if (next.isNotEmpty()) localPrefs.update { it.copy(biometricLockEnabled = false) }
                 refreshCoreLockState()
                 _state.update { it.copy(locked = false) }
-                toaster.show(if (next.isEmpty()) "已移除主密码" else "主密码已更新")
+                toaster.show(if (next.isEmpty()) "已关闭锁定" else "已更新锁定密码")
             }.onFailure { toaster.show(it.message ?: "操作失败") }
             onResult(res)
         }
-    }
-
-    fun setBiometricLockEnabled(enabled: Boolean, onResult: (Result<Unit>) -> Unit = {}) {
-        if (enabled && _state.value.hasPassword) {
-            onResult(Result.failure(IllegalStateException("已设置主密码，无法同时启用生物识别锁")))
-            return
-        }
-        localPrefs.update { it.copy(biometricLockEnabled = enabled) }
-        onResult(Result.success(Unit))
     }
 }

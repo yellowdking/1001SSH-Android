@@ -35,15 +35,15 @@ internal fun MasterPasswordDialog(
     val submit: () -> Unit = submit@{
         if (busy) return@submit
         if (!hasExisting && next.isBlank()) {
-            err = if (next.isEmpty()) "请输入新主密码" else "主密码不能仅包含空白字符"
+            err = if (next.isEmpty()) "请输入新密码" else "密码不能仅包含空白字符"
             return@submit
         }
         if (hasExisting && next.isNotEmpty() && next.isBlank()) {
-            err = "主密码不能仅包含空白字符"
+            err = "密码不能仅包含空白字符"
             return@submit
         }
         if (next != confirm) {
-            err = "两次输入的新密码不一致"
+            err = "两次输入的密码不一致"
             return@submit
         }
         busy = true
@@ -57,22 +57,22 @@ internal fun MasterPasswordDialog(
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         containerColor = AgPanel,
-        title = { Text(if (hasExisting) "修改主密码" else "设置主密码", color = AgText) },
+        title = { Text(if (hasExisting) "修改锁定密码" else "设置锁定密码", color = AgText) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (hasExisting) {
-                    AgPasswordField(current, { current = it; err = null }, "当前主密码", enabled = !busy)
+                    AgPasswordField(current, { current = it; err = null }, "当前密码", enabled = !busy)
                 }
                 AgPasswordField(
                     next,
                     { next = it; err = null },
-                    if (hasExisting) "新主密码（留空则移除）" else "新主密码",
+                    if (hasExisting) "新密码（留空则关闭）" else "新密码",
                     enabled = !busy
                 )
                 AgPasswordField(
                     confirm,
                     { confirm = it; err = null },
-                    "确认新主密码",
+                    "确认新密码",
                     enabled = !busy,
                     imeAction = ImeAction.Done,
                     onDone = submit
