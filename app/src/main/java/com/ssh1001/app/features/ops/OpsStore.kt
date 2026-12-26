@@ -541,6 +541,7 @@ class OpsStore(
                 val draft = SetipServerConfig(
                     serverId = insp.serverId.ifBlank { serverId },
                     mode = insp.mode.ifBlank { SetipRunMode.LOCAL },
+                    mirror = insp.mirror,
                     rules = insp.rules,
                     forwards = insp.forwards,
                     whitelistV4 = insp.whitelistV4,

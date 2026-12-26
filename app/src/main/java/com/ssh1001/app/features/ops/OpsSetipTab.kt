@@ -436,6 +436,15 @@ internal fun OpsSetipTab(
                     placeholder = "1.2.3.4 10.0.0.0/8",
                     mono = true
                 )
+                AgTextField(
+                    value = draft.mirror,
+                    onValueChange = { v ->
+                        ops.updateSetipDraft(sessionId, serverId) { it.copy(mirror = v) }
+                    },
+                    label = "下载加速",
+                    placeholder = "https://...",
+                    mono = true
+                )
                 AgSwitchRow(
                     label = "NPM 规则",
                     checked = draft.enableNpm,

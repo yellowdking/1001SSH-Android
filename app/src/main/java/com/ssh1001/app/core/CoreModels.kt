@@ -830,6 +830,7 @@ data class SetipPortForwardSpec(
 data class SetipServerConfig(
     val serverId: String = "",
     val mode: String = SetipRunMode.LOCAL,
+    val mirror: String = "",
     val rules: List<SetipRuleSpec> = emptyList(),
     val forwards: List<SetipPortForwardSpec> = emptyList(),
     val whitelistV4: String = "",
@@ -867,6 +868,7 @@ data class SetipInspectResult(
     val arch: String = "",
     val unconfirmed: Boolean = false,
     val mode: String = SetipRunMode.LOCAL,
+    val mirror: String = "",
     val paused: Boolean = false,
     val enableCron: Boolean = false,
     val rules: List<SetipRuleSpec> = emptyList(),
