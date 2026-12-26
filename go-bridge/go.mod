@@ -3,11 +3,12 @@ module github.com/yellowdking/1001SSH-Android/gobridge
 go 1.26.0
 
 require (
-	github.com/yellowdking/1001SSH/core v0.0.0-20261226054120-4e7707b726af
+	github.com/yellowdking/1001SSH/core v0.0.0-20261226064427-80b9e2387713
 	golang.org/x/mobile v0.0.0-20261202152028-1141fba19917
 )
 
 require (
+	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/kr/fs v0.1.0 // indirect
 	github.com/pkg/sftp v1.13.9 // indirect
