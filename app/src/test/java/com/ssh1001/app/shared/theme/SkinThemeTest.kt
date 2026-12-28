@@ -1,6 +1,7 @@
-package com.ssh1001.app
+package com.ssh1001.app.shared.theme
 
 import androidx.compose.ui.graphics.Color
+import com.ssh1001.app.FakeCoreBridgeClient
 import com.ssh1001.app.core.AppSettings
 import com.ssh1001.app.core.CoreJson
 import com.ssh1001.app.core.InMemoryKeyValueStore
@@ -11,17 +12,6 @@ import com.ssh1001.app.features.terminal.AnsiParser
 import com.ssh1001.app.features.terminal.TerminalBuffer
 import com.ssh1001.app.features.terminal.TerminalColors
 import com.ssh1001.app.shared.Toaster
-import com.ssh1001.app.shared.theme.AgAccent
-import com.ssh1001.app.shared.theme.AgBg
-import com.ssh1001.app.shared.theme.AgBorder
-import com.ssh1001.app.shared.theme.AgCyan
-import com.ssh1001.app.shared.theme.AgPanel
-import com.ssh1001.app.shared.theme.AgSkin
-import com.ssh1001.app.shared.theme.AgSurface
-import com.ssh1001.app.shared.theme.AgText
-import com.ssh1001.app.shared.theme.AgThemeState
-import com.ssh1001.app.shared.theme.buildColorScheme
-import com.ssh1001.app.shared.theme.palette
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -41,7 +31,7 @@ import kotlin.math.min
 import kotlin.math.pow
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class V240SkinThemeTest {
+class SkinThemeTest {
 
     @After
     fun resetSkinToJadeIce() {

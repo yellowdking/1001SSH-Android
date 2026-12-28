@@ -8,6 +8,7 @@ import com.ssh1001.app.core.CompletionItem
 import com.ssh1001.app.core.CoreEvent
 import com.ssh1001.app.core.CoreJson
 import com.ssh1001.app.core.LocalSettings
+import com.ssh1001.app.core.RpcResult
 import com.ssh1001.app.core.ServerView
 import com.ssh1001.app.core.SessionInfo
 import com.ssh1001.app.core.SessionStatus
@@ -18,7 +19,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
@@ -31,7 +31,7 @@ import java.io.File
 import java.util.concurrent.Executor
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class SmartAutocompleteV222Test {
+class SmartAutocompleteTest {
 
     private val directExecutor = Executor { it.run() }
 
@@ -266,7 +266,7 @@ class SmartAutocompleteV222Test {
                 status = SessionStatus.CONNECTED,
                 homeDir = "/root"
             )
-            com.ssh1001.app.core.RpcResult(
+            RpcResult(
                 ok = true,
                 data = CoreJson.json.parseToJsonElement(CoreJson.json.encodeToString(info))
             )
@@ -275,7 +275,7 @@ class SmartAutocompleteV222Test {
             val inp = CoreJson.json.parseToJsonElement(payloadJson)
                 .let { it as kotlinx.serialization.json.JsonObject }["input"]!!.jsonPrimitive.content
             val item = CompletionItem(command = "$inp-hit", insertText = "$inp-hit", source = "dir")
-            com.ssh1001.app.core.RpcResult(
+            RpcResult(
                 ok = true,
                 data = CoreJson.json.parseToJsonElement(CoreJson.json.encodeToString(listOf(item)))
             )
@@ -375,5 +375,74 @@ class SmartAutocompleteV222Test {
                 quotedPathCtx
             )
         )
+    }
+
+    @Test
+    fun eightChipSmartAutocompleteAndTwoCharCategoryTagMapping() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCoreBridgeClient()
+        core.respondWith("connectServer") {
+            val info = SessionInfo(
+                sessionId = "sess-ac",
+                serverId = "srv-1",
+                serverName = "Prod-1",
+                status = SessionStatus.CONNECTED,
+                homeDir = "/root"
+            )
+            RpcResult(ok = true, data = CoreJson.json.parseToJsonElement(CoreJson.json.encodeToString(info)))
+        }
+        core.respondWith("suggestCommands") {
+            val items = (1..10).map { idx ->
+                CompletionItem(
+                    command = "cmd-$idx",
+                    description = "desc-$idx",
+                    category = "命令",
+                    source = "builtin",
+                    insertText = "cmd-$idx ",
+                    score = 900 - idx
+                )
+            }
+            RpcResult(ok = true, data = CoreJson.json.parseToJsonElement(CoreJson.json.encodeToString(items)))
+        }
+
+        val store = TerminalStore(
+            core = core,
+            scope = backgroundScope + UnconfinedTestDispatcher(testScheduler),
+            toaster = Toaster(),
+            appSettings = MutableStateFlow(AppSettings()),
+            localSettings = MutableStateFlow(LocalSettings()),
+            writeExecutor = directExecutor
+        )
+
+        store.openSession(ServerView(id = "srv-1", name = "Prod-1"))
+        store.requestCompletions("sess-ac", "c")
+        runCurrent()
+
+        assertEquals(8, store.state.value.completions.size)
+        assertEquals(
+            (1..8).map { "cmd-$it" },
+            store.state.value.completions.map { it.command }
+        )
+
+        // Verify all 13 crisp 2-char category tags map accurately across unified Go core categories & sources
+        val expectedTags = listOf(
+            CompletionItem(source = "dir") to "目录",
+            CompletionItem(source = "file") to "文件",
+            CompletionItem(source = "subcmd", category = "容器") to "容器",
+            CompletionItem(source = "subcmd", category = "镜像") to "镜像",
+            CompletionItem(source = "subcmd", category = "服务") to "服务",
+            CompletionItem(source = "subcmd", category = "Compose") to "编排",
+            CompletionItem(source = "subcmd", category = "分支") to "分支",
+            CompletionItem(source = "subcmd", category = "端口") to "端口",
+            CompletionItem(source = "subcmd", category = "地区") to "区域",
+            CompletionItem(source = "flag") to "参数",
+            CompletionItem(source = "builtin", category = "命令") to "命令",
+            CompletionItem(source = "shortcut", category = "快捷") to "快捷",
+            CompletionItem(source = "history_local", category = "本机历史") to "历史"
+        )
+        for ((item, tag) in expectedTags) {
+            val (resolvedTag, _) = resolveCompletionCategoryTag(item)
+            assertEquals(tag, resolvedTag)
+            assertEquals(2, resolvedTag.length)
+        }
     }
 }

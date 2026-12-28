@@ -3,13 +3,20 @@ package com.ssh1001.app.features.terminal
 import com.ssh1001.app.FakeCoreBridgeClient
 import com.ssh1001.app.core.AppSettings
 import com.ssh1001.app.core.CompletionItem
+import com.ssh1001.app.core.ComposeImageUpdateItem
+import com.ssh1001.app.core.ComposeUpdatePrompt
 import com.ssh1001.app.core.CoreEvent
 import com.ssh1001.app.core.CoreJson
 import com.ssh1001.app.core.HostMetrics
 import com.ssh1001.app.core.LocalSettings
+import com.ssh1001.app.core.RemoteProxyStatus
+import com.ssh1001.app.core.RpcResult
 import com.ssh1001.app.core.ServerView
 import com.ssh1001.app.core.SessionInfo
 import com.ssh1001.app.core.SessionStatus
+import com.ssh1001.app.core.SetipSyncPromptEvent
+import com.ssh1001.app.core.parseEventBatch
+import com.ssh1001.app.core.sessionProxyGetStatus
 import com.ssh1001.app.shared.Toaster
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +28,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -353,5 +361,272 @@ class TerminalStoreTest {
             "# comment\ncat <<'EOF' > /tmp/a\n\n# keep\nhello\nEOF\necho done\n"
         )
         assertEquals(listOf("cat <<'EOF' > /tmp/a", "", "# keep", "hello", "EOF", "echo done"), heredocLines)
+    }
+
+    @Test
+    fun composeUpdatePromptBarSlotDirectProxyDismissAndCwdTransitionHide() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCoreBridgeClient()
+        core.respondWith("connectServer") {
+            val info = SessionInfo(
+                sessionId = "sess-1",
+                serverId = "srv-1",
+                serverName = "Docker-1",
+                status = SessionStatus.CONNECTED,
+                homeDir = "/opt/app"
+            )
+            RpcResult(ok = true, data = CoreJson.json.parseToJsonElement(CoreJson.json.encodeToString(info)))
+        }
+        core.respond("composeRunUpdate", "true")
+        core.respond("setipPushLists", """{"serverId":"srv-1","mode":"local","rules":[],"lastPushedListAt":"2026-12-08T00:00:00Z"}""")
+
+        val store = TerminalStore(
+            core = core,
+            scope = backgroundScope + UnconfinedTestDispatcher(testScheduler),
+            toaster = Toaster(),
+            appSettings = MutableStateFlow(AppSettings()),
+            localSettings = MutableStateFlow(LocalSettings()),
+            writeExecutor = directExecutor
+        )
+
+        store.openSession(ServerView(id = "srv-1", name = "Docker-1", defaultRemotePath = "/opt/app"))
+
+        // 1. Parse & emit compose:update-available
+        val rawAvailable = """
+            [{
+              "type":"compose:update-available",
+              "sessionId":"sess-1",
+              "dir":"/opt/app",
+              "composePrompt":{
+                "sessionId":"sess-1",
+                "serverId":"srv-1",
+                "dir":"/opt/app",
+                "composeFile":"docker-compose.yml",
+                "images":[{"service":"web","image":"nginx:alpine","hasUpdate":true}],
+                "checkedAt":"2026-12-08T00:00:00Z"
+              }
+            }]
+        """.trimIndent()
+        val parsedAvail = parseEventBatch(rawAvailable)
+        assertEquals(1, parsedAvail.size)
+        assertTrue(parsedAvail[0] is CoreEvent.ComposeUpdateAvailable)
+
+        core.emit(parsedAvail[0])
+        runCurrent()
+
+        val activePrompt = store.state.value.activeComposePrompt("sess-1", "/opt/app")
+        assertNotNull(activePrompt)
+        assertEquals("nginx:alpine", activePrompt!!.images.first().image)
+
+        // 2. Progress event occupies slot while !done and clears when done
+        val rawProgress = """
+            [{
+              "type":"compose:update-progress",
+              "sessionId":"sess-1",
+              "dir":"/opt/app",
+              "composeProgress":{"sessionId":"sess-1","dir":"/opt/app","mode":"proxy","stage":"pull","percent":48,"message":"拉取镜像 48%","done":false}
+            }]
+        """.trimIndent()
+        core.emit(parseEventBatch(rawProgress).single())
+        runCurrent()
+        assertEquals("拉取镜像 48%", store.state.value.activeComposeProgress("sess-1")?.message)
+
+        // 3. Proxy update action dispatches composeRunUpdate with mode="proxy"
+        store.runComposeUpdate("sess-1", "proxy")
+        advanceUntilIdle()
+        val runCall = core.callsOf("composeRunUpdate").single().payload
+        assertEquals("sess-1", runCall["sessionId"]?.jsonPrimitive?.content)
+        assertEquals("/opt/app", runCall["dir"]?.jsonPrimitive?.content)
+        assertEquals("proxy", runCall["mode"]?.jsonPrimitive?.content)
+        assertEquals("nginx:alpine", runCall["images"]?.jsonArray?.single()?.jsonPrimitive?.content)
+        assertNull(store.state.value.activeComposePrompt("sess-1", "/opt/app"))
+
+        // 4. Re-emit prompt and test Direct update mode="direct"
+        core.emit(parsedAvail[0])
+        runCurrent()
+        assertNotNull(store.state.value.activeComposePrompt("sess-1", "/opt/app"))
+        store.runComposeUpdate("sess-1", "direct")
+        advanceUntilIdle()
+        assertEquals("direct", core.callsOf("composeRunUpdate").last().payload["mode"]?.jsonPrimitive?.content)
+
+        // 5. Re-emit prompt and test Dismiss ('✕') records "$sessionId|$dir" in dismissedComposeDirs
+        core.emit(parsedAvail[0])
+        runCurrent()
+        assertNotNull(store.state.value.activeComposePrompt("sess-1", "/opt/app"))
+        store.dismissComposePrompt("sess-1", "/opt/app")
+        assertTrue("sess-1|/opt/app" in store.state.value.dismissedComposeDirs)
+        assertNull(store.state.value.activeComposePrompt("sess-1", "/opt/app"))
+
+        // 6. Move to /srv/api, emit prompt there, then transition CWD to /var/log -> auto-hides & clears!
+        core.emit(CoreEvent.SessionCwd("sess-1", "/srv/api"))
+        runCurrent()
+        core.emit(
+            CoreEvent.ComposeUpdateAvailable(
+                ComposeUpdatePrompt(
+                    sessionId = "sess-1",
+                    serverId = "srv-1",
+                    dir = "/srv/api",
+                    composeFile = "compose.yml",
+                    images = listOf(ComposeImageUpdateItem(service = "api", image = "ghcr.io/org/api:latest", hasUpdate = true))
+                )
+            )
+        )
+        runCurrent()
+        assertNotNull(store.state.value.activeComposePrompt("sess-1"))
+
+        core.emit(CoreEvent.SessionCwd("sess-1", "/var/log"))
+        runCurrent()
+        assertNull(store.state.value.activeComposePrompt("sess-1"))
+        assertFalse("sess-1" in store.state.value.composePromptsBySession)
+
+        // 7. compose:update-cleared event clears active prompt
+        core.emit(CoreEvent.SessionCwd("sess-1", "/srv/db"))
+        core.emit(
+            CoreEvent.ComposeUpdateAvailable(
+                ComposeUpdatePrompt(
+                    sessionId = "sess-1",
+                    serverId = "srv-1",
+                    dir = "/srv/db",
+                    composeFile = "docker-compose.yml",
+                    images = listOf(ComposeImageUpdateItem(service = "db", image = "postgres:16", hasUpdate = true))
+                )
+            )
+        )
+        runCurrent()
+        assertNotNull(store.state.value.activeComposePrompt("sess-1"))
+
+        val clearedBatch = parseEventBatch("""[{"type":"compose:update-cleared","sessionId":"sess-1","dir":"/srv/db"}]""")
+        core.emit(clearedBatch.single())
+        runCurrent()
+        assertNull(store.state.value.activeComposePrompt("sess-1"))
+
+        // 8. setip:sync-prompt event parsing, push action & dismiss
+        val setipBatch = parseEventBatch(
+            """[{"type":"setip:sync-prompt","sessionId":"sess-1","setipPrompt":{"sessionId":"sess-1","serverId":"srv-1","serverName":"Docker-1","needsListRefresh":true}}]"""
+        )
+        core.emit(setipBatch.single())
+        runCurrent()
+        assertNotNull(store.state.value.activeSetipPrompt("sess-1"))
+        store.pushSetipListsFromPrompt("sess-1")
+        advanceUntilIdle()
+        assertEquals(1, core.callsOf("setipPushLists").size)
+        assertNull(store.state.value.activeSetipPrompt("sess-1"))
+    }
+
+    @Test
+    fun coreClientRpcMethodsAndTerminalSessionProxyAndSetipUpgradeFlow() = runTest(UnconfinedTestDispatcher()) {
+        val core = FakeCoreBridgeClient()
+        var seq = 0
+        core.respondWith("connectServer") {
+            seq++
+            val info = SessionInfo(
+                sessionId = "sess-$seq",
+                serverId = "srv-$seq",
+                serverName = "Node-$seq",
+                status = SessionStatus.CONNECTED,
+                homeDir = "/root"
+            )
+            RpcResult(ok = true, data = CoreJson.json.parseToJsonElement(CoreJson.json.encodeToString(info)))
+        }
+        val statusBySession = mutableMapOf(
+            "sess-1" to RemoteProxyStatus(sessionId = "sess-1", enabled = false),
+            "sess-2" to RemoteProxyStatus(sessionId = "sess-2", enabled = true, listenPort = 39999, viaAppProxy = true)
+        )
+        core.respondWith("sessionProxyGetStatus") { payload ->
+            val sid = CoreJson.json.parseToJsonElement(payload).let {
+                (it as kotlinx.serialization.json.JsonObject)["sessionId"]!!.jsonPrimitive.content
+            }
+            val st = statusBySession[sid] ?: RemoteProxyStatus(sessionId = sid, enabled = false)
+            RpcResult(ok = true, data = CoreJson.json.parseToJsonElement(CoreJson.json.encodeToString(st)))
+        }
+        core.respondWith("sessionProxySetEnabled") { payload ->
+            val obj = CoreJson.json.parseToJsonElement(payload) as kotlinx.serialization.json.JsonObject
+            val sid = obj["sessionId"]!!.jsonPrimitive.content
+            val en = obj["enabled"]!!.jsonPrimitive.boolean
+            val updated = RemoteProxyStatus(
+                sessionId = sid,
+                enabled = en,
+                listenPort = if (en) 35555 else 0,
+                httpProxyUrl = if (en) "http://127.0.0.1:35555" else "",
+                socksProxyUrl = if (en) "socks5h://127.0.0.1:35555" else "",
+                viaAppProxy = true,
+                transport = if (en) "ssh-reverse" else ""
+            )
+            statusBySession[sid] = updated
+            RpcResult(ok = true, data = CoreJson.json.parseToJsonElement(CoreJson.json.encodeToString(updated)))
+        }
+        core.respond(
+            "setipPushLists",
+            """{"serverId":"srv-1","mode":"local","rules":[],"lastPushedListAt":"2026-12-08T02:00:00Z","lastPushedScriptVersion":"2.1.0"}"""
+        )
+
+        // Direct CoreBridgeClient extension checks
+        assertFalse(core.sessionProxyGetStatus("sess-1").getOrThrow().enabled)
+
+        val terminal = TerminalStore(
+            core = core,
+            scope = backgroundScope + UnconfinedTestDispatcher(testScheduler),
+            toaster = Toaster(),
+            appSettings = MutableStateFlow(AppSettings()),
+            localSettings = MutableStateFlow(LocalSettings()),
+            writeExecutor = directExecutor
+        )
+
+        terminal.openSession(ServerView(id = "srv-1", name = "Node-1"))
+        advanceUntilIdle()
+        assertEquals(false, terminal.state.value.activeRemoteProxy("sess-1")?.enabled)
+
+        // Toggle session proxy on sess-1 -> calls sessionProxySetEnabled(injectEnv=true)
+        terminal.toggleSessionProxy("sess-1")
+        advanceUntilIdle()
+        val enableCall = core.callsOf("sessionProxySetEnabled").single().payload
+        assertEquals("sess-1", enableCall["sessionId"]?.jsonPrimitive?.content)
+        assertTrue(enableCall["enabled"]!!.jsonPrimitive.boolean)
+        assertTrue(enableCall["injectEnv"]!!.jsonPrimitive.boolean)
+        assertEquals(true, terminal.state.value.activeRemoteProxy("sess-1")?.enabled)
+        assertEquals(35555, terminal.state.value.activeRemoteProxy("sess-1")?.listenPort)
+
+        // Open sess-2 -> refreshes proxy status for sess-2 (port 39999)
+        terminal.openSession(ServerView(id = "srv-2", name = "Node-2"))
+        advanceUntilIdle()
+        assertEquals(39999, terminal.state.value.activeRemoteProxy("sess-2")?.listenPort)
+
+        // Switch active session back to sess-1 -> refreshes status
+        terminal.setActiveSessionId("sess-1")
+        advanceUntilIdle()
+        assertEquals(35555, terminal.state.value.activeRemoteProxy("sess-1")?.listenPort)
+
+        // Live proxy:session-status event updates TerminalStore state immediately
+        core.emit(
+            CoreEvent.ProxySessionStatus(
+                RemoteProxyStatus(sessionId = "sess-1", enabled = false, listenPort = 0)
+            )
+        )
+        runCurrent()
+        assertEquals(false, terminal.state.value.activeRemoteProxy("sess-1")?.enabled)
+
+        // Setip script upgrade prompt detection & push
+        core.emit(
+            CoreEvent.SetipSyncPrompt(
+                SetipSyncPromptEvent(
+                    sessionId = "sess-1",
+                    serverId = "srv-1",
+                    serverName = "Node-1",
+                    serverScriptVersion = "2.0.4",
+                    localScriptVersion = "2.1.0",
+                    needsScriptUpgrade = true,
+                    needsListRefresh = false
+                )
+            )
+        )
+        runCurrent()
+        val prompt = terminal.state.value.activeSetipPrompt("sess-1")
+        assertNotNull(prompt)
+        assertTrue(prompt!!.needsScriptUpgrade)
+        assertEquals("区域限制可更新 v2.1.0", formatSetipSyncPromptText(prompt))
+
+        terminal.pushSetipListsFromPrompt("sess-1")
+        advanceUntilIdle()
+        assertEquals(1, core.callsOf("setipPushLists").size)
+        assertNull(terminal.state.value.activeSetipPrompt("sess-1"))
     }
 }

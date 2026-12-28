@@ -9,7 +9,7 @@ import java.io.File
 class VersionConsistencyTest {
 
     @Test
-    fun versionFileAndGradleConfigMatchV260() {
+    fun versionFileAndGradleConfigMatch() {
         val root = sequenceOf(File(".."), File(".")).firstOrNull { File(it, "VERSION").isFile }
             ?: error("Could not locate repository root containing VERSION")
         val versionName = File(root, "VERSION").readText().trim()
