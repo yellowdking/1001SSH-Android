@@ -97,22 +97,18 @@ fun ServerCardItem(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(modifier = Modifier.width(4.dp).height(42.dp).clip(CircleShape).background(accent))
-            Spacer(Modifier.width(12.dp))
+            Box(modifier = Modifier.width(3.5.dp).height(42.dp).clip(CircleShape).background(accent))
+            Spacer(Modifier.width(10.dp))
+            HostOsIcon(osId = server.detectedOs, size = 38.dp, fallbackColor = accent)
+            Spacer(Modifier.width(11.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    HostOsIcon(osId = server.detectedOs)
-                    Text(
-                        server.name.ifBlank { server.host },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = AgText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    server.name.ifBlank { server.host },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = AgText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     "${server.username}@${server.host}:${server.port}",
                     style = MaterialTheme.typography.bodySmall,
