@@ -123,7 +123,6 @@ class SftpStore internal constructor(
 
     private val jobs = ConcurrentHashMap<String, Job>()
     private val activeTransferIds = ConcurrentHashMap<String, String>()
-    private val transferGen = ConcurrentHashMap<String, Long>()
     private val pendingDownloads = ConcurrentHashMap<String, PendingSftpDownload>()
 
     init {
@@ -424,15 +423,12 @@ class SftpStore internal constructor(
     ) {
         _state.update { it.copy(transfers = it.transfers - sessionId) }
         activeTransferIds.remove(sessionId)
-        val gen = (transferGen[sessionId] ?: 0L) + 1L
-        transferGen[sessionId] = gen
         var prevJob: Job? = null
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val thisJob = currentCoroutineContext()[Job]
             try {
                 withContext(NonCancellable) { prevJob?.cancelAndJoin() }
                 ensureActive()
-                if (transferGen[sessionId] != gen) return@launch
                 activeTransferIds.remove(sessionId)
                 work()
                 if (reloadOnSuccess) bumpTick()

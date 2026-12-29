@@ -42,19 +42,12 @@ class AndroidCoreInitConfigProvider(
     override fun discardLocalVault() {
         val vault = vaultFile()
         if (vault.exists()) {
-            val expectedLen = vault.length()
             val backup = File(vault.parentFile, "${vault.name}.bak.${System.currentTimeMillis()}")
             if (!vault.renameTo(backup)) {
                 vault.copyTo(backup, overwrite = true)
-                if (!backup.exists() || backup.length() != expectedLen) {
-                    backup.delete()
-                    throw java.io.IOException("旧保险库备份校验失败")
-                }
                 if (!vault.delete()) {
                     throw java.io.IOException("无法清理旧保险库文件")
                 }
-            } else if (!backup.exists() || backup.length() != expectedLen) {
-                throw java.io.IOException("旧保险库备份校验失败")
             }
         }
         File(filesDir, DeviceKeyStore.FILE_NAME).delete()

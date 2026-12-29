@@ -24,7 +24,6 @@ import com.ssh1001.app.features.tools.ToolsStore
 import com.ssh1001.app.features.tunnels.TunnelsStore
 import com.ssh1001.app.shared.Toaster
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -108,10 +107,9 @@ class AppGraph(private val app: Ssh1001App) : ViewModel() {
 
     @Volatile
     private var appStarted = false
-    private val suspendRequests = Channel<Boolean>(Channel.CONFLATED)
 
-    private fun requestSuspended(suspended: Boolean) {
-        suspendRequests.trySend(suspended)
+    private fun setCoreSuspendedAsync(suspended: Boolean) {
+        scope.launch(Dispatchers.IO) { core.setSuspended(suspended) }
     }
 
     init {
@@ -172,12 +170,6 @@ class AppGraph(private val app: Ssh1001App) : ViewModel() {
                 }
         }
 
-        scope.launch(Dispatchers.IO) {
-            for (suspended in suspendRequests) {
-                core.setSuspended(suspended)
-            }
-        }
-
         // Keep SshKeepAliveService running and Go core unsuspended while any SSH session or tunnel is active.
         scope.launch {
             combine(activeSessionCount, tunnels.runningCount) { sessions, runningTunnels ->
@@ -185,7 +177,7 @@ class AppGraph(private val app: Ssh1001App) : ViewModel() {
             }.distinctUntilChanged().collect { (sessions, runningTunnels) ->
                 SshKeepAliveService.update(app, sessions, runningTunnels)
                 if (!appStarted && sessions == 0 && runningTunnels == 0) {
-                    requestSuspended(true)
+                    setCoreSuspendedAsync(true)
                 }
             }
         }
@@ -195,7 +187,7 @@ class AppGraph(private val app: Ssh1001App) : ViewModel() {
 
     fun onAppStart() {
         appStarted = true
-        requestSuspended(false)
+        setCoreSuspendedAsync(false)
         sync.onAppForeground()
     }
 
@@ -204,7 +196,7 @@ class AppGraph(private val app: Ssh1001App) : ViewModel() {
         sync.onAppBackground()
         // Keep SSH TCP keepalives & port-forwarding tunnels running while active.
         if (activeSessionCount.value == 0 && tunnels.runningCount.value == 0) {
-            requestSuspended(true)
+            setCoreSuspendedAsync(true)
         }
     }
 }
