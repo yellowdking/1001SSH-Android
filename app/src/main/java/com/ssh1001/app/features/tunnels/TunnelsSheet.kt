@@ -178,16 +178,35 @@ fun TunnelsSheet(
         }
     }
 
+    TunnelActionDialogs(
+        editingRule = editingRule,
+        deletingTunnel = deletingTunnel,
+        servers = servers,
+        tunnels = tunnels,
+        onDismissEdit = { editingRule = null },
+        onDismissDelete = { deletingTunnel = null }
+    )
+}
+
+@Composable
+internal fun TunnelActionDialogs(
+    editingRule: TunnelRule?,
+    deletingTunnel: TunnelView?,
+    servers: List<ServerView>,
+    tunnels: TunnelsStore,
+    onDismissEdit: () -> Unit,
+    onDismissDelete: () -> Unit
+) {
     editingRule?.let { rule ->
         TunnelEditorDialog(
             initial = rule,
             servers = servers,
             onSave = { updated ->
                 tunnels.saveTunnel(updated) { ok ->
-                    if (ok) editingRule = null
+                    if (ok) onDismissEdit()
                 }
             },
-            onDismiss = { editingRule = null }
+            onDismiss = onDismissEdit
         )
     }
 
@@ -200,9 +219,9 @@ fun TunnelsSheet(
             dangerous = true,
             onConfirm = {
                 tunnels.deleteTunnel(t.id)
-                deletingTunnel = null
+                onDismissDelete()
             },
-            onDismiss = { deletingTunnel = null }
+            onDismiss = onDismissDelete
         )
     }
 }

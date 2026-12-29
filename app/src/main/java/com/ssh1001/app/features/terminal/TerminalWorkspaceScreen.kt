@@ -395,7 +395,6 @@ fun TerminalWorkspaceScreen(
                 fontSizeSp = fSp,
                 searchQuery = sq,
                 scrollOffset = off,
-                autocomplete = ac,
                 selection = sel,
                 onScrollOffsetChange = { off = it },
                 onFontSizeChange = { fSp = it },

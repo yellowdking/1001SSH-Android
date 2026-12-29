@@ -122,6 +122,8 @@ class SftpStore internal constructor(
     val state: StateFlow<SftpUiState> = _state.asStateFlow()
 
     private val jobs = ConcurrentHashMap<String, Job>()
+    private val activeTransferIds = ConcurrentHashMap<String, String>()
+    private val transferGen = ConcurrentHashMap<String, Long>()
     private val pendingDownloads = ConcurrentHashMap<String, PendingSftpDownload>()
 
     init {
@@ -131,6 +133,14 @@ class SftpStore internal constructor(
                     is CoreEvent.SftpProgress -> {
                         val p = ev.progress
                         if (jobs.containsKey(p.sessionId)) {
+                            val trackedId = activeTransferIds[p.sessionId]
+                            if (p.transferId.isNotBlank()) {
+                                if (trackedId == null) {
+                                    activeTransferIds[p.sessionId] = p.transferId
+                                } else if (trackedId != p.transferId) {
+                                    return@collect
+                                }
+                            }
                             _state.update { it.copy(transfers = it.transfers + (p.sessionId to p)) }
                         }
                     }
@@ -271,10 +281,16 @@ class SftpStore internal constructor(
     fun consumePendingDownloadTarget(sessionId: String): PendingSftpDownload? = pendingDownloads.remove(sessionId)
 
     fun cancelTransfer(sessionId: String) {
+        val transferId = activeTransferIds.remove(sessionId).orEmpty()
         jobs[sessionId]?.cancel()
         if (sessionId.isNotBlank()) {
             scope.launch(NonCancellable) {
-                runCatchingNonCancel { core.callUnit("sftpCancelTransfer", rpc("sessionId" to sessionId)) }
+                val payload = if (transferId.isNotBlank()) {
+                    rpc("transferId" to transferId, "sessionId" to sessionId)
+                } else {
+                    rpc("sessionId" to sessionId)
+                }
+                runCatchingNonCancel { core.callUnit("sftpCancelTransfer", payload) }
             }
         }
     }
@@ -407,12 +423,17 @@ class SftpStore internal constructor(
         work: suspend () -> Unit
     ) {
         _state.update { it.copy(transfers = it.transfers - sessionId) }
+        activeTransferIds.remove(sessionId)
+        val gen = (transferGen[sessionId] ?: 0L) + 1L
+        transferGen[sessionId] = gen
         var prevJob: Job? = null
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val thisJob = currentCoroutineContext()[Job]
             try {
                 withContext(NonCancellable) { prevJob?.cancelAndJoin() }
                 ensureActive()
+                if (transferGen[sessionId] != gen) return@launch
+                activeTransferIds.remove(sessionId)
                 work()
                 if (reloadOnSuccess) bumpTick()
                 toaster.show(successMsg())
@@ -424,6 +445,7 @@ class SftpStore internal constructor(
                 toaster.show(failMsg(e))
             } finally {
                 if (thisJob != null && jobs.remove(sessionId, thisJob)) {
+                    activeTransferIds.remove(sessionId)
                     _state.update { it.copy(transfers = it.transfers - sessionId) }
                 }
             }
@@ -435,6 +457,7 @@ class SftpStore internal constructor(
 
     private fun cancelSession(sessionId: String) {
         val hadJob = jobs.containsKey(sessionId)
+        activeTransferIds.remove(sessionId)
         jobs[sessionId]?.cancel()
         pendingDownloads.remove(sessionId)
         _state.update { it.copy(transfers = it.transfers - sessionId) }

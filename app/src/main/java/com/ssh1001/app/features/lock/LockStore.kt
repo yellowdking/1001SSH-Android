@@ -157,7 +157,13 @@ class LockStore(
         val s = _state.value
         if (!s.initialized || s.locked || !s.hasPassword) return
         _state.update { it.copy(locked = true) }
-        scope.launch { core.callUnit("lockVault") }
+        scope.launch {
+            val res = core.callUnit("lockVault")
+            if (res.isFailure) {
+                _state.update { it.copy(locked = true) }
+                toaster.show("核心锁定失败，请重试")
+            }
+        }
     }
 
     fun shouldAutoLock(sinceElapsedMs: Long, nowElapsedMs: Long): Boolean {
@@ -173,9 +179,9 @@ class LockStore(
         scope.launch {
             val res: Result<Unit> = if (!coreInitialized) {
                 runCatchingNonCancel {
+                    configProvider.discardLocalVault()
                     masterKeyProvider?.resetMasterKey()
                     migrator.discardLegacy()
-                    configProvider.discardLocalVault()
                     bootstrap()
                     val err = _state.value.startupError
                     if (err != null) throw IllegalStateException(err)

@@ -57,7 +57,6 @@ fun TerminalCanvas(
     fontSizeSp: Float,
     searchQuery: String,
     scrollOffset: Int,
-    autocomplete: FloatingAutocompleteState,
     selection: TextSelection?,
     onScrollOffsetChange: (Int) -> Unit,
     onFontSizeChange: (Float) -> Unit,
@@ -269,33 +268,6 @@ fun TerminalCanvas(
         }
         TouchVelocityBadgeOverlay(ts, Modifier.align(Alignment.TopEnd).padding(10.dp))
     }
-}
-
-@Composable
-private fun FloatingAutocompleteHost(
-    controller: TerminalSessionController,
-    frameVersionState: State<Long>,
-    autocomplete: FloatingAutocompleteState,
-    cellW: Float,
-    cellH: Float,
-    canvasSize: IntSize,
-    density: Float
-) {
-    val cursorPos by remember(controller, frameVersionState) {
-        derivedStateOf {
-            frameVersionState.value
-            controller.cursorPosition()
-        }
-    }
-    FloatingAutocompletePopup(
-        state = autocomplete,
-        cursorRow = cursorPos.first,
-        cursorCol = cursorPos.second,
-        cellW = cellW,
-        cellH = cellH,
-        canvasSize = canvasSize,
-        density = density
-    )
 }
 
 @Composable

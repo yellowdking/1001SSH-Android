@@ -25,6 +25,7 @@ import com.ssh1001.app.core.sessionProxySetEnabled
 import com.ssh1001.app.shared.Toaster
 import com.ssh1001.app.shared.runCatchingNonCancel
 import com.ssh1001.app.shared.userMessage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -36,6 +37,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
@@ -321,6 +323,9 @@ class TerminalStore(
 
     private val controllers = ConcurrentHashMap<String, TerminalSessionController>()
     private val decoders = ConcurrentHashMap<String, Utf8StreamDecoder>()
+    private val earlyRawBytes = ConcurrentHashMap<String, ByteArrayOutputStream>()
+    private val closedIdsLock = Any()
+    private val closedIdsOrder = ArrayDeque<String>()
     private val closedIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val reconnecting: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val idAlias = ConcurrentHashMap<String, String>()
@@ -333,7 +338,29 @@ class TerminalStore(
     private val tmuxAutoAttachByServer = ConcurrentHashMap<String, Boolean>()
     private val lastCompletionQueryBySession = ConcurrentHashMap<String, String>()
     private val completionReqSeq = AtomicLong(0L)
+    private val lastWriteErrorToastMs = AtomicLong(0L)
     private val broadcastMutex = Mutex()
+
+    private fun recordClosedId(sessionId: String) {
+        if (sessionId.isBlank()) return
+        synchronized(closedIdsLock) {
+            if (closedIds.add(sessionId)) {
+                closedIdsOrder.addLast(sessionId)
+                while (closedIdsOrder.size > 256) {
+                    val oldest = closedIdsOrder.removeFirst()
+                    closedIds.remove(oldest)
+                }
+            }
+        }
+    }
+
+    private fun notifyWriteFailure(message: String) {
+        val now = System.currentTimeMillis()
+        val prev = lastWriteErrorToastMs.get()
+        if (now - prev >= 2500L && lastWriteErrorToastMs.compareAndSet(prev, now)) {
+            toaster.show(message)
+        }
+    }
 
     @Volatile
     private var completionJob: Job? = null
@@ -382,8 +409,28 @@ class TerminalStore(
 
     private fun onTerminalData(sessionId: String, bytes: ByteArray) {
         if (sessionId in closedIds) return
+        // Buffer raw early bytes while a reconnect is in flight and this session is not yet registered
+        // so ANSI colors, cursor sequences, and partial UTF-8 bytes survive controller migration intact.
+        if (reconnecting.isNotEmpty() && session(sessionId) == null && controllers[sessionId] == null) {
+            val buf = earlyRawBytes.getOrPut(sessionId) { ByteArrayOutputStream() }
+            synchronized(buf) {
+                val remaining = 131_072 - buf.size()
+                if (remaining > 0) {
+                    buf.write(bytes, 0, minOf(bytes.size, remaining))
+                }
+            }
+            return
+        }
         val ctrl = ensureController(sessionId)
         val text = decoders.getOrPut(sessionId) { Utf8StreamDecoder() }.decode(bytes)
+        if (text.isNotEmpty()) ctrl.onRemoteOutput(text)
+    }
+
+    private fun flushEarlyRawBytes(sessionId: String, ctrl: TerminalSessionController) {
+        val buf = earlyRawBytes.remove(sessionId) ?: return
+        val raw = synchronized(buf) { buf.toByteArray() }
+        if (raw.isEmpty()) return
+        val text = decoders.getOrPut(sessionId) { Utf8StreamDecoder() }.decode(raw)
         if (text.isNotEmpty()) ctrl.onRemoteOutput(text)
     }
 
@@ -838,11 +885,22 @@ class TerminalStore(
     private fun enqueueBroadcast(sessionIds: List<String>, data: String) {
         scope.launch {
             broadcastMutex.withLock {
-                runCatchingNonCancel {
+                // Drain prior single-session writes on writer to preserve input ordering across mode switches.
+                val barrier = CompletableDeferred<Unit>()
+                writer.execute { barrier.complete(Unit) }
+                barrier.await()
+                val res = runCatchingNonCancel {
                     core.call<Int>(
                         "broadcastTerminalInput",
                         rpc("sessionIds" to sessionIds, "data" to data)
-                    )
+                    ).getOrThrow()
+                }
+                res.onSuccess { written ->
+                    if (written < sessionIds.size) {
+                        notifyWriteFailure("部分终端写入失败 (${sessionIds.size - written}/${sessionIds.size})")
+                    }
+                }.onFailure {
+                    notifyWriteFailure("广播写入失败")
                 }
             }
         }
@@ -850,7 +908,10 @@ class TerminalStore(
 
     private fun enqueueWrite(sessionId: String, data: ByteArray) {
         writer.execute {
-            runCatching { core.writeInput(sessionId, data) }
+            val ok = runCatching { core.writeInput(sessionId, data) }.getOrDefault(false)
+            if (!ok && sessionId !in closedIds) {
+                notifyWriteFailure("终端写入失败")
+            }
         }
     }
 
@@ -1154,9 +1215,10 @@ class TerminalStore(
 
     private fun dropSession(sessionId: String): Boolean {
         val existed = session(sessionId) != null
-        closedIds.add(sessionId)
+        recordClosedId(sessionId)
         controllers.remove(sessionId)
         decoders.remove(sessionId)
+        earlyRawBytes.remove(sessionId)
         reconnecting.remove(sessionId)
         resizeJobs.remove(sessionId)?.cancel()
         scriptJobs.remove(sessionId)?.cancel()
@@ -1213,7 +1275,8 @@ class TerminalStore(
             // Closed or vault locked meanwhile.
             reconnecting.remove(sessionId)
             if (info != null) {
-                closedIds.add(info.sessionId)
+                recordClosedId(info.sessionId)
+                earlyRawBytes.remove(info.sessionId)
                 runCatchingNonCancel { core.callUnit("disconnectSession", rpc("sessionId" to info.sessionId)) }
             }
             return
@@ -1229,26 +1292,31 @@ class TerminalStore(
         }
         val newSid = info.sessionId
         val earlyNewCtrl = if (newSid != sessionId) controllers.remove(newSid) else null
-        val earlyNewText = earlyNewCtrl?.extractPlainText().orEmpty().trimEnd()
         if (newSid != sessionId) {
-            closedIds.add(sessionId)
-            closedIds.remove(newSid)
+            recordClosedId(sessionId)
+            synchronized(closedIdsLock) {
+                closedIds.remove(newSid)
+                closedIdsOrder.remove(newSid)
+            }
+            if (idAlias.size > 256) {
+                val activeKeys = _state.value.sessions.map { it.sessionId }.toSet()
+                idAlias.entries.removeAll { it.value !in activeKeys && it.value != sessionId }
+            }
             idAlias.entries.forEach { if (it.value == sessionId) it.setValue(newSid) }
             idAlias[sessionId] = newSid
             val migrated = controllers.remove(sessionId)
+            decoders.remove(sessionId)
             if (migrated != null) {
                 controllers[newSid] = migrated
-                if (earlyNewText.isNotEmpty()) {
-                    migrated.onRemoteOutput(earlyNewText + "\r\n")
-                }
+                flushEarlyRawBytes(newSid, migrated)
             } else if (earlyNewCtrl != null) {
                 controllers[newSid] = earlyNewCtrl
+                flushEarlyRawBytes(newSid, earlyNewCtrl)
             }
-            decoders.remove(sessionId)
         }
-            if (controllers[newSid] == null) {
-                ensureController(newSid, cols, rows, tmuxAutoAttachByServer[old.serverId] == true)
-            }
+            val boundCtrl = controllers[newSid]
+                ?: ensureController(newSid, cols, rows, tmuxAutoAttachByServer[old.serverId] == true)
+            flushEarlyRawBytes(newSid, boundCtrl)
             lastCompletionQueryBySession.remove(sessionId)
         mutate { st ->
             val earlyNewSess = if (newSid != sessionId) st.sessions.find { it.sessionId == newSid } else null
@@ -1278,12 +1346,17 @@ class TerminalStore(
     }
 
     override fun onVaultUnlocked() {
-        closedIds.clear()
+        synchronized(closedIdsLock) {
+            closedIds.clear()
+            closedIdsOrder.clear()
+        }
+        earlyRawBytes.clear()
     }
 
     override fun onVaultLocked() {
         val ids = _state.value.sessions.map { it.sessionId } + controllers.keys
-        closedIds.addAll(ids)
+        ids.forEach { recordClosedId(it) }
+        earlyRawBytes.clear()
         completionJob?.cancel()
         completionReqSeq.incrementAndGet()
         resizeJobs.values.forEach { it.cancel() }

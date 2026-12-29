@@ -32,12 +32,8 @@ android {
         applicationId = "com.ssh1001.app"
         minSdk = 29
         targetSdk = 35
-        // Synchronized with root VERSION = "2.8.2" -> versionCode = 20802, versionName = "2.8.2"
-        versionCode = 20802
-        versionName = "2.8.2"
-        require(versionCode == appVersionCode && versionName == appVersionName) {
-            "app/build.gradle.kts version ($versionName / $versionCode) must match VERSION ($appVersionName / $appVersionCode)"
-        }
+        versionCode = appVersionCode
+        versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "APP_VERSION", "\"$appVersionName\"")
         resourceConfigurations += listOf("zh", "en")

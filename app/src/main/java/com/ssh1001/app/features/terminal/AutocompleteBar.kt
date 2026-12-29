@@ -22,7 +22,6 @@ import com.ssh1001.app.core.ComposeUpdatePrompt
 import com.ssh1001.app.core.SetipSyncPromptEvent
 import com.ssh1001.app.shared.components.AgBadge
 import com.ssh1001.app.shared.theme.*
-import kotlin.math.roundToInt
 
 private val HIDE_DESC = setOf("dir", "file", "history", "history_local")
 
@@ -539,75 +538,6 @@ private fun AutocompleteChipItem(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 68.dp)
                 )
-            }
-        }
-    }
-}
-
-@Composable
-fun FloatingAutocompletePopup(
-    state: FloatingAutocompleteState, cursorRow: Int, cursorCol: Int,
-    cellW: Float, cellH: Float, canvasSize: IntSize, density: Float, modifier: Modifier = Modifier
-) {
-    if (!state.visible) return
-    val items = state.suggestions.take(TerminalStore.MAX_COMPLETION_ITEMS)
-    if (items.isEmpty() || canvasSize.width <= 0 || canvasSize.height <= 0) return
-
-    val haptic = LocalHapticFeedback.current
-    val popH = 68f * density
-    val popW = (canvasSize.width - 16f * density).coerceAtLeast(160f * density).coerceAtMost(360f * density)
-    val gap = 6f * density
-    val m = 8f * density
-    val cTop = TERM_PAD_Y + cursorRow * cellH
-    val cLeft = TERM_PAD_X + cursorCol * cellW
-    val rawY = if (cursorRow > 1 && cTop - popH - gap >= m) cTop - popH - gap else cTop + cellH + gap
-    val cY = rawY.coerceIn(m, (canvasSize.height - popH - m).coerceAtLeast(m))
-    val cX = (cLeft - 12f * density).coerceIn(m, (canvasSize.width - popW - m).coerceAtLeast(m))
-
-    val parsedCtx = remember(state.inputLine) {
-        AutocompleteHighlightHelper.parseInputContext(state.inputLine)
-    }
-
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = AgPanel.copy(alpha = 0.96f),
-        border = BorderStroke(1.dp, AgBorderLight),
-        shadowElevation = 6.dp,
-        modifier = modifier
-            .offset { IntOffset(cX.roundToInt(), cY.roundToInt()) }
-            .widthIn(min = 180.dp, max = 360.dp)
-    ) {
-        Column(Modifier.padding(bottom = 6.dp)) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(22.dp)
-                    .padding(start = 9.dp, end = 2.dp),
-                Arrangement.SpaceBetween,
-                Alignment.CenterVertically
-            ) {
-                Text("智能补全", color = AgMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                IconButton(onClick = state.onDismiss, modifier = Modifier.size(20.dp)) {
-                    Icon(Icons.Rounded.Close, "关闭补全", tint = AgMuted, modifier = Modifier.size(12.dp))
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items.forEach { item ->
-                    AutocompleteChipItem(
-                        item = item,
-                        parsedCtx = parsedCtx,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            state.onPick(item)
-                        }
-                    )
-                }
             }
         }
     }

@@ -31,7 +31,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ssh1001.app.core.TunnelRule
 import com.ssh1001.app.core.TunnelView
 import com.ssh1001.app.features.hosts.HostsStore
-import com.ssh1001.app.shared.components.AgConfirmDialog
 import com.ssh1001.app.shared.theme.AgAccent
 import com.ssh1001.app.shared.theme.AgBg
 import com.ssh1001.app.shared.theme.AgMuted
@@ -100,31 +99,12 @@ fun TunnelsScreen(
         }
     }
 
-    editingRule?.let { rule ->
-        TunnelEditorDialog(
-            initial = rule,
-            servers = hostsState.servers,
-            onSave = { updated ->
-                tunnels.saveTunnel(updated) { ok ->
-                    if (ok) editingRule = null
-                }
-            },
-            onDismiss = { editingRule = null }
-        )
-    }
-
-    deletingTunnel?.let { t ->
-        val label = t.name.ifBlank { formatTunnelRouteLine(t) }
-        AgConfirmDialog(
-            title = "删除隧道",
-            message = "确定删除「$label」？",
-            confirmLabel = "删除",
-            dangerous = true,
-            onConfirm = {
-                tunnels.deleteTunnel(t.id)
-                deletingTunnel = null
-            },
-            onDismiss = { deletingTunnel = null }
-        )
-    }
+    TunnelActionDialogs(
+        editingRule = editingRule,
+        deletingTunnel = deletingTunnel,
+        servers = hostsState.servers,
+        tunnels = tunnels,
+        onDismissEdit = { editingRule = null },
+        onDismissDelete = { deletingTunnel = null }
+    )
 }

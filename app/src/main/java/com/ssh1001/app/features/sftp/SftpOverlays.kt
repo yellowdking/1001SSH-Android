@@ -161,6 +161,10 @@ internal fun SftpOverlays(
         SftpEditorDialog(
             file = file,
             onSave = { newContent ->
+                if (newContent.toByteArray(Charsets.UTF_8).size > 1_048_576) {
+                    sftp.showToast("文件内容超过 1 MB，无法保存")
+                    return@SftpEditorDialog
+                }
                 sftp.writeTextFile(sessionId, file.path, newContent)
                     .onSuccess {
                         sftp.showToast("文件已保存")
