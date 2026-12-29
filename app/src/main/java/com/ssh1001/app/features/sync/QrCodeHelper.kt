@@ -1,7 +1,5 @@
 package com.ssh1001.app.features.sync
 
-import android.graphics.Bitmap
-import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -25,7 +23,6 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 
 object QrCodeHelper {
     private const val DENSE_URI_THRESHOLD = 110
-    private const val QR_FG_ARGB = 0xFF0B0D12.toInt()
 
     fun encodeMatrix(content: String, size: Int = 1): BitMatrix? {
         if (content.isBlank()) return null
@@ -41,25 +38,6 @@ object QrCodeHelper {
                 EncodeHintType.MARGIN to 1
             )
             QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size, hints)
-        }.getOrNull()
-    }
-
-    fun generateQrBitmap(content: String, sizePx: Int = 512): Bitmap? {
-        val safeSize = sizePx.coerceIn(128, 2048)
-        val matrix = encodeMatrix(content, safeSize) ?: return null
-        return runCatching {
-            val w = matrix.width
-            val h = matrix.height
-            val pixels = IntArray(w * h)
-            for (y in 0 until h) {
-                val rowOff = y * w
-                for (x in 0 until w) {
-                    pixels[rowOff + x] = if (matrix.get(x, y)) QR_FG_ARGB else AndroidColor.WHITE
-                }
-            }
-            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
-                setPixels(pixels, 0, w, 0, 0, w, h)
-            }
         }.getOrNull()
     }
 }

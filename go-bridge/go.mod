@@ -3,7 +3,7 @@ module github.com/yellowdking/1001SSH-Android/gobridge
 go 1.26.0
 
 require (
-	github.com/yellowdking/1001SSH/core v0.0.0-20261229004205-b810f16321c9
+	github.com/yellowdking/1001SSH/core v0.0.0-20261229045934-cb7f421ee856
 	golang.org/x/mobile v0.0.0-20261202152028-1141fba19917
 )
 
