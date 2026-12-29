@@ -1,6 +1,7 @@
 package com.ssh1001.app.features.hosts
 
 import com.ssh1001.app.core.CoreBridgeClient
+import com.ssh1001.app.core.CoreEvent
 import com.ssh1001.app.core.SSHCacheClearResult
 import com.ssh1001.app.core.SSHCacheInfo
 import com.ssh1001.app.core.ServerLatencyResult
@@ -40,6 +41,29 @@ class HostsStore(
     private val epoch = AtomicInteger(0)
 
     var onMutated: (() -> Unit)? = null
+
+    init {
+        scope.launch {
+            core.events.collect { ev ->
+                if (ev is CoreEvent.HostOS) {
+                    val sid = ev.event.serverId.trim()
+                    val osId = ev.event.osId.trim()
+                    if (sid.isNotEmpty() && osId.isNotEmpty()) {
+                        _state.update { st ->
+                            var changed = false
+                            val next = st.servers.map { srv ->
+                                if (srv.id == sid && srv.detectedOs != osId) {
+                                    changed = true
+                                    srv.copy(detectedOs = osId)
+                                } else srv
+                            }
+                            if (changed) st.copy(servers = next) else st
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     override fun onVaultUnlocked() {
         refresh()

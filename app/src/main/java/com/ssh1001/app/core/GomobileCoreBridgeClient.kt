@@ -78,6 +78,7 @@ internal fun CoreEventEnvelope.toCoreEvent(): CoreEvent = when (type) {
         CoreEvent.ProxyDownloadProgress(normalized)
     } ?: CoreEvent.Unknown(type)
     "webdav:status" -> webdav?.let { CoreEvent.WebdavStatus(it) } ?: CoreEvent.Unknown(type)
+    "host:os" -> hostOs?.let { CoreEvent.HostOS(it) } ?: CoreEvent.Unknown(type)
     "vault:locked" -> CoreEvent.VaultLocked
     else -> CoreEvent.Unknown(type)
 }

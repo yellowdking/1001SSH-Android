@@ -132,7 +132,14 @@ data class ServerView(
     val notes: String = "",
     val createdAt: String = "",
     val updatedAt: String = "",
-    val lastConnectedAt: String? = null
+    val lastConnectedAt: String? = null,
+    val detectedOs: String = ""
+)
+
+@Serializable
+data class HostOSEvent(
+    val serverId: String = "",
+    val osId: String = ""
 )
 
 @Serializable
@@ -1000,7 +1007,8 @@ data class CoreEventEnvelope(
     val dockerUpdate: DockerUpdateSummary? = null,
     val remoteProxy: RemoteProxyStatus? = null,
     val proxyDownload: ProxyDownloadProgressEvent? = null,
-    val webdav: WebDAVSyncView? = null
+    val webdav: WebDAVSyncView? = null,
+    val hostOs: HostOSEvent? = null
 )
 
 // ---- Legacy Android vault import (importLegacyVault RPC) ----
