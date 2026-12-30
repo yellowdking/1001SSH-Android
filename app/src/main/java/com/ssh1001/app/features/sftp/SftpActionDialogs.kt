@@ -229,6 +229,8 @@ fun SftpEntryActionDialog(
     loadingEdit: Boolean = false,
     onEdit: () -> Unit,
     onDownload: () -> Unit,
+    onCopyEntry: () -> Unit = {},
+    onCutEntry: () -> Unit = {},
     onCopyPath: () -> Unit,
     onPeerTransfer: () -> Unit,
     onRename: () -> Unit,
@@ -259,6 +261,8 @@ fun SftpEntryActionDialog(
                     )
                 }
                 ActionItem("下载", AgText, !loadingEdit, false, onDownload)
+                ActionItem("复制", AgCyan, !loadingEdit, false, onCopyEntry)
+                ActionItem("剪切", AgCyan, !loadingEdit, false, onCutEntry)
                 ActionItem("复制路径", AgText, !loadingEdit, false, onCopyPath)
                 ActionItem("跨机传输", AgCyan, !loadingEdit, false, onPeerTransfer)
                 ActionItem("重命名", AgText, !loadingEdit, false, onRename)

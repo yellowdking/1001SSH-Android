@@ -291,4 +291,44 @@ class SftpStoreTest {
         assertEquals("/opt/app", resolvePeerDefaultDstDir(srv, emptyMap()))
         assertEquals("/tmp", resolvePeerDefaultDstDir(srv.copy(defaultRemotePath = ""), emptyMap()))
     }
+
+    @Test
+    fun copyCutPasteClipboardDirectModeAndSelfConflict() = runTest(UnconfinedTestDispatcher()) {
+        val toasts = collectToasts()
+        val store = newStore()
+        val dirEntry = com.ssh1001.app.core.SFTPFileEntry(name = "app", path = "/srv/app", isDir = true)
+
+        store.copyEntry("s1", "srv-1", "VPS1", dirEntry)
+        assertEquals(SftpClipboardMode.COPY, store.state.value.clipboard?.mode)
+
+        // Same-server descendant paste must be rejected
+        var conflictRes: Result<com.ssh1001.app.core.SFTPPeerTransferResult>? = null
+        store.pasteInto("s1", "srv-1", "/srv/app/sub") { conflictRes = it }
+        assertTrue(conflictRes!!.isFailure)
+        assertTrue(core.callsOf("sftpTransferToServer").isEmpty())
+
+        // Cross-VPS copy -> direct_push toast suffix
+        core.respond(
+            "sftpTransferToServer",
+            """{"filesTransferred":2,"bytesTransferred":1024,"dstDir":"/opt","transferMode":"direct_push"}"""
+        )
+        store.pasteInto("s2", "srv-2", "/opt")
+        advanceUntilIdle()
+        assertEquals(SftpClipboardMode.COPY, store.state.value.clipboard?.mode)
+        assertTrue(toasts.last().contains("已粘贴（直连）"))
+
+        // Cross-VPS cut -> clears clipboard when moved=true and shows reverse direct suffix
+        store.cutEntry("s1", "srv-1", "VPS1", dirEntry)
+        core.respond(
+            "sftpTransferToServer",
+            """{"filesTransferred":2,"bytesTransferred":1024,"dstDir":"/opt","moved":true,"transferMode":"direct_pull"}"""
+        )
+        store.pasteInto("s2", "srv-2", "/opt")
+        advanceUntilIdle()
+        assertEquals(null, store.state.value.clipboard)
+        val cutPayload = core.callsOf("sftpTransferToServer").last().payload
+        assertEquals("srv-1", cutPayload["srcServerId"]!!.jsonPrimitive.content)
+        assertEquals("true", cutPayload["deleteSource"]!!.jsonPrimitive.content)
+        assertTrue(toasts.last().contains("已移动（反向直连）"))
+    }
 }

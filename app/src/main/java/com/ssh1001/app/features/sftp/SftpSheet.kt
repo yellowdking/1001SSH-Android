@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 fun SftpSheet(
     sftp: SftpStore,
     sessionId: String,
+    serverId: String = "",
     serverName: String,
     homeDir: String,
     currentDir: String,
@@ -48,6 +49,9 @@ fun SftpSheet(
     val mutatedTick by remember(sftp) {
         sftp.state.map { it.mutatedTick }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = sftp.state.value.mutatedTick)
+    val clipboard by remember(sftp) {
+        sftp.state.map { it.clipboard }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = sftp.state.value.clipboard)
     val listState = rememberLazyListState()
 
     val initialPath = remember(sid) { currentDir.ifBlank { homeDir } }
@@ -183,6 +187,7 @@ fun SftpSheet(
                 hasLoadedOnce = hasLoadedOnce,
                 errorMsg = errorMsg,
                 transfer = transfer,
+                clipboard = clipboard,
                 entries = entries,
                 listState = listState,
                 onUp = { if (canNavigateUp) reload(parentPath) },
@@ -193,6 +198,8 @@ fun SftpSheet(
                 onToggleHidden = { showHidden = !showHidden },
                 onMkdir = { showMkdir = true },
                 onUpload = { uploadLauncher.launch(arrayOf("*/*")) },
+                onPaste = { sftp.pasteInto(sid, serverId, currentPath) },
+                onClearClipboard = { sftp.clearClipboard() },
                 onCancelTransfer = { sftp.cancelTransfer(sid) },
                 onTapEntry = { if (it.isDir) reload(it.path) else selectedEntry = it },
                 onMenuEntry = { selectedEntry = it },
@@ -203,6 +210,8 @@ fun SftpSheet(
         SftpOverlays(
             sftp = sftp,
             sessionId = sid,
+            serverId = serverId,
+            serverName = serverName,
             currentPath = currentPath,
             peerTargets = peerTargets,
             activeSessionCwds = activeSessionCwds,

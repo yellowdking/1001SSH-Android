@@ -764,17 +764,22 @@ data class ServerLatencyResult(
 @Serializable
 data class SFTPPeerTransferRequest(
     val srcSessionId: String = "",
+    val srcServerId: String = "",
     val srcPaths: List<String> = emptyList(),
     val dstSessionId: String = "",
     val dstServerId: String = "",
-    val dstDir: String = ""
+    val dstDir: String = "",
+    val deleteSource: Boolean = false
 )
 
 @Serializable
 data class SFTPPeerTransferResult(
     val filesTransferred: Int = 0,
     val bytesTransferred: Long = 0,
-    val dstDir: String = ""
+    val dstDir: String = "",
+    val moved: Boolean = false,
+    val sourceDeleteWarn: String = "",
+    val transferMode: String = ""
 )
 
 @Serializable

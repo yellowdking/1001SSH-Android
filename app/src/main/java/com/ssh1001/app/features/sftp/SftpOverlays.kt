@@ -17,6 +17,8 @@ import kotlinx.coroutines.launch
 internal fun SftpOverlays(
     sftp: SftpStore,
     sessionId: String,
+    serverId: String = "",
+    serverName: String = "",
     currentPath: String,
     peerTargets: List<ServerView>,
     activeSessionCwds: Map<String, String> = emptyMap(),
@@ -80,6 +82,14 @@ internal fun SftpOverlays(
                 }
             },
             onDownload = { onStartDownload(entry) },
+            onCopyEntry = {
+                onDismissSelected()
+                sftp.copyEntry(sessionId, serverId, serverName, entry)
+            },
+            onCutEntry = {
+                onDismissSelected()
+                sftp.cutEntry(sessionId, serverId, serverName, entry)
+            },
             onCopyPath = {
                 onDismissSelected()
                 clipboard.setText(AnnotatedString(entry.path))

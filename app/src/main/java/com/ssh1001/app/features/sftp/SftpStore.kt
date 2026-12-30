@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import com.ssh1001.app.core.CoreBridgeClient
 import com.ssh1001.app.core.CoreEvent
 import com.ssh1001.app.core.RemoteFileContent
+import com.ssh1001.app.core.SFTPFileEntry
 import com.ssh1001.app.core.SFTPListResult
 import com.ssh1001.app.core.SFTPPeerTransferRequest
 import com.ssh1001.app.core.SFTPPeerTransferResult
@@ -40,10 +41,50 @@ import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
+enum class SftpClipboardMode { COPY, CUT }
+
+data class SftpClipboardState(
+    val mode: SftpClipboardMode,
+    val srcSessionId: String,
+    val srcServerId: String,
+    val srcServerName: String,
+    val path: String,
+    val name: String,
+    val isDir: Boolean
+)
+
 data class SftpUiState(
     val transfers: Map<String, TransferProgress> = emptyMap(),
-    val mutatedTick: Int = 0
+    val mutatedTick: Int = 0,
+    val clipboard: SftpClipboardState? = null
 )
+
+internal fun formatTransferModeSuffix(mode: String): String = when (mode) {
+    "direct_push" -> "（直连）"
+    "direct_pull" -> "（反向直连）"
+    "relay" -> "（中转）"
+    else -> ""
+}
+
+internal fun checkSftpPasteSelfConflict(
+    clip: SftpClipboardState,
+    dstSessionId: String,
+    dstServerId: String,
+    dstDir: String
+): String? {
+    val sameEndpoint =
+        (clip.srcServerId.isNotBlank() && dstServerId.isNotBlank() && clip.srcServerId == dstServerId) ||
+            (clip.srcSessionId.isNotBlank() && clip.srcSessionId == dstSessionId)
+    if (!sameEndpoint) return null
+    val cleanSrc = clip.path.trimEnd('/').ifEmpty { "/" }
+    val cleanDstDir = dstDir.trim().trimEnd('/').ifEmpty { "/" }
+    val base = cleanSrc.substringAfterLast('/')
+    val dstPath = if (cleanDstDir == "/") "/$base" else "$cleanDstDir/$base"
+    if (dstPath == cleanSrc || (clip.isDir && (cleanDstDir == cleanSrc || cleanDstDir.startsWith("$cleanSrc/")))) {
+        return "源路径与目标路径相同"
+    }
+    return null
+}
 
 data class PendingSftpDownload(val remotePath: String, val name: String, val isDir: Boolean)
 
@@ -179,6 +220,97 @@ class SftpStore internal constructor(
     }
 
     fun showToast(message: String) = toaster.show(message)
+
+    fun copyEntry(sessionId: String, serverId: String, serverName: String, entry: SFTPFileEntry) {
+        _state.update {
+            it.copy(
+                clipboard = SftpClipboardState(
+                    mode = SftpClipboardMode.COPY,
+                    srcSessionId = sessionId,
+                    srcServerId = serverId,
+                    srcServerName = serverName,
+                    path = entry.path,
+                    name = entry.name,
+                    isDir = entry.isDir
+                )
+            )
+        }
+        toaster.show("已复制 ${entry.name}")
+    }
+
+    fun cutEntry(sessionId: String, serverId: String, serverName: String, entry: SFTPFileEntry) {
+        _state.update {
+            it.copy(
+                clipboard = SftpClipboardState(
+                    mode = SftpClipboardMode.CUT,
+                    srcSessionId = sessionId,
+                    srcServerId = serverId,
+                    srcServerName = serverName,
+                    path = entry.path,
+                    name = entry.name,
+                    isDir = entry.isDir
+                )
+            )
+        }
+        toaster.show("已剪切 ${entry.name}")
+    }
+
+    fun clearClipboard() {
+        _state.update { it.copy(clipboard = null) }
+    }
+
+    fun pasteInto(
+        dstSessionId: String,
+        dstServerId: String,
+        dstDir: String,
+        onDone: (Result<SFTPPeerTransferResult>) -> Unit = {}
+    ) {
+        val clip = _state.value.clipboard ?: return
+        val conflict = checkSftpPasteSelfConflict(clip, dstSessionId, dstServerId, dstDir)
+        if (conflict != null) {
+            toaster.show(conflict)
+            onDone(Result.failure(IllegalArgumentException(conflict)))
+            return
+        }
+        val targetDir = dstDir.trim().ifBlank { "/" }
+        var outcome: Result<SFTPPeerTransferResult>? = null
+        launchTransfer(
+            sessionId = dstSessionId,
+            reloadOnSuccess = true,
+            successMsg = {
+                val res = outcome?.getOrNull()
+                val warn = res?.sourceDeleteWarn.orEmpty()
+                if (warn.isNotBlank()) {
+                    warn
+                } else {
+                    val suffix = formatTransferModeSuffix(res?.transferMode.orEmpty())
+                    val verb = if (clip.mode == SftpClipboardMode.CUT) "已移动" else "已粘贴"
+                    "$verb$suffix"
+                }
+            },
+            cancelMsg = { "已取消传输" },
+            failMsg = { err ->
+                onDone(Result.failure(err))
+                "粘贴失败: ${err.message}"
+            }
+        ) {
+            val req = SFTPPeerTransferRequest(
+                srcSessionId = clip.srcSessionId,
+                srcServerId = clip.srcServerId,
+                srcPaths = listOf(clip.path),
+                dstSessionId = dstSessionId,
+                dstServerId = dstServerId,
+                dstDir = targetDir,
+                deleteSource = clip.mode == SftpClipboardMode.CUT
+            )
+            val res = core.call<SFTPPeerTransferResult>("sftpTransferToServer", payloadOf(req)).getOrThrow()
+            if (clip.mode == SftpClipboardMode.CUT && res.moved) {
+                _state.update { if (it.clipboard == clip) it.copy(clipboard = null) else it }
+            }
+            outcome = Result.success(res)
+            onDone(Result.success(res))
+        }
+    }
 
     // ---- Browsing ----
 
@@ -321,8 +453,10 @@ class SftpStore internal constructor(
             sessionId = srcSessionId,
             reloadOnSuccess = false,
             successMsg = {
-                val count = outcome?.getOrNull()?.filesTransferred ?: srcPaths.size
-                "跨机传输完成 ($count)"
+                val res = outcome?.getOrNull()
+                val count = res?.filesTransferred ?: srcPaths.size
+                val suffix = formatTransferModeSuffix(res?.transferMode.orEmpty())
+                "跨机传输完成 ($count)$suffix"
             },
             cancelMsg = { "已取消跨机传输" },
             failMsg = { err ->

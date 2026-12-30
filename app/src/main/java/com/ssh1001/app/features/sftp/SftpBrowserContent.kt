@@ -35,6 +35,7 @@ internal fun SftpBrowserContent(
     hasLoadedOnce: Boolean,
     errorMsg: String?,
     transfer: TransferProgress?,
+    clipboard: SftpClipboardState? = null,
     entries: List<SFTPFileEntry>,
     listState: LazyListState,
     onUp: () -> Unit,
@@ -45,6 +46,8 @@ internal fun SftpBrowserContent(
     onToggleHidden: () -> Unit,
     onMkdir: () -> Unit,
     onUpload: () -> Unit,
+    onPaste: () -> Unit = {},
+    onClearClipboard: () -> Unit = {},
     onCancelTransfer: () -> Unit,
     onTapEntry: (SFTPFileEntry) -> Unit,
     onMenuEntry: (SFTPFileEntry) -> Unit,
@@ -87,6 +90,44 @@ internal fun SftpBrowserContent(
             }
             IconButton(onClick = onMkdir) { Icon(AgIcons.CreateNewFolder, "新建目录", tint = AgAccent) }
             IconButton(onClick = onUpload) { Icon(AgIcons.UploadFile, "上传", tint = AgCyan) }
+        }
+
+        clipboard?.let { clip ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AgSurface)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val verb = if (clip.mode == SftpClipboardMode.CUT) "已剪切" else "已复制"
+                val tint = if (clip.mode == SftpClipboardMode.CUT) AgWarning else AgCyan
+                Text(
+                    "$verb ${clip.name}",
+                    fontSize = 12.sp,
+                    color = tint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = onPaste,
+                    enabled = transfer == null,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.height(28.dp)
+                ) {
+                    Text("粘贴", fontSize = 12.sp, color = AgAccent)
+                }
+                TextButton(
+                    onClick = onClearClipboard,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(28.dp)
+                ) {
+                    Text("清除", fontSize = 12.sp, color = AgMuted)
+                }
+            }
+            HorizontalDivider(color = AgBorder)
         }
 
         transfer?.let { t ->

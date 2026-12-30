@@ -147,6 +147,7 @@ internal fun TerminalOverlays(
             SftpSheet(
                 sftp = sftp,
                 sessionId = tab.sessionId,
+                serverId = tab.serverId,
                 serverName = tab.serverName,
                 homeDir = tab.homeDir,
                 currentDir = tab.currentDir,
