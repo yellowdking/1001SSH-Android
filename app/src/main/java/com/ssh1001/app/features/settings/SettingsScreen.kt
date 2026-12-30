@@ -126,6 +126,23 @@ fun SettingsScreen(
             AgCard {
                 Text("终端", style = MaterialTheme.typography.titleMedium, color = AgText)
                 Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("主题", style = MaterialTheme.typography.bodyMedium, color = AgText)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AgSkin.entries.forEach { skin ->
+                            AgFilterChip(
+                                selected = AgThemeState.currentSkin == skin,
+                                onClick = { settings.selectSkin(skin) },
+                                label = skin.label
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
                 AgSwitchRow("自动补全", appSettings.autocompleteEnabled) { v -> settings.update { it.copy(autocompleteEnabled = v) } }
                 AgSwitchRow("历史命令补全", appSettings.autocompleteFromHistory) { v -> settings.update { it.copy(autocompleteFromHistory = v) } }
                 AgSwitchRow("默认英文输入", appSettings.autoSwitchEnglishIme) { v -> settings.update { it.copy(autoSwitchEnglishIme = v) } }

@@ -11,10 +11,14 @@ enum class AgSkin(
     val isLight: Boolean,
     val isGlass: Boolean
 ) {
-    JADE_ICE("jade_ice", "如玉似冰", isLight = true, isGlass = false);
+    OBSIDIAN("obsidian", "暗夜", isLight = false, isGlass = false),
+    DAYLIGHT("daylight", "浅色", isLight = true, isGlass = false);
 
     companion object {
-        fun fromId(@Suppress("UNUSED_PARAMETER") id: String?): AgSkin = JADE_ICE
+        fun fromId(id: String?): AgSkin = when (id?.trim()?.lowercase()) {
+            "daylight", "light", "minimal_light" -> DAYLIGHT
+            else -> OBSIDIAN
+        }
     }
 }
 
@@ -39,31 +43,55 @@ data class AgPalette(
     val danger: Color
 )
 
-private val JadeIcePalette = AgPalette(
-    bg = Color(0xFFC6D0D2),
-    surface = Color(0xFFBAC5C8),
-    panel = Color(0xFFD2DBDD),
-    elevated = Color(0xFFDBE3E5),
-    hover = Color(0xFFB0BDC0),
-    border = Color(0xFFA0B0B4),
-    borderLight = Color(0xFF86999E),
-    inputBg = Color(0xFFC9D3D5),
-    accent = Color(0xFF1A6E72),
-    accentLight = Color(0xFF267E86),
-    violet = Color(0xFF4B5E94),
-    cyan = Color(0xFF1E5C8A),
-    text = Color(0xFF132024),
-    muted = Color(0xFF3E5258),
-    subtle = Color(0xFF5B7076),
-    success = Color(0xFF166E54),
-    warning = Color(0xFF9E5610),
-    danger = Color(0xFFB82334)
+private val ObsidianPalette = AgPalette(
+    bg = Color(0xFF0D1117),
+    surface = Color(0xFF10151E),
+    panel = Color(0xFF151B27),
+    elevated = Color(0xFF1B2332),
+    hover = Color(0xFF222C3E),
+    border = Color(0xFF20293A),
+    borderLight = Color(0xFF303D56),
+    inputBg = Color(0xFF0C1018),
+    accent = Color(0xFF5B7CFA),
+    accentLight = Color(0xFF7C96FC),
+    violet = Color(0xFFA78BFA),
+    cyan = Color(0xFF38BDF8),
+    text = Color(0xFFE8EEF8),
+    muted = Color(0xFF8D9AB0),
+    subtle = Color(0xFF5E6C84),
+    success = Color(0xFF34D399),
+    warning = Color(0xFFFBBF24),
+    danger = Color(0xFFFB7185)
 )
 
-fun AgSkin.palette(): AgPalette = JadeIcePalette
+private val DaylightPalette = AgPalette(
+    bg = Color(0xFFF8FAFC),
+    surface = Color(0xFFF3F5F9),
+    panel = Color(0xFFFFFFFF),
+    elevated = Color(0xFFF1F5F9),
+    hover = Color(0xFFE5EBF4),
+    border = Color(0xFFDAE2ED),
+    borderLight = Color(0xFFC0CCDC),
+    inputBg = Color(0xFFFFFFFF),
+    accent = Color(0xFF3B63F6),
+    accentLight = Color(0xFF5B7CFA),
+    violet = Color(0xFF7C3AED),
+    cyan = Color(0xFF0284C7),
+    text = Color(0xFF0F172A),
+    muted = Color(0xFF475569),
+    subtle = Color(0xFF76859A),
+    success = Color(0xFF059669),
+    warning = Color(0xFFD97706),
+    danger = Color(0xFFE11D48)
+)
+
+fun AgSkin.palette(): AgPalette = when (this) {
+    AgSkin.OBSIDIAN -> ObsidianPalette
+    AgSkin.DAYLIGHT -> DaylightPalette
+}
 
 object AgThemeState {
-    var currentSkin by mutableStateOf(AgSkin.JADE_ICE)
+    var currentSkin by mutableStateOf(AgSkin.OBSIDIAN)
 
     val palette: AgPalette
         get() = currentSkin.palette()
@@ -96,8 +124,8 @@ val AgWarning: Color get() = AgThemeState.palette.warning
 val AgDanger: Color get() = AgThemeState.palette.danger
 
 val ServerColorOptions = listOf(
-    "#1A6E72", "#1E5C8A", "#166E54", "#9E5610",
-    "#B82334", "#9B3874", "#4B5E94", "#115B69"
+    "#5B7CFA", "#38BDF8", "#34D399", "#FBBF24",
+    "#FB7185", "#A78BFA", "#22D3EE", "#4F46E5"
 )
 
 fun parseHexColor(hex: String?, fallback: Color = AgAccent): Color {

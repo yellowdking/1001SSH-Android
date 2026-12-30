@@ -22,7 +22,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -34,73 +33,70 @@ import kotlin.math.pow
 class SkinThemeTest {
 
     @After
-    fun resetSkinToJadeIce() {
-        AgThemeState.currentSkin = AgSkin.JADE_ICE
+    fun resetSkinToObsidian() {
+        AgThemeState.currentSkin = AgSkin.OBSIDIAN
     }
 
     @Test
-    fun unifiedJadeIceSkinNormalizationAndPaletteMatchSpec() {
-        assertEquals(listOf(AgSkin.JADE_ICE), AgSkin.entries)
+    fun dualObsidianAndDaylightSkinNormalizationAndPalettesMatchSpec() {
+        assertEquals(listOf(AgSkin.OBSIDIAN, AgSkin.DAYLIGHT), AgSkin.entries)
         for (raw in listOf(
-            null,
-            "",
-            "   ",
-            "jade_ice",
-            "  JADE_ICE ",
-            "dark",
-            "DARK",
-            "minimal_light",
-            "apple_glass",
-            "liquid_glass",
-            "  LIQUID_GLASS ",
-            "celadon_jade",
-            "unknown_theme"
+            null, "", "   ", "obsidian", "  OBSIDIAN ", "dark", "DARK",
+            "jade_ice", "apple_glass", "liquid_glass", "unknown_theme"
         )) {
-            assertEquals(AgSkin.JADE_ICE, AgSkin.fromId(raw))
+            assertEquals(AgSkin.OBSIDIAN, AgSkin.fromId(raw))
+        }
+        for (raw in listOf("daylight", " DAYLIGHT ", "light", "minimal_light")) {
+            assertEquals(AgSkin.DAYLIGHT, AgSkin.fromId(raw))
         }
 
-        assertEquals("jade_ice", AgSkin.JADE_ICE.id)
-        assertEquals("如玉似冰", AgSkin.JADE_ICE.label)
-        assertTrue(AgSkin.JADE_ICE.isLight)
-        assertFalse(AgSkin.JADE_ICE.isGlass)
+        assertEquals("obsidian", AgSkin.OBSIDIAN.id)
+        assertEquals("暗夜", AgSkin.OBSIDIAN.label)
+        assertFalse(AgSkin.OBSIDIAN.isLight)
+        assertEquals("daylight", AgSkin.DAYLIGHT.id)
+        assertEquals("浅色", AgSkin.DAYLIGHT.label)
+        assertTrue(AgSkin.DAYLIGHT.isLight)
 
-        AgThemeState.currentSkin = AgSkin.JADE_ICE
-        assertEquals(Color(0xFFC6D0D2), AgBg)
-        assertEquals(Color(0xFFBAC5C8), AgSurface)
-        assertEquals(Color(0xFFD2DBDD), AgPanel)
-        assertEquals(Color(0xFFA0B0B4), AgBorder)
-        assertEquals(Color(0xFF1A6E72), AgAccent)
-        assertEquals(Color(0xFF1E5C8A), AgCyan)
-        assertEquals(Color(0xFF132024), AgText)
-        assertNotEquals(Color.White, AgPanel)
+        AgThemeState.currentSkin = AgSkin.OBSIDIAN
+        assertEquals(Color(0xFF0D1117), AgBg)
+        assertEquals(Color(0xFF10151E), AgSurface)
+        assertEquals(Color(0xFF151B27), AgPanel)
+        assertEquals(Color(0xFF5B7CFA), AgAccent)
+        assertEquals(Color(0xFFE8EEF8), AgText)
 
-        val scheme = buildColorScheme(AgSkin.JADE_ICE)
-        val p = AgSkin.JADE_ICE.palette()
-        assertEquals(p.accent, scheme.primary)
-        assertEquals(p.bg, scheme.background)
-        assertEquals(p.text, scheme.onBackground)
-        assertEquals(p.surface, scheme.surface)
-        assertEquals(p.text, scheme.onSurface)
-        assertEquals(p.panel, scheme.surfaceVariant)
+        AgThemeState.currentSkin = AgSkin.DAYLIGHT
+        assertEquals(Color(0xFFF8FAFC), AgBg)
+        assertEquals(Color(0xFFFFFFFF), AgPanel)
+        assertEquals(Color(0xFF3B63F6), AgAccent)
+        assertEquals(Color(0xFF0F172A), AgText)
+
+        for (skin in AgSkin.entries) {
+            val scheme = buildColorScheme(skin)
+            val p = skin.palette()
+            assertEquals(p.accent, scheme.primary)
+            assertEquals(p.bg, scheme.background)
+            assertEquals(p.text, scheme.onBackground)
+            assertEquals(p.surface, scheme.surface)
+            assertEquals(p.panel, scheme.surfaceVariant)
+        }
     }
 
     @Test
     fun appSettingsThemeSerializationLegacyFallbackAndSettingsStoreLiveSync() = runTest(UnconfinedTestDispatcher()) {
         val defaults = AppSettings()
-        assertEquals("jade_ice", defaults.theme)
+        assertEquals("obsidian", defaults.theme)
 
         val legacyJson = """{"autocompleteEnabled":true,"terminalFontSize":15}"""
         val decodedLegacy = CoreJson.json.decodeFromString<AppSettings>(legacyJson)
-        assertEquals("jade_ice", decodedLegacy.theme)
+        assertEquals("obsidian", decodedLegacy.theme)
         assertEquals(15, decodedLegacy.terminalFontSize)
 
-        val encoded = CoreJson.json.encodeToString(AppSettings(theme = "jade_ice", terminalFontSize = 16))
-        assertTrue(encoded.contains("\"theme\":\"jade_ice\""))
-        val roundTripped = CoreJson.json.decodeFromString<AppSettings>(encoded)
-        assertEquals("jade_ice", roundTripped.theme)
+        val encoded = CoreJson.json.encodeToString(AppSettings(theme = "daylight", terminalFontSize = 16))
+        assertTrue(encoded.contains("\"theme\":\"daylight\""))
+        assertEquals("daylight", CoreJson.json.decodeFromString<AppSettings>(encoded).theme)
 
         val core = FakeCoreBridgeClient()
-        core.respond("getSettings", """{"theme":"apple_glass","checkUpdatesOnStartup":false}""")
+        core.respond("getSettings", """{"theme":"jade_ice","checkUpdatesOnStartup":false}""")
         core.respondWith("saveSettings") { raw ->
             RpcResult(ok = true, data = CoreJson.json.parseToJsonElement(raw))
         }
@@ -111,72 +107,60 @@ class SkinThemeTest {
 
         store.onVaultUnlocked()
         advanceUntilIdle()
-        assertEquals(AgSkin.JADE_ICE, AgThemeState.currentSkin)
-        assertEquals("jade_ice", store.appSettings.value.theme)
-        assertEquals("jade_ice", prefs.settings.value.theme)
+        assertEquals(AgSkin.OBSIDIAN, AgThemeState.currentSkin)
+        assertEquals("obsidian", store.appSettings.value.theme)
+        assertEquals("obsidian", prefs.settings.value.theme)
 
-        store.selectSkin(AgSkin.JADE_ICE)
+        store.selectSkin(AgSkin.DAYLIGHT)
         advanceUntilIdle()
-        assertEquals(AgSkin.JADE_ICE, AgThemeState.currentSkin)
-        assertEquals("jade_ice", store.appSettings.value.theme)
+        assertEquals(AgSkin.DAYLIGHT, AgThemeState.currentSkin)
+        assertEquals("daylight", store.appSettings.value.theme)
         val savedPayload = core.callsOf("saveSettings").last().payload
-        assertEquals("jade_ice", savedPayload["theme"]?.jsonPrimitive?.content)
+        assertEquals("daylight", savedPayload["theme"]?.jsonPrimitive?.content)
 
         core.respond("getSettings", """{"theme":"dark","checkUpdatesOnStartup":false}""")
         store.refresh()
         advanceUntilIdle()
-        assertEquals(AgSkin.JADE_ICE, AgThemeState.currentSkin)
-        assertEquals("jade_ice", store.appSettings.value.theme)
+        assertEquals(AgSkin.OBSIDIAN, AgThemeState.currentSkin)
+        assertEquals("obsidian", store.appSettings.value.theme)
     }
 
     @Test
-    fun terminalJadeIcePaletteAndWcagContrast() {
-        val tp = TerminalColors.paletteFor(AgSkin.JADE_ICE)
-        assertEquals(0xFFCCD5D7.toInt(), tp.defaultBg)
-        assertEquals(0xFF132024.toInt(), tp.defaultFg)
-        assertEquals(0xE61A6E72.toInt(), tp.cursorArgb)
-        assertEquals(0x381A6E72, tp.selectionFillArgb)
-        assertEquals(0xFF1A6E72.toInt(), tp.selectionHandleArgb)
-        assertEquals(Color(0xFFCCD5D7), tp.canvasBackground)
-        assertEquals(0xFFA61B29.toInt(), tp.ansiColor(1))
-        assertEquals(0xFF0F6349.toInt(), tp.ansiColor(2))
-        assertEquals(0xFF7E4A08.toInt(), tp.ansiColor(3))
-        assertEquals(0xFF1B4E8A.toInt(), tp.ansiColor(4))
-        assertEquals(0xFF66298A.toInt(), tp.ansiColor(5))
-        assertEquals(0xFF115B69.toInt(), tp.ansiColor(6))
-
-        val fgContrast = contrastRatio(tp.defaultFg, tp.defaultBg)
-        assertTrue("jade_ice default FG/BG contrast ($fgContrast) must be >= 9.0", fgContrast >= 9.0)
-        for (ansiIdx in 1..6) {
-            val c = TerminalColors.ansi256(ansiIdx, AgSkin.JADE_ICE)
-            val ratio = contrastRatio(c, tp.defaultBg)
-            assertTrue("jade_ice ANSI $ansiIdx contrast ($ratio) must be >= 3.5", ratio >= 3.5)
-        }
-        for (kwIdx in listOf(203, 221, 114, 117)) {
-            val kwColor = TerminalColors.ansi256(kwIdx, AgSkin.JADE_ICE)
-            val kwRatio = contrastRatio(kwColor, tp.defaultBg)
-            assertTrue("jade_ice keyword 256-color $kwIdx contrast ($kwRatio) must be >= 3.5", kwRatio >= 3.5)
+    fun terminalDualPalettesAndWcagContrast() {
+        for (skin in AgSkin.entries) {
+            val tp = TerminalColors.paletteFor(skin)
+            val fgContrast = contrastRatio(tp.defaultFg, tp.defaultBg)
+            assertTrue("${skin.id} default FG/BG contrast ($fgContrast) must be >= 9.0", fgContrast >= 9.0)
+            for (ansiIdx in 1..6) {
+                val c = TerminalColors.ansi256(ansiIdx, skin)
+                val ratio = contrastRatio(c, tp.defaultBg)
+                assertTrue("${skin.id} ANSI $ansiIdx contrast ($ratio) must be >= 3.5", ratio >= 3.5)
+            }
+            for (kwIdx in listOf(203, 221, 114, 117)) {
+                val kwColor = TerminalColors.ansi256(kwIdx, skin)
+                val kwRatio = contrastRatio(kwColor, tp.defaultBg)
+                assertTrue("${skin.id} keyword 256-color $kwIdx contrast ($kwRatio) must be >= 3.5", kwRatio >= 3.5)
+            }
         }
 
-        AgThemeState.currentSkin = AgSkin.JADE_ICE
+        AgThemeState.currentSkin = AgSkin.OBSIDIAN
         val buf = TerminalBuffer(20, 4)
         val parser = AnsiParser(buf)
         parser.feed("Plain \u001B[32mGreen\u001B[0m")
         val snap = buf.snapshot()
-        assertEquals(tp.defaultFg, TerminalColors.resolveCellFg(snap.lines[0][0].fg, AgSkin.JADE_ICE))
-        assertEquals(0xFF0F6349.toInt(), TerminalColors.resolveCellFg(snap.lines[0][6].fg, AgSkin.JADE_ICE))
+        assertEquals(0xFFE6EDF7.toInt(), TerminalColors.resolveCellFg(snap.lines[0][0].fg, AgSkin.OBSIDIAN))
+        assertEquals(0xFF34D399.toInt(), TerminalColors.resolveCellFg(snap.lines[0][6].fg, AgSkin.OBSIDIAN))
     }
 
     @Test
-    fun settingsScreenHasNoThemeSwitcherAndStaysMinimalist() {
+    fun settingsScreenStaysMinimalist() {
         val settingsFile = sequenceOf(
             File("src/main/java/com/ssh1001/app/features/settings/SettingsScreen.kt"),
             File("app/src/main/java/com/ssh1001/app/features/settings/SettingsScreen.kt")
         ).firstOrNull { it.isFile }
             ?: error("Could not locate SettingsScreen.kt")
         val src = settingsFile.readText()
-        assertFalse(src.contains("\"外观皮肤\""))
-        assertFalse(src.contains("SettingsSkinSelectorCard"))
+        assertTrue(src.contains("selectSkin"))
         for (forbidden in listOf("宋代", "影青", "毛玻璃", "极简主义", "护眼", "沉浸")) {
             assertFalse("SettingsScreen.kt must remain minimalist without '$forbidden'", src.contains(forbidden))
         }

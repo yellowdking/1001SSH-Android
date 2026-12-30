@@ -299,7 +299,7 @@ data class CompletionItem(
 
 @Serializable
 data class AppSettings(
-    val theme: String = "jade_ice",
+    val theme: String = "obsidian",
     val autocompleteEnabled: Boolean = true,
     val autocompleteFromHistory: Boolean = true,
     val autoOpenSftp: Boolean = true,

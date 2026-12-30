@@ -26,7 +26,7 @@ class InMemoryKeyValueStore : KeyValueStore {
 
 /** Android-only preferences that do not exist in the Go core's AppSettings. */
 data class LocalSettings(
-    val theme: String = "jade_ice",
+    val theme: String = "obsidian",
     val autoLockMinutes: Int = 0,
     val touchCursorMode: String = "auto",
     val touchCursorSensitivity: String = "balanced",
@@ -38,7 +38,7 @@ class LocalPrefs(private val store: KeyValueStore) {
     val settings: StateFlow<LocalSettings> = _settings.asStateFlow()
 
     private fun read() = LocalSettings(
-        theme = store.getString(K_THEME, "jade_ice"),
+        theme = store.getString(K_THEME, "obsidian"),
         autoLockMinutes = store.getInt(K_AUTO_LOCK, 0).coerceIn(0, 1440),
         touchCursorMode = store.getString(K_TOUCH_MODE, "auto"),
         touchCursorSensitivity = store.getString(K_TOUCH_SENS, "balanced"),
