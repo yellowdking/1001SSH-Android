@@ -1043,6 +1043,28 @@ data class ServerHealthReport(
 )
 
 @Serializable
+data class HealthUpdatePreviewItem(
+    val name: String = "",
+    val security: Boolean = false,
+    val kernel: Boolean = false,
+    val highImpact: Boolean = false,
+    val detail: String = ""
+)
+
+@Serializable
+data class HealthUpdatePreview(
+    val osFamily: String = "",
+    val securityOnly: Boolean = false,
+    val totalCount: Int = 0,
+    val securityCount: Int = 0,
+    val hasKernelUpdate: Boolean = false,
+    val kernelPackages: List<String> = emptyList(),
+    val highImpactNames: List<String> = emptyList(),
+    val packages: List<HealthUpdatePreviewItem> = emptyList(),
+    val commandPreview: String = ""
+)
+
+@Serializable
 data class HealthActionProgressEvent(
     val sessionId: String = "",
     val actionId: String = "",

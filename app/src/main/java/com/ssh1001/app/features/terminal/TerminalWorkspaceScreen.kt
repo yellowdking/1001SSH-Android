@@ -544,8 +544,13 @@ private fun MonitorBarObserver(
     }.collectState(initialValue = terminal.session(sessionId)?.metrics)
     val healthPill by remember(ops, sessionId) {
         ops.state.map { st ->
-            formatHealthPill(st.healthReportsBySession[sessionId])
+            formatHealthPill(st.healthReportsBySession[sessionId], st.healthBusyActionBySession[sessionId])
         }.distinctUntilChanged()
-    }.collectState(initialValue = formatHealthPill(ops.state.value.healthReportsBySession[sessionId]))
+    }.collectState(
+        initialValue = formatHealthPill(
+            ops.state.value.healthReportsBySession[sessionId],
+            ops.state.value.healthBusyActionBySession[sessionId]
+        )
+    )
     metrics?.let { MonitorBar(metrics = it, healthPill = healthPill, onOpenHealth = onOpenHealth, onClick = onClick) }
 }

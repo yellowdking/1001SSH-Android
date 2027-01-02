@@ -6,13 +6,21 @@ import java.util.Locale
 
 /**
  * Mobile health scope policy:
- * Read-only self-check + AI diagnostic log copy + zero-side-effect L1 disk firefighting cleanup only.
- * Never exposes package/kernel upgrades, Swap creation, reboot, or SSH auth mutations on mobile.
+ * - Batchable safe L1 disk firefighting cleanup: clean_journal, clean_pkg_cache, clean_docker_dangling.
+ * - Standalone confirmed L2/L3 ops: upgrade_security, upgrade_kernel, upgrade_all, reboot_server.
+ * - Desktop-only (blocked on mobile): create_swap, disable_ssh_password.
  */
 val MOBILE_SAFE_CLEANUP_ACTION_IDS: Set<String> = setOf(
     "clean_journal",
     "clean_pkg_cache",
     "clean_docker_dangling"
+)
+
+val MOBILE_STANDALONE_ACTION_IDS: Set<String> = setOf(
+    "upgrade_security",
+    "upgrade_kernel",
+    "upgrade_all",
+    "reboot_server"
 )
 
 val ISSUE_LOG_SUPPORTED_ITEM_IDS: Set<String> = setOf(
@@ -43,6 +51,23 @@ fun filterMobileSafeCleanupActions(actionIds: Collection<String>): List<String> 
         .distinct()
         .toList()
 
+fun isMobileStandaloneActionAllowed(actionId: String): Boolean =
+    actionId.trim() in MOBILE_STANDALONE_ACTION_IDS
+
+fun isMobileUpgradeAction(actionId: String?): Boolean =
+    actionId == "upgrade_security" || actionId == "upgrade_kernel" || actionId == "upgrade_all"
+
+fun healthActionTitle(actionId: String): String = when (actionId) {
+    "upgrade_security" -> "安全更新"
+    "upgrade_kernel" -> "内核更新"
+    "upgrade_all" -> "全部更新"
+    "reboot_server" -> "重启服务器"
+    "clean_journal" -> "清理系统日志"
+    "clean_pkg_cache" -> "清理软件包缓存"
+    "clean_docker_dangling" -> "清理 Docker 缓存"
+    else -> "执行操作"
+}
+
 fun selectMobileSafeCleanupItems(report: ServerHealthReport): List<HealthCheckItem> =
     report.items.filter { it.actionable && it.actionId in MOBILE_SAFE_CLEANUP_ACTION_IDS }
 
@@ -65,7 +90,14 @@ fun selectMobileOkItems(report: ServerHealthReport): List<HealthCheckItem> =
 fun supportsIssueLogCopy(item: HealthCheckItem): Boolean =
     item.severity != "ok" && item.id in ISSUE_LOG_SUPPORTED_ITEM_IDS
 
-fun formatHealthPill(report: ServerHealthReport?): HealthPillUi? {
+fun formatHealthPill(report: ServerHealthReport?, busyActionId: String? = null): HealthPillUi? {
+    if (!busyActionId.isNullOrBlank()) {
+        return when {
+            busyActionId == "reboot_server" -> HealthPillUi("重启中", HealthPillTone.WARNING)
+            isMobileUpgradeAction(busyActionId) -> HealthPillUi("更新中", HealthPillTone.INFO)
+            else -> HealthPillUi("清理中", HealthPillTone.INFO)
+        }
+    }
     val rep = report ?: return null
     if (!rep.supported) return null
     val safeCleanupCount = selectMobileSafeCleanupItems(rep).size

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,8 +56,11 @@ import androidx.compose.ui.unit.sp
 import com.ssh1001.app.core.HealthActionProgressEvent
 import com.ssh1001.app.core.HealthActionResult
 import com.ssh1001.app.core.HealthCheckItem
+import com.ssh1001.app.core.HealthUpdatePreview
 import com.ssh1001.app.core.ServerHealthReport
 import com.ssh1001.app.shared.components.AgBadge
+import com.ssh1001.app.shared.components.AgConfirmDialog
+import com.ssh1001.app.shared.components.AgFilterChip
 import com.ssh1001.app.shared.components.AgIcons
 import com.ssh1001.app.shared.theme.AgAccent
 import com.ssh1001.app.shared.theme.AgBg
@@ -68,6 +75,14 @@ import com.ssh1001.app.shared.theme.AgViolet
 import com.ssh1001.app.shared.theme.AgWarning
 import com.ssh1001.app.shared.theme.MonoFontFamily
 
+private data class PendingHealthConfirm(
+    val actionId: String,
+    val title: String,
+    val message: String,
+    val confirmLabel: String,
+    val dangerous: Boolean
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OpsHealthTab(
@@ -75,21 +90,49 @@ internal fun OpsHealthTab(
     sessionId: String,
     report: ServerHealthReport?,
     loading: Boolean,
+    refreshingIndex: Boolean,
     error: String,
-    cleaning: Boolean,
+    busyActionId: String?,
     progressList: List<HealthActionProgressEvent>,
     lastResults: List<HealthActionResult>,
     copyingLogItemId: String?,
+    updatePreview: HealthUpdatePreview?,
+    previewLoading: Boolean,
     onOpenContainers: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    val view = LocalView.current
+    val isBusy = busyActionId != null
+    val isUpgradeBusy = isMobileUpgradeAction(busyActionId)
+
     var selectedCleanupIds by remember(sessionId) { mutableStateOf<Set<String>>(emptySet()) }
     var showOkItems by remember(sessionId) { mutableStateOf(false) }
+    var previewExpanded by remember(sessionId) { mutableStateOf(false) }
+    var previewFilter by remember(sessionId) { mutableStateOf("all") }
     var expandedResultActionId by remember(sessionId) { mutableStateOf<String?>(null) }
+    var pendingConfirm by remember(sessionId) { mutableStateOf<PendingHealthConfirm?>(null) }
+
+    DisposableEffect(view, isUpgradeBusy) {
+        if (isUpgradeBusy) {
+            view.keepScreenOn = true
+        }
+        onDispose {
+            if (isUpgradeBusy) {
+                view.keepScreenOn = false
+            }
+        }
+    }
 
     LaunchedEffect(report?.checkedAt, report?.items) {
         if (report != null && report.supported) {
             selectedCleanupIds = defaultMobileCleanupSelection(report)
+        }
+    }
+
+    LaunchedEffect(lastResults) {
+        val failed = lastResults.firstOrNull { !it.ok }
+        if (failed != null) {
+            expandedResultActionId = failed.actionId
         }
     }
 
@@ -134,7 +177,7 @@ internal fun OpsHealthTab(
         HealthMetaCard(
             report = report,
             loading = loading,
-            cleaning = cleaning,
+            busy = isBusy,
             onRefresh = { ops.loadHealthReport(sessionId) }
         )
 
@@ -175,29 +218,58 @@ internal fun OpsHealthTab(
         if (alertItems.isNotEmpty()) {
             HealthAlertsCard(
                 items = alertItems,
+                canMutate = canMutate,
+                busy = isBusy,
                 copyingLogItemId = copyingLogItemId,
                 onCopyLogs = { item ->
                     ops.inspectHealthIssueLogs(sessionId, item.id, item.detail) { logs ->
                         clipboard.setText(AnnotatedString(logs))
                     }
                 },
+                onRequestReboot = {
+                    pendingConfirm = PendingHealthConfirm(
+                        actionId = "reboot_server",
+                        title = "重启服务器",
+                        message = "确定立即重启？当前连接将中断",
+                        confirmLabel = "重启",
+                        dangerous = true
+                    )
+                },
                 onOpenContainers = onOpenContainers
             )
         }
 
         if (hasUpdates) {
-            HealthUpdatesReadOnlyCard(report = report)
+            HealthUpdatesCard(
+                report = report,
+                canMutate = canMutate,
+                busyActionId = busyActionId,
+                refreshingIndex = refreshingIndex,
+                previewExpanded = previewExpanded,
+                previewFilter = previewFilter,
+                updatePreview = updatePreview,
+                previewLoading = previewLoading,
+                onRefreshIndex = { ops.loadHealthReport(sessionId, deep = true, refreshIndex = true) },
+                onTogglePreview = {
+                    val next = !previewExpanded
+                    previewExpanded = next
+                    if (next && updatePreview == null && !previewLoading) {
+                        ops.loadHealthUpdatePreview(sessionId)
+                    }
+                },
+                onPreviewFilterChange = { previewFilter = it },
+                onRequestUpgrade = { actionId ->
+                    pendingConfirm = buildUpgradeConfirm(report, actionId)
+                }
+            )
         }
 
-        if (cleanupItems.isNotEmpty() || cleaning || lastResults.isNotEmpty()) {
+        if (cleanupItems.isNotEmpty()) {
             HealthDiskCleanupCard(
                 items = cleanupItems,
                 selectedIds = selectedCleanupIds,
                 canMutate = canMutate,
-                cleaning = cleaning,
-                progressList = progressList,
-                lastResults = lastResults,
-                expandedResultActionId = expandedResultActionId,
+                busyActionId = busyActionId,
                 onToggleSelect = { actionId ->
                     selectedCleanupIds = if (actionId in selectedCleanupIds) {
                         selectedCleanupIds - actionId
@@ -206,9 +278,17 @@ internal fun OpsHealthTab(
                     }
                 },
                 onRunCleanup = {
-                    val chosen = filterMobileSafeCleanupActions(selectedCleanupIds)
-                    ops.runSafeHealthCleanup(sessionId, chosen)
-                },
+                    ops.runSafeHealthCleanup(sessionId, filterMobileSafeCleanupActions(selectedCleanupIds))
+                }
+            )
+        }
+
+        if (isBusy || lastResults.isNotEmpty()) {
+            HealthExecutionStatusCard(
+                busyActionId = busyActionId,
+                progressList = progressList,
+                lastResults = lastResults,
+                expandedResultActionId = expandedResultActionId,
                 onToggleResultExpand = { actionId ->
                     expandedResultActionId = if (expandedResultActionId == actionId) null else actionId
                 },
@@ -227,7 +307,51 @@ internal fun OpsHealthTab(
             )
         }
     }
+
+    pendingConfirm?.let { confirm ->
+        AgConfirmDialog(
+            title = confirm.title,
+            message = confirm.message,
+            confirmLabel = confirm.confirmLabel,
+            dangerous = confirm.dangerous,
+            onConfirm = {
+                val targetId = confirm.actionId
+                pendingConfirm = null
+                ops.runStandaloneHealthAction(sessionId, targetId)
+            },
+            onDismiss = { pendingConfirm = null }
+        )
+    }
 }
+
+private fun buildUpgradeConfirm(report: ServerHealthReport, actionId: String): PendingHealthConfirm =
+    when (actionId) {
+        "upgrade_security" -> PendingHealthConfirm(
+            actionId = actionId,
+            title = "安全更新",
+            message = "安装 ${report.securityUpdates} 项安全更新（不含内核）",
+            confirmLabel = "更新",
+            dangerous = false
+        )
+        "upgrade_kernel" -> PendingHealthConfirm(
+            actionId = actionId,
+            title = "内核更新",
+            message = "${report.kernelUpdatePkg.ifBlank { "安装最新内核" }}，更新后需重启生效",
+            confirmLabel = "更新",
+            dangerous = true
+        )
+        else -> PendingHealthConfirm(
+            actionId = "upgrade_all",
+            title = "全部更新",
+            message = if (report.hasKernelUpdate) {
+                "更新全部 ${report.totalUpdates} 项软件包（含内核，更新后需重启）"
+            } else {
+                "更新全部 ${report.totalUpdates} 项软件包"
+            },
+            confirmLabel = "更新",
+            dangerous = report.hasKernelUpdate
+        )
+    }
 
 @Composable
 private fun HealthErrorState(
@@ -243,15 +367,8 @@ private fun HealthErrorState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = message,
-                color = AgMuted,
-                style = MaterialTheme.typography.bodyMedium
-            )
-            OutlinedButton(
-                onClick = onRetry,
-                enabled = !loading
-            ) {
+            Text(text = message, color = AgMuted, style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(onClick = onRetry, enabled = !loading) {
                 Text(if (loading) "自检中..." else "重新自检", color = AgText)
             }
         }
@@ -263,7 +380,7 @@ private fun HealthErrorState(
 private fun HealthMetaCard(
     report: ServerHealthReport,
     loading: Boolean,
-    cleaning: Boolean,
+    busy: Boolean,
     onRefresh: () -> Unit
 ) {
     val permLabel = when {
@@ -307,7 +424,7 @@ private fun HealthMetaCard(
             }
             OutlinedButton(
                 onClick = onRefresh,
-                enabled = !loading && !cleaning,
+                enabled = !loading && !busy,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(if (loading) "自检中" else "重新自检", fontSize = 12.sp, color = AgText)
@@ -319,8 +436,11 @@ private fun HealthMetaCard(
 @Composable
 private fun HealthAlertsCard(
     items: List<HealthCheckItem>,
+    canMutate: Boolean,
+    busy: Boolean,
     copyingLogItemId: String?,
     onCopyLogs: (HealthCheckItem) -> Unit,
+    onRequestReboot: () -> Unit,
     onOpenContainers: () -> Unit
 ) {
     Surface(
@@ -333,17 +453,16 @@ private fun HealthAlertsCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "异常与提醒 (${items.size})",
-                style = MaterialTheme.typography.titleSmall,
-                color = AgText
-            )
+            Text(text = "异常与提醒 (${items.size})", style = MaterialTheme.typography.titleSmall, color = AgText)
             items.forEachIndexed { idx, item ->
                 if (idx > 0) HorizontalDivider(color = AgBorder.copy(alpha = 0.6f))
                 HealthAlertRow(
                     item = item,
+                    canMutate = canMutate,
+                    busy = busy,
                     copying = copyingLogItemId == item.id,
                     onCopyLogs = { onCopyLogs(item) },
+                    onRequestReboot = onRequestReboot,
                     onOpenContainers = onOpenContainers
                 )
             }
@@ -354,8 +473,11 @@ private fun HealthAlertsCard(
 @Composable
 private fun HealthAlertRow(
     item: HealthCheckItem,
+    canMutate: Boolean,
+    busy: Boolean,
     copying: Boolean,
     onCopyLogs: () -> Unit,
+    onRequestReboot: () -> Unit,
     onOpenContainers: () -> Unit
 ) {
     val dotColor = severityColor(item.severity)
@@ -401,7 +523,16 @@ private fun HealthAlertRow(
                     Text("容器", fontSize = 11.sp, color = AgCyan)
                 }
             }
-            if (supportsIssueLogCopy(item)) {
+            if (item.id == "reboot_required" && canMutate) {
+                OutlinedButton(
+                    onClick = onRequestReboot,
+                    enabled = !busy,
+                    border = BorderStroke(1.dp, AgDanger.copy(alpha = 0.6f)),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                ) {
+                    Text("重启服务器", fontSize = 11.sp, color = AgDanger)
+                }
+            } else if (supportsIssueLogCopy(item)) {
                 OutlinedButton(
                     onClick = onCopyLogs,
                     enabled = !copying,
@@ -422,7 +553,22 @@ private fun HealthAlertRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HealthUpdatesReadOnlyCard(report: ServerHealthReport) {
+private fun HealthUpdatesCard(
+    report: ServerHealthReport,
+    canMutate: Boolean,
+    busyActionId: String?,
+    refreshingIndex: Boolean,
+    previewExpanded: Boolean,
+    previewFilter: String,
+    updatePreview: HealthUpdatePreview?,
+    previewLoading: Boolean,
+    onRefreshIndex: () -> Unit,
+    onTogglePreview: () -> Unit,
+    onPreviewFilterChange: (String) -> Unit,
+    onRequestUpgrade: (String) -> Unit
+) {
+    val busy = busyActionId != null
+
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = AgElevated,
@@ -433,11 +579,40 @@ private fun HealthUpdatesReadOnlyCard(report: ServerHealthReport) {
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "系统更新",
-                style = MaterialTheme.typography.titleSmall,
-                color = AgText
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("系统更新", style = MaterialTheme.typography.titleSmall, color = AgText)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (report.pkgIndexStale && canMutate) {
+                        TextButton(
+                            onClick = onRefreshIndex,
+                            enabled = !busy && !refreshingIndex,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(if (refreshingIndex) "刷新中" else "刷新索引", fontSize = 11.sp, color = AgCyan)
+                        }
+                    }
+                    TextButton(
+                        onClick = onTogglePreview,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(if (previewExpanded) "收起" else "预览", fontSize = 11.sp, color = AgMuted)
+                        Icon(
+                            imageVector = if (previewExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = AgMuted,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -454,6 +629,165 @@ private fun HealthUpdatesReadOnlyCard(report: ServerHealthReport) {
                 if (report.pkgIndexStale) {
                     AgBadge(text = "索引已旧", color = AgMuted)
                 }
+                if (!canMutate) {
+                    AgBadge(text = "只读权限", color = AgWarning)
+                }
+            }
+
+            if (previewExpanded) {
+                HealthUpdatePreviewSection(
+                    preview = updatePreview,
+                    loading = previewLoading,
+                    filter = previewFilter,
+                    onFilterChange = onPreviewFilterChange
+                )
+            }
+
+            if (canMutate) {
+                val showSecurity = report.securityUpdates > 0
+                val showKernel = report.hasKernelUpdate
+                val showAll = report.totalUpdates > 0
+
+                if (showSecurity) {
+                    Button(
+                        onClick = { onRequestUpgrade("upgrade_security") },
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(containerColor = AgAccent),
+                        modifier = Modifier.fillMaxWidth().height(38.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        if (busyActionId == "upgrade_security") {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
+                            Spacer(Modifier.width(6.dp))
+                            Text("更新中...", color = Color.White, fontSize = 12.sp)
+                        } else {
+                            Text("安全更新", color = Color.White, fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                if (showKernel || showAll) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (showKernel) {
+                            OutlinedButton(
+                                onClick = { onRequestUpgrade("upgrade_kernel") },
+                                enabled = !busy,
+                                border = BorderStroke(1.dp, AgViolet.copy(alpha = 0.6f)),
+                                modifier = Modifier.weight(1f).height(38.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (busyActionId == "upgrade_kernel") "更新中..." else "内核更新",
+                                    color = AgViolet,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                        if (showAll) {
+                            OutlinedButton(
+                                onClick = { onRequestUpgrade("upgrade_all") },
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f).height(38.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (busyActionId == "upgrade_all") "更新中..." else "全部更新",
+                                    color = AgText,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HealthUpdatePreviewSection(
+    preview: HealthUpdatePreview?,
+    loading: Boolean,
+    filter: String,
+    onFilterChange: (String) -> Unit
+) {
+    if (loading && preview == null) {
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = AgAccent)
+        }
+        return
+    }
+    val pkgs = preview?.packages.orEmpty()
+    if (pkgs.isEmpty()) {
+        Text("暂无可预览包列表", color = AgMuted, style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    val hasSec = pkgs.any { it.security }
+    val hasKern = pkgs.any { it.kernel }
+    val filtered = when (filter) {
+        "security" -> pkgs.filter { it.security }
+        "kernel" -> pkgs.filter { it.kernel }
+        else -> pkgs
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (hasSec || hasKern) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AgFilterChip(selected = filter == "all", onClick = { onFilterChange("all") }, label = "全部 ${pkgs.size}")
+                if (hasSec) {
+                    AgFilterChip(
+                        selected = filter == "security",
+                        onClick = { onFilterChange("security") },
+                        label = "安全 ${pkgs.count { it.security }}",
+                        selectedColor = AgWarning
+                    )
+                }
+                if (hasKern) {
+                    AgFilterChip(
+                        selected = filter == "kernel",
+                        onClick = { onFilterChange("kernel") },
+                        label = "内核 ${pkgs.count { it.kernel }}",
+                        selectedColor = AgViolet
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 180.dp)
+                .background(AgBg, RoundedCornerShape(8.dp))
+                .padding(8.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                filtered.forEach { pkg ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = pkg.name,
+                            color = AgText,
+                            fontFamily = MonoFontFamily,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (pkg.kernel) AgBadge(text = "内核", color = AgViolet)
+                        if (pkg.security) AgBadge(text = "安全", color = AgWarning)
+                        if (pkg.highImpact && !pkg.kernel) AgBadge(text = "关键", color = AgDanger)
+                    }
+                }
             }
         }
     }
@@ -464,15 +798,12 @@ private fun HealthDiskCleanupCard(
     items: List<HealthCheckItem>,
     selectedIds: Set<String>,
     canMutate: Boolean,
-    cleaning: Boolean,
-    progressList: List<HealthActionProgressEvent>,
-    lastResults: List<HealthActionResult>,
-    expandedResultActionId: String?,
+    busyActionId: String?,
     onToggleSelect: (String) -> Unit,
-    onRunCleanup: () -> Unit,
-    onToggleResultExpand: (String) -> Unit,
-    onCopyOutput: (String) -> Unit
+    onRunCleanup: () -> Unit
 ) {
+    val busy = busyActionId != null
+    val cleaning = busyActionId == "cleanup"
     val validSelectedCount = items.count { it.actionId in selectedIds }
 
     Surface(
@@ -502,13 +833,13 @@ private fun HealthDiskCleanupCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = canMutate && !cleaning) { onToggleSelect(item.actionId) }
+                        .clickable(enabled = canMutate && !busy) { onToggleSelect(item.actionId) }
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
                         checked = checked,
-                        enabled = canMutate && !cleaning,
+                        enabled = canMutate && !busy,
                         onCheckedChange = { onToggleSelect(item.actionId) },
                         colors = CheckboxDefaults.colors(checkedColor = AgAccent, uncheckedColor = AgMuted)
                     )
@@ -524,42 +855,68 @@ private fun HealthDiskCleanupCard(
                 }
             }
 
-            if (items.isNotEmpty()) {
-                Button(
-                    onClick = onRunCleanup,
-                    enabled = canMutate && !cleaning && validSelectedCount > 0,
-                    colors = ButtonDefaults.buttonColors(containerColor = AgAccent),
-                    modifier = Modifier.fillMaxWidth()
+            Button(
+                onClick = onRunCleanup,
+                enabled = canMutate && !busy && validSelectedCount > 0,
+                colors = ButtonDefaults.buttonColors(containerColor = AgAccent),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (cleaning) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                    Spacer(Modifier.width(8.dp))
+                    Text("清理中...", color = Color.White)
+                } else {
+                    Text("清理所选 ($validSelectedCount)", color = Color.White)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthExecutionStatusCard(
+    busyActionId: String?,
+    progressList: List<HealthActionProgressEvent>,
+    lastResults: List<HealthActionResult>,
+    expandedResultActionId: String?,
+    onToggleResultExpand: (String) -> Unit,
+    onCopyOutput: (String) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = AgElevated,
+        border = BorderStroke(1.dp, AgBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (busyActionId != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (cleaning) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                        Spacer(Modifier.width(8.dp))
-                        Text("清理中...", color = Color.White)
-                    } else {
-                        Text("清理所选 ($validSelectedCount)", color = Color.White)
-                    }
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = AgCyan)
+                    Text(
+                        text = "${healthActionTitle(busyActionId)}进行中...",
+                        color = AgCyan,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
-            }
-
-            if (cleaning && progressList.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    progressList.forEach { ev ->
-                        val color = when (ev.status) {
-                            "done" -> AgSuccess
-                            "error" -> AgDanger
-                            else -> AgCyan
-                        }
-                        Text(
-                            text = "${ev.title.ifBlank { ev.actionId }} · ${ev.message.ifBlank { ev.status }}",
-                            color = color,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                progressList.forEach { ev ->
+                    val color = when (ev.status) {
+                        "done" -> AgSuccess
+                        "error" -> AgDanger
+                        else -> AgCyan
                     }
+                    Text(
+                        text = "${ev.title.ifBlank { ev.actionId }} · ${ev.message.ifBlank { ev.status }}",
+                        color = color,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
-            }
-
-            if (!cleaning && lastResults.isNotEmpty()) {
-                HorizontalDivider(color = AgBorder.copy(alpha = 0.6f))
+            } else {
                 lastResults.forEach { res ->
                     val expanded = expandedResultActionId == res.actionId
                     val hasLog = res.output.isNotBlank() || res.error.isNotBlank()
@@ -579,11 +936,7 @@ private fun HealthDiskCleanupCard(
                                 modifier = Modifier.weight(1f)
                             )
                             if (hasLog) {
-                                Text(
-                                    text = if (expanded) "收起" else "详情",
-                                    color = AgMuted,
-                                    fontSize = 11.sp
-                                )
+                                Text(text = if (expanded) "收起" else "详情", color = AgMuted, fontSize = 11.sp)
                             }
                         }
                         if (expanded && hasLog) {

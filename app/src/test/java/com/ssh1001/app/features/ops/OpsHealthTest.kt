@@ -57,6 +57,15 @@ class OpsHealthTest {
         assertTrue(
             filterMobileSafeCleanupActions(listOf("upgrade_security", "reboot_server", "create_swap")).isEmpty()
         )
+        assertTrue(isMobileStandaloneActionAllowed("upgrade_security"))
+        assertTrue(isMobileStandaloneActionAllowed("upgrade_kernel"))
+        assertTrue(isMobileStandaloneActionAllowed("upgrade_all"))
+        assertTrue(isMobileStandaloneActionAllowed("reboot_server"))
+        assertFalse(isMobileStandaloneActionAllowed("create_swap"))
+        assertFalse(isMobileStandaloneActionAllowed("disable_ssh_password"))
+        assertEquals(HealthPillUi("更新中", HealthPillTone.INFO), formatHealthPill(null, "upgrade_security"))
+        assertEquals(HealthPillUi("重启中", HealthPillTone.WARNING), formatHealthPill(null, "reboot_server"))
+        assertEquals(HealthPillUi("清理中", HealthPillTone.INFO), formatHealthPill(null, "cleanup"))
     }
 
     @Test
@@ -169,7 +178,27 @@ class OpsHealthTest {
         assertEquals(0, store.state.value.healthReportsBySession["sess-1"]?.issueCount)
         assertEquals(1, store.state.value.healthLastResultsBySession["sess-1"]?.size)
 
-        // 5. Load failure records error cleanly
+        // 5. Standalone upgrade & preview & blocked desktop-only actions
+        core.respond(
+            "opsHealthPreviewUpdates",
+            """{"osFamily":"debian","totalCount":2,"securityCount":1,"hasKernelUpdate":true,"packages":[{"name":"openssl","security":true},{"name":"linux-image-6.1","kernel":true}]}"""
+        )
+        store.loadHealthUpdatePreview("sess-1")
+        advanceUntilIdle()
+        assertEquals(2, store.state.value.healthUpdatePreviewBySession["sess-1"]?.packages?.size)
+
+        var blockedSwap: Boolean? = null
+        store.runStandaloneHealthAction("sess-1", "create_swap") { blockedSwap = it }
+        advanceUntilIdle()
+        assertEquals(false, blockedSwap)
+
+        var upgradeOk: Boolean? = null
+        store.runStandaloneHealthAction("sess-1", "upgrade_security") { upgradeOk = it }
+        advanceUntilIdle()
+        assertEquals(true, upgradeOk)
+        assertNull(store.state.value.healthUpdatePreviewBySession["sess-1"])
+
+        // 6. Load failure records error cleanly
         core.fail("opsHealthCheck", "context deadline exceeded")
         store.loadHealthReport("sess-2")
         advanceUntilIdle()

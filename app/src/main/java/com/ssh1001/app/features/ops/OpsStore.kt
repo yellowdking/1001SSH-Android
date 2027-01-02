@@ -6,6 +6,7 @@ import com.ssh1001.app.core.CoreEvent
 import com.ssh1001.app.core.DockerUpdateSummary
 import com.ssh1001.app.core.HealthActionProgressEvent
 import com.ssh1001.app.core.HealthActionResult
+import com.ssh1001.app.core.HealthUpdatePreview
 import com.ssh1001.app.core.OpsSnapshot
 import com.ssh1001.app.core.ProxyDownloadProgressEvent
 import com.ssh1001.app.core.ProxyDownloadRequest
@@ -26,6 +27,7 @@ import com.ssh1001.app.core.checkDockerUpdates
 import com.ssh1001.app.core.opsHealthCheck
 import com.ssh1001.app.core.opsHealthInspectIssueLogs
 import com.ssh1001.app.core.opsHealthOptimize
+import com.ssh1001.app.core.opsHealthPreviewUpdates
 import com.ssh1001.app.core.payloadOf
 import com.ssh1001.app.core.rpc
 import com.ssh1001.app.core.sessionProxyDownload
@@ -115,11 +117,14 @@ data class OpsUiState(
     val dockerPostUpdateWarningBySession: Map<String, String> = emptyMap(),
     val healthReportsBySession: Map<String, ServerHealthReport> = emptyMap(),
     val healthLoadingSessions: Set<String> = emptySet(),
+    val healthRefreshingIndexSessions: Set<String> = emptySet(),
     val healthErrorBySession: Map<String, String> = emptyMap(),
-    val healthCleaningSessions: Set<String> = emptySet(),
+    val healthBusyActionBySession: Map<String, String> = emptyMap(),
     val healthProgressBySession: Map<String, List<HealthActionProgressEvent>> = emptyMap(),
     val healthLastResultsBySession: Map<String, List<HealthActionResult>> = emptyMap(),
-    val healthCopyingLogItemBySession: Map<String, String> = emptyMap()
+    val healthCopyingLogItemBySession: Map<String, String> = emptyMap(),
+    val healthUpdatePreviewBySession: Map<String, HealthUpdatePreview> = emptyMap(),
+    val healthPreviewLoadingSessions: Set<String> = emptySet()
 )
 
 class OpsStore(
@@ -990,6 +995,7 @@ class OpsStore(
         _state.update {
             it.copy(
                 healthLoadingSessions = it.healthLoadingSessions + sessionId,
+                healthRefreshingIndexSessions = if (refreshIndex) it.healthRefreshingIndexSessions + sessionId else it.healthRefreshingIndexSessions,
                 healthErrorBySession = it.healthErrorBySession - sessionId
             )
         }
@@ -1002,18 +1008,45 @@ class OpsStore(
                     st.copy(
                         healthReportsBySession = st.healthReportsBySession + (sessionId to normalized),
                         healthLoadingSessions = st.healthLoadingSessions - sessionId,
-                        healthErrorBySession = st.healthErrorBySession - sessionId
+                        healthRefreshingIndexSessions = st.healthRefreshingIndexSessions - sessionId,
+                        healthErrorBySession = st.healthErrorBySession - sessionId,
+                        healthUpdatePreviewBySession = st.healthUpdatePreviewBySession - sessionId
                     )
+                }
+                if (refreshIndex) {
+                    toaster.show("软件源索引已刷新")
                 }
             }.onFailure { err ->
                 val msg = err.message?.ifBlank { null } ?: "自检失败"
                 _state.update { st ->
                     st.copy(
                         healthLoadingSessions = st.healthLoadingSessions - sessionId,
+                        healthRefreshingIndexSessions = st.healthRefreshingIndexSessions - sessionId,
                         healthErrorBySession = st.healthErrorBySession + (sessionId to msg)
                     )
                 }
                 toaster.show("自检失败: $msg")
+            }
+        }
+    }
+
+    fun loadHealthUpdatePreview(sessionId: String, securityOnly: Boolean = false) {
+        if (sessionId.isBlank()) return
+        val ticket = epoch.get()
+        _state.update { it.copy(healthPreviewLoadingSessions = it.healthPreviewLoadingSessions + sessionId) }
+        scope.launch {
+            val res = core.opsHealthPreviewUpdates(sessionId, securityOnly = securityOnly)
+            if (ticket != epoch.get()) return@launch
+            res.onSuccess { preview ->
+                _state.update { st ->
+                    st.copy(
+                        healthUpdatePreviewBySession = st.healthUpdatePreviewBySession + (sessionId to preview),
+                        healthPreviewLoadingSessions = st.healthPreviewLoadingSessions - sessionId
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(healthPreviewLoadingSessions = it.healthPreviewLoadingSessions - sessionId) }
+                toaster.show("预览更新包失败: ${err.message}")
             }
         }
     }
@@ -1051,14 +1084,14 @@ class OpsStore(
         onDone: (Boolean) -> Unit = {}
     ) {
         val safeIds = filterMobileSafeCleanupActions(actionIds)
-        if (sessionId.isBlank() || safeIds.isEmpty()) {
+        if (sessionId.isBlank() || safeIds.isEmpty() || sessionId in _state.value.healthBusyActionBySession) {
             onDone(false)
             return
         }
         val ticket = epoch.get()
         _state.update {
             it.copy(
-                healthCleaningSessions = it.healthCleaningSessions + sessionId,
+                healthBusyActionBySession = it.healthBusyActionBySession + (sessionId to "cleanup"),
                 healthProgressBySession = it.healthProgressBySession + (sessionId to emptyList()),
                 healthLastResultsBySession = it.healthLastResultsBySession - sessionId
             )
@@ -1078,7 +1111,7 @@ class OpsStore(
                     }
                     st.copy(
                         healthReportsBySession = nextReports,
-                        healthCleaningSessions = st.healthCleaningSessions - sessionId,
+                        healthBusyActionBySession = st.healthBusyActionBySession - sessionId,
                         healthLastResultsBySession = st.healthLastResultsBySession + (sessionId to opt.results)
                     )
                 }
@@ -1089,8 +1122,61 @@ class OpsStore(
                 }
                 onDone(failCount == 0)
             }.onFailure { err ->
-                _state.update { it.copy(healthCleaningSessions = it.healthCleaningSessions - sessionId) }
+                _state.update { it.copy(healthBusyActionBySession = it.healthBusyActionBySession - sessionId) }
                 toaster.show("清理失败: ${err.message}")
+                onDone(false)
+            }
+        }
+    }
+
+    fun runStandaloneHealthAction(
+        sessionId: String,
+        actionId: String,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        val cleanId = actionId.trim()
+        if (sessionId.isBlank() || !isMobileStandaloneActionAllowed(cleanId) || sessionId in _state.value.healthBusyActionBySession) {
+            onDone(false)
+            return
+        }
+        val title = healthActionTitle(cleanId)
+        val ticket = epoch.get()
+        _state.update {
+            it.copy(
+                healthBusyActionBySession = it.healthBusyActionBySession + (sessionId to cleanId),
+                healthProgressBySession = it.healthProgressBySession + (sessionId to emptyList()),
+                healthLastResultsBySession = it.healthLastResultsBySession - sessionId
+            )
+        }
+        scope.launch {
+            val res = core.opsHealthOptimize(sessionId, listOf(cleanId))
+            if (ticket != epoch.get()) return@launch
+            res.onSuccess { opt ->
+                val ok = opt.results.isNotEmpty() && opt.results.all { it.ok }
+                _state.update { st ->
+                    val nextReports = if (opt.report.supported) {
+                        val norm = if (opt.report.sessionId.isBlank()) opt.report.copy(sessionId = sessionId) else opt.report
+                        st.healthReportsBySession + (sessionId to norm)
+                    } else {
+                        st.healthReportsBySession
+                    }
+                    st.copy(
+                        healthReportsBySession = nextReports,
+                        healthBusyActionBySession = st.healthBusyActionBySession - sessionId,
+                        healthLastResultsBySession = st.healthLastResultsBySession + (sessionId to opt.results),
+                        healthUpdatePreviewBySession = st.healthUpdatePreviewBySession - sessionId
+                    )
+                }
+                if (ok) {
+                    toaster.show(if (cleanId == "reboot_server") "已发送重启指令" else "${title}完成")
+                } else {
+                    val err = opt.results.firstOrNull { !it.ok }?.error?.ifBlank { null }
+                    toaster.show(err ?: "${title}失败")
+                }
+                onDone(ok)
+            }.onFailure { err ->
+                _state.update { it.copy(healthBusyActionBySession = it.healthBusyActionBySession - sessionId) }
+                toaster.show("${title}失败: ${err.message}")
                 onDone(false)
             }
         }

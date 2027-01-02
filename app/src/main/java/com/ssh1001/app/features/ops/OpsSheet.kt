@@ -102,11 +102,14 @@ fun OpsSheet(
     val loading = sessionId in state.loadingSessions
     val healthReport = state.healthReportsBySession[sessionId]
     val healthLoading = sessionId in state.healthLoadingSessions
+    val healthRefreshingIndex = sessionId in state.healthRefreshingIndexSessions
     val healthError = state.healthErrorBySession[sessionId].orEmpty()
-    val healthCleaning = sessionId in state.healthCleaningSessions
+    val healthBusyActionId = state.healthBusyActionBySession[sessionId]
     val healthProgress = state.healthProgressBySession[sessionId].orEmpty()
     val healthLastResults = state.healthLastResultsBySession[sessionId].orEmpty()
     val healthCopyingLogItemId = state.healthCopyingLogItemBySession[sessionId]
+    val healthUpdatePreview = state.healthUpdatePreviewBySession[sessionId]
+    val healthPreviewLoading = sessionId in state.healthPreviewLoadingSessions
     val setipLoading = sessionId in state.setipLoadingSessions
     val proxyLoading = sessionId in state.proxyLoadingSessions
     val proxyBusy = sessionId in state.proxyBusySessions
@@ -211,7 +214,7 @@ fun OpsSheet(
                         }
                     },
                     enabled = when (tabIndex) {
-                        OPS_TAB_HEALTH -> !healthLoading && !healthCleaning
+                        OPS_TAB_HEALTH -> !healthLoading && healthBusyActionId == null
                         OPS_TAB_SETIP -> !setipLoading && !state.setipBusy
                         OPS_TAB_PROXY -> !proxyLoading && !proxyBusy
                         else -> !loading
@@ -270,11 +273,14 @@ fun OpsSheet(
                     sessionId = sessionId,
                     report = healthReport,
                     loading = healthLoading,
+                    refreshingIndex = healthRefreshingIndex,
                     error = healthError,
-                    cleaning = healthCleaning,
+                    busyActionId = healthBusyActionId,
                     progressList = healthProgress,
                     lastResults = healthLastResults,
                     copyingLogItemId = healthCopyingLogItemId,
+                    updatePreview = healthUpdatePreview,
+                    previewLoading = healthPreviewLoading,
                     onOpenContainers = { tabIndex = OPS_TAB_CONTAINERS }
                 )
             } else if (tabIndex == OPS_TAB_SETIP) {

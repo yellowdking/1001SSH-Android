@@ -155,6 +155,12 @@ suspend fun CoreBridgeClient.opsHealthCheck(
 ): Result<ServerHealthReport> =
     call("opsHealthCheck", rpc("sessionId" to sessionId, "deep" to deep, "refreshIndex" to refreshIndex))
 
+suspend fun CoreBridgeClient.opsHealthPreviewUpdates(
+    sessionId: String,
+    securityOnly: Boolean = false
+): Result<HealthUpdatePreview> =
+    call("opsHealthPreviewUpdates", rpc("sessionId" to sessionId, "securityOnly" to securityOnly))
+
 suspend fun CoreBridgeClient.opsHealthInspectIssueLogs(
     sessionId: String,
     itemId: String,
