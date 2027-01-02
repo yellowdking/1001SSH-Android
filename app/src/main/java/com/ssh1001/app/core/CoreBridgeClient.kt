@@ -41,6 +41,8 @@ sealed interface CoreEvent {
     data class ProxyDownloadProgress(val progress: ProxyDownloadProgressEvent) : CoreEvent
     data class WebdavStatus(val view: WebDAVSyncView) : CoreEvent
     data class HostOS(val event: HostOSEvent) : CoreEvent
+    data class HealthReport(val report: ServerHealthReport) : CoreEvent
+    data class HealthProgress(val progress: HealthActionProgressEvent) : CoreEvent
     data object VaultLocked : CoreEvent
     data class Unknown(val type: String) : CoreEvent
 }
@@ -143,3 +145,25 @@ suspend fun CoreBridgeClient.checkDockerUpdates(
     sessionId: String
 ): Result<DockerUpdateSummary> =
     call("checkDockerUpdates", rpc("sessionId" to sessionId))
+
+// ---- Server Health Check RPCs ----
+
+suspend fun CoreBridgeClient.opsHealthCheck(
+    sessionId: String,
+    deep: Boolean = true,
+    refreshIndex: Boolean = false
+): Result<ServerHealthReport> =
+    call("opsHealthCheck", rpc("sessionId" to sessionId, "deep" to deep, "refreshIndex" to refreshIndex))
+
+suspend fun CoreBridgeClient.opsHealthInspectIssueLogs(
+    sessionId: String,
+    itemId: String,
+    detail: String = ""
+): Result<String> =
+    call("opsHealthInspectIssueLogs", rpc("sessionId" to sessionId, "itemId" to itemId, "detail" to detail))
+
+suspend fun CoreBridgeClient.opsHealthOptimize(
+    sessionId: String,
+    actionIds: List<String>
+): Result<HealthOptimizeResult> =
+    call("opsHealthOptimize", rpc("sessionId" to sessionId, "actionIds" to actionIds))

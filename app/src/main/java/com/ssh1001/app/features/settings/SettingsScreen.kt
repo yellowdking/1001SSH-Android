@@ -148,6 +148,7 @@ fun SettingsScreen(
                 AgSwitchRow("默认英文输入", appSettings.autoSwitchEnglishIme) { v -> settings.update { it.copy(autoSwitchEnglishIme = v) } }
                 AgSwitchRow("SFTP 跟随终端目录", appSettings.sftpFollowTerminal) { v -> settings.update { it.copy(sftpFollowTerminal = v) } }
                 AgSwitchRow("主机监控", appSettings.monitorBarEnabled) { v -> settings.update { it.copy(monitorBarEnabled = v) } }
+                AgSwitchRow("连接后自动自检", appSettings.autoHealthCheck) { v -> settings.update { it.copy(autoHealthCheck = v) } }
                 AgSwitchRow("粘贴拦截", appSettings.pasteGuardEnabled) { v -> settings.update { it.copy(pasteGuardEnabled = v) } }
                 AgSwitchRow("关键字高亮", appSettings.keywordHighlightEnabled) { v -> settings.update { it.copy(keywordHighlightEnabled = v) } }
                 AgSwitchRow("记录命令历史", appSettings.recordCommands) { v -> settings.update { it.copy(recordCommands = v) } }

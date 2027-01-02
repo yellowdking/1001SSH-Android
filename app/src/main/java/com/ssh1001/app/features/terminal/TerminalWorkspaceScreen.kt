@@ -20,7 +20,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle as collectState
 import androidx.lifecycle.repeatOnLifecycle
 import com.ssh1001.app.core.SessionStatus
 import com.ssh1001.app.features.hosts.HostsStore
+import com.ssh1001.app.features.ops.OPS_TAB_CONTAINERS
+import com.ssh1001.app.features.ops.OPS_TAB_HEALTH
+import com.ssh1001.app.features.ops.OPS_TAB_PORTS
 import com.ssh1001.app.features.ops.OpsStore
+import com.ssh1001.app.features.ops.formatHealthPill
 import com.ssh1001.app.features.settings.SettingsStore
 import com.ssh1001.app.features.sftp.SftpStore
 import com.ssh1001.app.features.tools.ToolsStore
@@ -343,7 +347,7 @@ fun TerminalWorkspaceScreen(
                     terminal.toast("会话尚未连接")
                 } else {
                     keyboard?.hide()
-                    opTab = 0
+                    opTab = OPS_TAB_HEALTH
                     op = true
                 }
             },
@@ -369,12 +373,20 @@ fun TerminalWorkspaceScreen(
         if (sr) TerminalSearchStrip(sq) { sq = it }
         MonitorBarObserver(
             terminal = terminal,
+            ops = ops,
             sessionId = activeSid,
             enabled = cfg.monitorBarEnabled,
+            onOpenHealth = {
+                if (connected) {
+                    keyboard?.hide()
+                    opTab = OPS_TAB_HEALTH
+                    op = true
+                }
+            },
             onClick = {
                 if (connected) {
                     keyboard?.hide()
-                    opTab = 0
+                    opTab = OPS_TAB_PORTS
                     op = true
                 }
             }
@@ -426,7 +438,7 @@ fun TerminalWorkspaceScreen(
                     onUpdateImage = { img, mode, dir -> terminal.updateDockerImage(activeSid, img, mode, dir) },
                     onOpenContainers = {
                         keyboard?.hide()
-                        opTab = 2
+                        opTab = OPS_TAB_CONTAINERS
                         op = true
                     },
                     onDismiss = { terminal.dismissDockerUpdate(activeSid) },
@@ -509,8 +521,10 @@ private fun SessionTabsStripObserver(
 @Composable
 private fun MonitorBarObserver(
     terminal: TerminalStore,
+    ops: OpsStore,
     sessionId: String,
     enabled: Boolean,
+    onOpenHealth: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null
 ) {
     if (!enabled) return
@@ -528,5 +542,10 @@ private fun MonitorBarObserver(
             st.sessions.find { it.sessionId == sessionId }?.metrics
         }.distinctUntilChanged()
     }.collectState(initialValue = terminal.session(sessionId)?.metrics)
-    metrics?.let { MonitorBar(metrics = it, onClick = onClick) }
+    val healthPill by remember(ops, sessionId) {
+        ops.state.map { st ->
+            formatHealthPill(st.healthReportsBySession[sessionId])
+        }.distinctUntilChanged()
+    }.collectState(initialValue = formatHealthPill(ops.state.value.healthReportsBySession[sessionId]))
+    metrics?.let { MonitorBar(metrics = it, healthPill = healthPill, onOpenHealth = onOpenHealth, onClick = onClick) }
 }

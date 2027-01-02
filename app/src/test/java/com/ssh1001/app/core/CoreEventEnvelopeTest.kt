@@ -166,4 +166,73 @@ class CoreEventEnvelopeTest {
             formatSetipSyncPromptText(ev2.prompt.copy(needsScriptUpgrade = false))
         )
     }
+
+    @Test
+    fun healthReportAndProgressEventsParseFromEnvelopeData() {
+        val batchRaw = """
+            [
+              {
+                "type":"ops:health-report",
+                "data":{
+                  "sessionId":"sess-9",
+                  "serverId":"srv-9",
+                  "supported":true,
+                  "osName":"Debian GNU/Linux 12",
+                  "osFamily":"debian",
+                  "kernel":"6.1.0-32-amd64",
+                  "isRoot":true,
+                  "securityUpdates":2,
+                  "totalUpdates":5,
+                  "hasKernelUpdate":true,
+                  "rebootRequired":false,
+                  "issueCount":1,
+                  "actionableCount":2,
+                  "hasCritical":false,
+                  "items":[
+                    {
+                      "id":"clean_journal",
+                      "category":"cleanup",
+                      "title":"系统日志占用",
+                      "statusText":"420 MB",
+                      "severity":"warn",
+                      "actionable":true,
+                      "actionId":"clean_journal",
+                      "riskTier":"L1",
+                      "defaultChecked":true,
+                      "reclaimBytes":440401920
+                    }
+                  ]
+                }
+              },
+              {
+                "type":"ops:health-progress",
+                "data":{
+                  "sessionId":"sess-9",
+                  "actionId":"clean_journal",
+                  "title":"清理系统日志",
+                  "status":"running",
+                  "message":"正在清理...",
+                  "done":false
+                }
+              }
+            ]
+        """.trimIndent()
+
+        val events = parseEventBatch(batchRaw)
+        assertEquals(2, events.size)
+
+        val repEv = events[0] as CoreEvent.HealthReport
+        assertEquals("sess-9", repEv.report.sessionId)
+        assertTrue(repEv.report.supported)
+        assertEquals(2, repEv.report.securityUpdates)
+        assertTrue(repEv.report.hasKernelUpdate)
+        assertEquals(1, repEv.report.items.size)
+        assertEquals("clean_journal", repEv.report.items.single().actionId)
+
+        val progEv = events[1] as CoreEvent.HealthProgress
+        assertEquals("sess-9", progEv.progress.sessionId)
+        assertEquals("clean_journal", progEv.progress.actionId)
+        assertEquals("running", progEv.progress.status)
+        assertFalse(progEv.progress.done)
+    }
 }

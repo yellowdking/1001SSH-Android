@@ -309,6 +309,7 @@ data class AppSettings(
     val maxHistoryEntries: Int = 2000,
     val recordCommands: Boolean = true,
     val monitorBarEnabled: Boolean = true,
+    val autoHealthCheck: Boolean = true,
     val sftpFollowTerminal: Boolean = true,
     val pasteGuardEnabled: Boolean = true,
     val keywordHighlightEnabled: Boolean = true,
@@ -989,6 +990,87 @@ data class ComposeUpdateProgressEvent(
     val warning: String = ""
 )
 
+// ---- Server Health Check ----
+
+@Serializable
+data class HealthCheckItem(
+    val id: String = "",
+    val category: String = "",
+    val title: String = "",
+    val statusText: String = "",
+    val severity: String = "ok",
+    val actionable: Boolean = false,
+    val actionId: String = "",
+    val actionLabel: String = "",
+    val riskTier: String = "",
+    val defaultChecked: Boolean = false,
+    val reclaimBytes: Long = 0,
+    val commandPreview: String = "",
+    val detail: String = ""
+)
+
+@Serializable
+data class ServerHealthReport(
+    val sessionId: String = "",
+    val serverId: String = "",
+    val supported: Boolean = false,
+    val osName: String = "",
+    val osFamily: String = "",
+    val kernel: String = "",
+    val arch: String = "",
+    val virt: String = "",
+    val isContainer: Boolean = false,
+    val isRoot: Boolean = false,
+    val hasSudoNoPass: Boolean = false,
+    val hasSystemd: Boolean = false,
+    val memTotalMb: Long = 0,
+    val swapTotalMb: Long = 0,
+    val pkgIndexStale: Boolean = false,
+    val pkgIndexAgeDays: Int = 0,
+    val securityUpdates: Int = 0,
+    val totalUpdates: Int = 0,
+    val hasKernelUpdate: Boolean = false,
+    val kernelUpdatePkg: String = "",
+    val hasAuthorizedKeys: Boolean = false,
+    val rebootRequired: Boolean = false,
+    val issueCount: Int = 0,
+    val actionableCount: Int = 0,
+    val hasCritical: Boolean = false,
+    val deepScanned: Boolean = false,
+    val checkedAt: String = "",
+    val durationMs: Long = 0,
+    val items: List<HealthCheckItem> = emptyList()
+)
+
+@Serializable
+data class HealthActionProgressEvent(
+    val sessionId: String = "",
+    val actionId: String = "",
+    val title: String = "",
+    val status: String = "",
+    val message: String = "",
+    val output: String = "",
+    val error: String = "",
+    val done: Boolean = false
+)
+
+@Serializable
+data class HealthActionResult(
+    val actionId: String = "",
+    val title: String = "",
+    val ok: Boolean = false,
+    val durationMs: Long = 0,
+    val output: String = "",
+    val error: String = ""
+)
+
+@Serializable
+data class HealthOptimizeResult(
+    val sessionId: String = "",
+    val results: List<HealthActionResult> = emptyList(),
+    val report: ServerHealthReport = ServerHealthReport()
+)
+
 // ---- Event stream ----
 
 /** Raw element of the JSON array returned by WaitEvents (Go engine.CoreEventEnvelope). */
@@ -1013,7 +1095,8 @@ data class CoreEventEnvelope(
     val remoteProxy: RemoteProxyStatus? = null,
     val proxyDownload: ProxyDownloadProgressEvent? = null,
     val webdav: WebDAVSyncView? = null,
-    val hostOs: HostOSEvent? = null
+    val hostOs: HostOSEvent? = null,
+    val data: JsonElement? = null
 )
 
 // ---- Legacy Android vault import (importLegacyVault RPC) ----

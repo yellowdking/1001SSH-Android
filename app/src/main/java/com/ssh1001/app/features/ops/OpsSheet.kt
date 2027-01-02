@@ -80,6 +80,13 @@ import com.ssh1001.app.shared.theme.AgWarning
 import com.ssh1001.app.shared.theme.MonoFontFamily
 import java.util.Locale
 
+const val OPS_TAB_HEALTH = 0
+const val OPS_TAB_PORTS = 1
+const val OPS_TAB_PROCESSES = 2
+const val OPS_TAB_CONTAINERS = 3
+const val OPS_TAB_SETIP = 4
+const val OPS_TAB_PROXY = 5
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OpsSheet(
@@ -87,12 +94,19 @@ fun OpsSheet(
     sessionId: String,
     serverId: String = "",
     serverName: String,
-    initialTabIndex: Int = 0,
+    initialTabIndex: Int = OPS_TAB_HEALTH,
     onDismiss: () -> Unit
 ) {
     val state by ops.state.collectAsStateWithLifecycle()
     val snap = state.snapshots[sessionId]
     val loading = sessionId in state.loadingSessions
+    val healthReport = state.healthReportsBySession[sessionId]
+    val healthLoading = sessionId in state.healthLoadingSessions
+    val healthError = state.healthErrorBySession[sessionId].orEmpty()
+    val healthCleaning = sessionId in state.healthCleaningSessions
+    val healthProgress = state.healthProgressBySession[sessionId].orEmpty()
+    val healthLastResults = state.healthLastResultsBySession[sessionId].orEmpty()
+    val healthCopyingLogItemId = state.healthCopyingLogItemBySession[sessionId]
     val setipLoading = sessionId in state.setipLoadingSessions
     val proxyLoading = sessionId in state.proxyLoadingSessions
     val proxyBusy = sessionId in state.proxyBusySessions
@@ -103,7 +117,7 @@ fun OpsSheet(
     val dockerChecking = sessionId in state.checkingDockerUpdatesSessions
     val dockerPostUpdateWarning = state.dockerPostUpdateWarningBySession[sessionId].orEmpty()
     val clipboard = LocalClipboardManager.current
-    var tabIndex by remember(sessionId, initialTabIndex) { mutableIntStateOf(initialTabIndex) }
+    var tabIndex by remember(sessionId, initialTabIndex) { mutableIntStateOf(initialTabIndex.coerceIn(OPS_TAB_HEALTH, OPS_TAB_PROXY)) }
     var searchQuery by remember(sessionId) { mutableStateOf("") }
     var pullImageInput by remember(sessionId) { mutableStateOf("") }
     var confirmKillProcess by remember(sessionId) { mutableStateOf<Pair<ProcessItem, Boolean>?>(null) }
@@ -113,13 +127,16 @@ fun OpsSheet(
     }
     LaunchedEffect(ops, sessionId, serverId, tabIndex, snap?.dockerAvailable) {
         when (tabIndex) {
-            2 -> if (snap?.dockerAvailable == true && sessionId !in state.dockerUpdatesBySession && !dockerChecking) {
+            OPS_TAB_HEALTH -> if (sessionId !in state.healthReportsBySession && !healthLoading) {
+                ops.loadHealthReport(sessionId)
+            }
+            OPS_TAB_CONTAINERS -> if (snap?.dockerAvailable == true && sessionId !in state.dockerUpdatesBySession && !dockerChecking) {
                 ops.checkDockerUpdates(sessionId)
             }
-            3 -> if (sessionId !in state.setipInspectBySession && !setipLoading) {
+            OPS_TAB_SETIP -> if (sessionId !in state.setipInspectBySession && !setipLoading) {
                 ops.loadSetipState(sessionId, serverId)
             }
-            4 -> if (!proxyLoading) {
+            OPS_TAB_PROXY -> if (!proxyLoading) {
                 ops.loadSessionProxyStatus(sessionId)
             }
         }
@@ -152,6 +169,7 @@ fun OpsSheet(
     }
 
     val tabTitles = listOf(
+        if (healthReport != null && healthReport.issueCount > 0) "自检(${healthReport.issueCount})" else "自检",
         if (snap != null) "端口(${filteredSnap.ports.size})" else "端口",
         if (snap != null) "进程(${filteredSnap.processes.size})" else "进程",
         if (snap != null) "容器(${filteredSnap.containers.size})" else "容器",
@@ -182,24 +200,27 @@ fun OpsSheet(
                 IconButton(
                     onClick = {
                         when (tabIndex) {
-                            2 -> {
+                            OPS_TAB_HEALTH -> ops.loadHealthReport(sessionId)
+                            OPS_TAB_CONTAINERS -> {
                                 ops.inspect(sessionId, "docker")
                                 ops.checkDockerUpdates(sessionId, force = true)
                             }
-                            3 -> ops.loadSetipState(sessionId, serverId)
-                            4 -> ops.loadSessionProxyStatus(sessionId)
+                            OPS_TAB_SETIP -> ops.loadSetipState(sessionId, serverId)
+                            OPS_TAB_PROXY -> ops.loadSessionProxyStatus(sessionId)
                             else -> ops.inspect(sessionId)
                         }
                     },
                     enabled = when (tabIndex) {
-                        3 -> !setipLoading && !state.setipBusy
-                        4 -> !proxyLoading && !proxyBusy
+                        OPS_TAB_HEALTH -> !healthLoading && !healthCleaning
+                        OPS_TAB_SETIP -> !setipLoading && !state.setipBusy
+                        OPS_TAB_PROXY -> !proxyLoading && !proxyBusy
                         else -> !loading
                     }
                 ) {
                     val refreshing = when (tabIndex) {
-                        3 -> setipLoading
-                        4 -> proxyLoading
+                        OPS_TAB_HEALTH -> healthLoading
+                        OPS_TAB_SETIP -> setipLoading
+                        OPS_TAB_PROXY -> proxyLoading
                         else -> loading
                     }
                     if (refreshing) {
@@ -233,7 +254,7 @@ fun OpsSheet(
                 }
             }
 
-            if (tabIndex < 3) {
+            if (tabIndex in OPS_TAB_PORTS..OPS_TAB_CONTAINERS) {
                 Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                     AgTextField(
                         value = searchQuery,
@@ -243,7 +264,20 @@ fun OpsSheet(
                 }
             }
 
-            if (tabIndex == 3) {
+            if (tabIndex == OPS_TAB_HEALTH) {
+                OpsHealthTab(
+                    ops = ops,
+                    sessionId = sessionId,
+                    report = healthReport,
+                    loading = healthLoading,
+                    error = healthError,
+                    cleaning = healthCleaning,
+                    progressList = healthProgress,
+                    lastResults = healthLastResults,
+                    copyingLogItemId = healthCopyingLogItemId,
+                    onOpenContainers = { tabIndex = OPS_TAB_CONTAINERS }
+                )
+            } else if (tabIndex == OPS_TAB_SETIP) {
                 OpsSetipTab(
                     ops = ops,
                     sessionId = sessionId,
@@ -254,7 +288,7 @@ fun OpsSheet(
                     loading = setipLoading,
                     busy = state.setipBusy
                 )
-            } else if (tabIndex == 4) {
+            } else if (tabIndex == OPS_TAB_PROXY) {
                 OpsProxyTab(
                     ops = ops,
                     sessionId = sessionId,
@@ -400,7 +434,7 @@ private fun OpsTabBody(
     onDockerLogs: (DockerContainerItem) -> Unit
 ) {
     when (tabIndex) {
-        0 -> {
+        OPS_TAB_PORTS -> {
             if (snapshot.ports.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     AgEmptyState(AgIcons.Dns, "暂无端口")
@@ -416,7 +450,7 @@ private fun OpsTabBody(
                 }
             }
         }
-        1 -> {
+        OPS_TAB_PROCESSES -> {
             if (snapshot.processes.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     AgEmptyState(AgIcons.Tune, "暂无进程")

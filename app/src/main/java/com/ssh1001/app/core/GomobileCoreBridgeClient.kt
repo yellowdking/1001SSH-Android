@@ -79,6 +79,18 @@ internal fun CoreEventEnvelope.toCoreEvent(): CoreEvent = when (type) {
     } ?: CoreEvent.Unknown(type)
     "webdav:status" -> webdav?.let { CoreEvent.WebdavStatus(it) } ?: CoreEvent.Unknown(type)
     "host:os" -> hostOs?.let { CoreEvent.HostOS(it) } ?: CoreEvent.Unknown(type)
+    "ops:health-report" -> data?.let { raw ->
+        runCatching { CoreJson.json.decodeFromJsonElement<ServerHealthReport>(raw) }.getOrNull()
+    }?.let { rep ->
+        val normalized = if (rep.sessionId.isBlank() && sessionId.isNotBlank()) rep.copy(sessionId = sessionId) else rep
+        CoreEvent.HealthReport(normalized)
+    } ?: CoreEvent.Unknown(type)
+    "ops:health-progress" -> data?.let { raw ->
+        runCatching { CoreJson.json.decodeFromJsonElement<HealthActionProgressEvent>(raw) }.getOrNull()
+    }?.let { ev ->
+        val normalized = if (ev.sessionId.isBlank() && sessionId.isNotBlank()) ev.copy(sessionId = sessionId) else ev
+        CoreEvent.HealthProgress(normalized)
+    } ?: CoreEvent.Unknown(type)
     "vault:locked" -> CoreEvent.VaultLocked
     else -> CoreEvent.Unknown(type)
 }

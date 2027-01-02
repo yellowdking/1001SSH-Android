@@ -41,17 +41,17 @@ func TestBridgeInitAndCall(t *testing.T) {
 	if !strings.Contains(string(r.Data), `"theme":"obsidian"`) {
 		t.Fatalf("expected legacy jade_ice to normalize to obsidian in saved settings, got: %s", string(r.Data))
 	}
-	if err := json.Unmarshal([]byte(CallJSON("saveSettings", `{"theme":"daylight","terminalFontSize":14}`)), &r); err != nil || !r.OK {
+	if err := json.Unmarshal([]byte(CallJSON("saveSettings", `{"theme":"daylight","terminalFontSize":14,"autoHealthCheck":false}`)), &r); err != nil || !r.OK {
 		t.Fatalf("saveSettings daylight failed: %v %+v", err, r)
 	}
-	if !strings.Contains(string(r.Data), `"theme":"daylight"`) {
-		t.Fatalf("expected daylight theme in saved settings, got: %s", string(r.Data))
+	if !strings.Contains(string(r.Data), `"theme":"daylight"`) || !strings.Contains(string(r.Data), `"autoHealthCheck":false`) {
+		t.Fatalf("expected daylight theme and autoHealthCheck:false in saved settings, got: %s", string(r.Data))
 	}
 	if err := json.Unmarshal([]byte(CallJSON("getSettings", "{}")), &r); err != nil || !r.OK {
 		t.Fatalf("getSettings failed: %v %+v", err, r)
 	}
-	if !strings.Contains(string(r.Data), `"theme":"daylight"`) {
-		t.Fatalf("expected daylight theme in getSettings, got: %s", string(r.Data))
+	if !strings.Contains(string(r.Data), `"theme":"daylight"`) || !strings.Contains(string(r.Data), `"autoHealthCheck":false`) {
+		t.Fatalf("expected daylight theme and autoHealthCheck:false in getSettings, got: %s", string(r.Data))
 	}
 	if got := WaitEvents(1, 8); got != "[]" {
 		t.Fatalf("unexpected events: %s", got)
